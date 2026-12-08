@@ -240,6 +240,7 @@ class SupabaseDAL(MenuRepository):
         self,
         category_id: str,
         fields: dict[str, Any],
+        restaurant_id: str,
     ) -> dict[str, Any] | None:
         resolved = await asyncio.to_thread(
             self._resolve_category_restaurant_menu,
@@ -248,7 +249,10 @@ class SupabaseDAL(MenuRepository):
         if resolved is None:
             return None
 
-        restaurant_id, menu_id = resolved
+        category_restaurant_id, menu_id = resolved
+        # Tenant isolation: the category must belong to the caller's restaurant.
+        if category_restaurant_id != restaurant_id:
+            return None
         next_sort = await asyncio.to_thread(
             self._next_sort_order_for_category,
             category_id,
