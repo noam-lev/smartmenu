@@ -18,6 +18,7 @@ import {
   type ModifierSelectionState,
 } from "../lib/modifierSelection";
 import type { SelectedModifier } from "../lib/cart";
+import { resolveVariantPrice } from "../lib/itemPricing";
 import { computeLineTotal, computeUnitPrice } from "../lib/cart";
 import { formatCurrency } from "../utils/currency";
 import {
@@ -274,8 +275,7 @@ export default function ItemBottomSheet({
   const hasMainImage = hasLoadableImage(mainImageUrl);
   const hasUpsellImage = hasLoadableImage(upsellImageKey);
 
-  const primaryVariant = selectedItem.variants[0];
-  const variantPrice = primaryVariant?.price ?? selectedItem.base_price;
+  const variantPrice = resolveVariantPrice(selectedItem);
   const cartSelections = buildSelectedModifiers(modifierGroups, modifierSelection);
   const unitPrice = computeUnitPrice(variantPrice, cartSelections);
   const orderTotal = computeLineTotal(unitPrice, quantity);

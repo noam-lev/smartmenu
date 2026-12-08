@@ -22,6 +22,7 @@ import { tenantHref } from "../lib/tenantLocale";
 import { useCartStore } from "../store/cartStore";
 import { createClient as createSupabaseBrowserClient } from "../utils/supabase/client";
 import type { SelectedModifier } from "../lib/cart";
+import { resolveVariantPrice } from "../lib/itemPricing";
 import type { MenuCategory, MenuItem, SlimMenuPayload, UpsellRule } from "../types/menu";
 import { formatCurrency } from "../utils/currency";
 import {
@@ -244,7 +245,7 @@ export function TenantDinerPage({
       quantity,
       name: selectedItem.name,
       translations: selectedItem.translations,
-      variantPrice: primaryVariant?.price ?? selectedItem.base_price,
+      variantPrice: resolveVariantPrice(selectedItem),
       selections,
     });
 
