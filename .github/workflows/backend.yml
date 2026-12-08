@@ -1,0 +1,33 @@
+name: backend
+
+on:
+  pull_request:
+    branches: [main, dev]
+    paths: ["backend/**", ".github/workflows/backend.yml"]
+  push:
+    branches: [main, dev]
+    paths: ["backend/**", ".github/workflows/backend.yml"]
+
+concurrency:
+  group: backend-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+          python-version: "3.13"
+      - run: uv sync --frozen
+      - run: uv run pytest
