@@ -121,6 +121,7 @@ from core.menu_lookup import (
     RESTAURANT_INACTIVE,
     RESTAURANT_NOT_FOUND,
 )
+from db.cleanup import rollback_restaurant
 from db.repository import MenuRepository
 from models.schemas import (
     CategoryResponse,
@@ -1970,6 +1971,7 @@ class SupabaseDAL(MenuRepository):
         if _first(existing.data or []) is not None:
             raise RuntimeError(f"Restaurant slug already exists: {restaurant_slug}")
 
+        restaurant_id = ""
         try:
             restaurant_id = self._insert_import_restaurant_row(restaurant_name, restaurant_slug)
 
@@ -2084,6 +2086,7 @@ class SupabaseDAL(MenuRepository):
                 "items_imported": inserted_items,
             }
         except Exception as exc:
+            rollback_restaurant(self._client, restaurant_id)
             raise RuntimeError(f"Restaurant import failed: {exc}") from exc
 
     def _insert_import_restaurant_row(self, restaurant_name: str, restaurant_slug: str) -> str:
