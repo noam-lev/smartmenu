@@ -785,7 +785,30 @@ class SupabaseDAL(MenuRepository):
             .eq("restaurant_id", restaurant_id)
             .execute()
         )
-        return _first(response.data or []) if response.data else None
+        updated = _first(response.data or []) if response.data else None
+        if updated is not None and "base_price" in patch_fields:
+            self._sync_single_variant_price(item_id, patch_fields["base_price"])
+        return updated
+
+    def _sync_single_variant_price(self, item_id: str, base_price: Any) -> None:
+        """Keep a lone variant's price equal to base_price (owners edit base only).
+
+        Items with several variants (sizes) are left untouched.
+        """
+        response = (
+            self._client.table("item_variants")
+            .select("id")
+            .eq("menu_item_id", item_id)
+            .execute()
+        )
+        rows = response.data or []
+        if len(rows) == 1:
+            (
+                self._client.table("item_variants")
+                .update({"price": base_price})
+                .eq("id", rows[0]["id"])
+                .execute()
+            )
 
     def _fetch_menu_item_metadata(
         self,
