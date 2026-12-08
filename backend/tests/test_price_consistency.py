@@ -84,10 +84,6 @@ def test_edit_does_not_leak_price_between_items(client, fake_db) -> None:
     assert diner_unit_price(diner_item(fake_db, "item-A2")) == 20.0
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="BUG: owner edits base_price only, but the diner UI charges variants[0].price when a variant exists",
-)
 def test_price_edit_reaches_diner_when_item_has_a_variant(client, fake_db) -> None:
     fake_db.add("item_variants", id="var-1", menu_item_id="item-A1", name="Regular", price=10.0)
     client.patch("/api/owner/alpha/items/item-A1", json={"base_price": 42.5}, headers=auth(OWNER_A))
