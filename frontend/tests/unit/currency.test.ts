@@ -8,9 +8,9 @@ describe("formatCurrency", () => {
     expect(formatCurrency(40, "CHF")).toBe("40 CHF");
   });
 
-  // KNOWN ISSUE: amounts are rounded to whole units, so a 55.5 price the owner
-  // typed is shown to the diner as 56. `fails` flips to an error once fixed.
-  it.fails("shows fractional prices exactly as the owner entered them", () => {
-    expect(formatCurrency(55.5, "ILS")).toContain("55.5");
+  it("shows fractional prices with two decimals and whole prices cleanly", () => {
+    expect(formatCurrency(55.5, "ILS")).toBe("55.50 ₪");
+    expect(formatCurrency(55.555, "USD")).toBe("55.56 $");
+    expect(formatCurrency(55, "ILS")).toBe("55 ₪");
   });
 });

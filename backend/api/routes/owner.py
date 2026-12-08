@@ -41,7 +41,7 @@ class MenuItemPatchPayload(BaseModel):
     is_available: bool | None = None
     name: str | None = None
     description: str | None = None
-    base_price: float | None = None
+    base_price: float | None = Field(default=None, ge=0)
     image_url: str | None = None
     translations: dict[str, Any] | None = None
     dietary_icons: list[str] | None = None

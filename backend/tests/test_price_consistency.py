@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import pytest
 
 from db.supabase_dal import _build_menu_payload
 from tests.conftest import OWNER_A, auth
@@ -90,10 +89,6 @@ def test_price_edit_reaches_diner_when_item_has_a_variant(client, fake_db) -> No
     assert diner_unit_price(diner_item(fake_db, "item-A1")) == 42.5
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="BUG: PATCH item accepts a negative base_price although create rejects it",
-)
 def test_patch_rejects_negative_price(client) -> None:
     r = client.patch("/api/owner/alpha/items/item-A1", json={"base_price": -5}, headers=auth(OWNER_A))
     assert r.status_code == 422
