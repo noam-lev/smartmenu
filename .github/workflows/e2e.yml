@@ -4,7 +4,7 @@ name: e2e
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, dev]
     paths: ["frontend/**", ".github/workflows/e2e.yml"]
   workflow_dispatch:
 
