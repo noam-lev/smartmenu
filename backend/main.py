@@ -11,6 +11,7 @@ from core.exceptions import CustomHTTPException
 logger = logging.getLogger(__name__)
 
 settings = get_settings()
+settings.validate_for_startup()
 
 UVICORN_LOG_CONFIG = {
     "version": 1,
@@ -54,7 +55,7 @@ _cors_kwargs: dict[str, object] = {
     "allow_headers": ["*"],
 }
 if settings.environment == "development":
-    # LAN IPs change often during local dev (e.g. 10.x.x.x vs localhost).
+    # LAN IPs change often during local dev; allowed only in development.
     _cors_kwargs["allow_origin_regex"] = (
         r"https?://(localhost|127\.0\.0\.1|10\.\d{1,3}\.\d{1,3}\.\d{1,3})(:\d+)?"
     )
@@ -105,13 +106,15 @@ app.include_router(superadmin_restaurants.router, prefix="/api/superadmin")
 
 
 def main() -> None:
+    import os
+
     import uvicorn
 
     uvicorn.run(
         "main:app",
         host="0.0.0.0",
-        port=8000,
-        reload=True,
+        port=int(os.getenv("PORT", "8000")),
+        reload=not settings.is_production,
         log_config=UVICORN_LOG_CONFIG,
     )
 
