@@ -1,3 +1,4 @@
+import { safeNextPath } from "../../lib/safeNextPath";
 import LoginButton from "../../components/auth/LoginButton";
 
 type LoginPageProps = {
@@ -8,10 +9,7 @@ type LoginPageProps = {
 
 function normalizeNextPath(nextParam: string | string[] | undefined): string {
   const rawNext = Array.isArray(nextParam) ? nextParam[0] : nextParam;
-  if (!rawNext || !rawNext.startsWith("/")) {
-    return "/";
-  }
-  return rawNext;
+  return safeNextPath(rawNext);
 }
 
 export default async function LoginPage({ searchParams }: LoginPageProps) {
