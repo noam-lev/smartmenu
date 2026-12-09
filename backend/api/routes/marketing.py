@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import logging
 import time
+from datetime import datetime, timezone
 from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Request, status
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
+from api.dependencies import get_supabase_client
 from core.config import get_settings
 from services.lead_notification import send_lead_notification, send_welcome_email_safe
 
@@ -18,22 +20,37 @@ router = APIRouter(tags=["marketing"])
 
 _LEAD_RATE_LIMIT_WINDOW_SECONDS = 60 * 60
 _LEAD_RATE_LIMIT_MAX_REQUESTS = 8
-_LEAD_SUBMISSIONS: dict[str, list[float]] = {}
+_RATE_TABLE = "lead_rate_limits"
 
 
 def _client_ip(request: Request) -> str:
+    # Behind Railway's proxy uvicorn runs with --proxy-headers, so this is the real client IP.
     if request.client and request.client.host:
         return request.client.host
     return "unknown"
 
 
 def _enforce_lead_rate_limit(ip: str) -> None:
-    now = time.time()
-    window_start = now - _LEAD_RATE_LIMIT_WINDOW_SECONDS
-    attempts = [timestamp for timestamp in _LEAD_SUBMISSIONS.get(ip, []) if timestamp >= window_start]
-    _LEAD_SUBMISSIONS[ip] = attempts
+    """DB-backed limit shared by all instances. Fails open if the table is unavailable."""
+    since = datetime.fromtimestamp(
+        time.time() - _LEAD_RATE_LIMIT_WINDOW_SECONDS, tz=timezone.utc
+    ).isoformat()
+    try:
+        response = (
+            get_supabase_client()
+            .table(_RATE_TABLE)
+            .select("id", count="exact")
+            .eq("ip", ip)
+            .gte("created_at", since)
+            .limit(1)
+            .execute()
+        )
+        attempts = response.count or 0
+    except Exception:
+        logger.exception("Lead rate-limit check failed (is the %s migration applied?)", _RATE_TABLE)
+        return
 
-    if len(attempts) >= _LEAD_RATE_LIMIT_MAX_REQUESTS:
+    if attempts >= _LEAD_RATE_LIMIT_MAX_REQUESTS:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail="Too many submissions. Please try again later.",
@@ -41,7 +58,10 @@ def _enforce_lead_rate_limit(ip: str) -> None:
 
 
 def _record_lead_submission(ip: str) -> None:
-    _LEAD_SUBMISSIONS.setdefault(ip, []).append(time.time())
+    try:
+        get_supabase_client().table(_RATE_TABLE).insert({"ip": ip}).execute()
+    except Exception:
+        logger.exception("Could not record lead submission for rate limiting")
 
 
 class LeadSubmissionBody(BaseModel):

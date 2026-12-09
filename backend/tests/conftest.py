@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+import os
+
+os.environ["ENVIRONMENT"] = "development"  # before importing main (prod validates env vars)
+
 import pytest
 from fastapi.testclient import TestClient
 
