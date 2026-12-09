@@ -1,5 +1,6 @@
 import logging
 import os
+import re
 from functools import lru_cache
 
 from dotenv import load_dotenv
@@ -15,8 +16,33 @@ _DEV_CORS_ORIGINS = ["http://localhost:3000", "http://127.0.0.1:3000"]
 def _parse_cors_origins() -> list[str]:
     configured = os.getenv("CORS_ORIGINS", "")
     if configured.strip():
-        return [origin.strip() for origin in configured.split(",") if origin.strip()]
+        return normalize_origins(configured.split(","))
     return []
+
+
+def normalize_origins(raw: list[str]) -> list[str]:
+    """Trim whitespace/quotes and trailing slashes; drop empties and duplicates.
+
+    Browsers send ``Origin`` without a trailing slash, so ``https://x.app/``
+    in the env var would never match.
+    """
+    seen: dict[str, None] = {}
+    for item in raw:
+        origin = item.strip().strip("\"'").strip().rstrip("/")
+        if origin:
+            seen.setdefault(origin)
+    return list(seen)
+
+
+def _parse_cors_origin_regex() -> str:
+    return os.getenv("CORS_ORIGIN_REGEX", "").strip().strip("\"'").strip()
+
+
+_CORS_REGEX_PROBES = (
+    "https://evil.example.com",
+    "http://evil.example.com",
+    "https://attacker.invalid",
+)
 
 
 class Settings:
@@ -28,6 +54,9 @@ class Settings:
         self.cors_origins = _parse_cors_origins()
         if not self.cors_origins and self.environment == "development":
             self.cors_origins = list(_DEV_CORS_ORIGINS)
+        # Optional: for dynamic origins such as Vercel preview URLs. Matched with
+        # re.fullmatch against the Origin header. Leave unset in production.
+        self.cors_origin_regex = _parse_cors_origin_regex()
         self.resend_api_key = os.getenv("RESEND_API_KEY", "")
         self.lead_notification_email = os.getenv(
             "LEAD_NOTIFICATION_EMAIL",
@@ -64,8 +93,31 @@ class Settings:
                 + ", ".join(missing)
                 + ". Set them (see backend/.env.example) or set ENVIRONMENT=development."
             )
+        self._validate_cors()
         if not self.resend_api_key:
             logger.warning("RESEND_API_KEY is not set: lead capture will return 503.")
+
+    def _validate_cors(self) -> None:
+        if "*" in self.cors_origins:
+            raise RuntimeError(
+                "CORS_ORIGINS must not contain '*': credentials are enabled, so a "
+                "wildcard would allow any website to call the API as the user."
+            )
+        if self.cors_origin_regex:
+            try:
+                pattern = re.compile(self.cors_origin_regex)
+            except re.error as exc:
+                raise RuntimeError(f"CORS_ORIGIN_REGEX is not a valid regex: {exc}") from exc
+            for probe in _CORS_REGEX_PROBES:
+                if pattern.fullmatch(probe):
+                    raise RuntimeError(
+                        "CORS_ORIGIN_REGEX is too permissive (it matches "
+                        f"{probe!r}). Anchor it to your own domain."
+                    )
+            logger.warning(
+                "CORS_ORIGIN_REGEX is set (%s). Intended for dev/preview only.",
+                self.cors_origin_regex,
+            )
 
     @property
     def is_supabase_configured(self) -> bool:
