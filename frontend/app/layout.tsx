@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Analytics } from "@vercel/analytics/next";
 import { SpeedInsights } from "@vercel/speed-insights/next";
 import { Assistant, Geist_Mono } from "next/font/google";
+import { getSiteUrl } from "@/lib/siteUrl";
 import "./globals.css";
 
 const assistant = Assistant({
@@ -16,7 +17,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://tafrito.com"),
+  metadataBase: new URL(getSiteUrl()),
   title: "Tafrito — תפריט דיגיטלי חכם למסעדות",
   description:
     "הפוך את התפריט שלך לכלי מכירה עוצמתי. חוויית הזמנה מודרנית, מעוצבת ומהירה.",
@@ -29,7 +30,7 @@ export const metadata: Metadata = {
     title: "Tafrito — תפריט דיגיטלי חכם למסעדות",
     description:
       "הפוך את התפריט שלך לכלי מכירה עוצמתי. חוויית הזמנה מודרנית, מעוצבת ומהירה.",
-    url: "https://tafrito.com",
+    url: getSiteUrl(),
     siteName: "Tafrito",
     images: [{ url: "/og-image.png", width: 1200, height: 630 }],
     locale: "he_IL",
