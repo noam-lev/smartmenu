@@ -306,6 +306,7 @@ End-to-end **item modifiers** (sizes, add-ons, required choices) for owners and 
 
 - **Backend log timestamps:** `uvicorn_log_config.json` — run via `backend/README.md`. Logger name `uvicorn.error` on INFO lines is normal (server lifecycle, not an error).
 - **Search indexing:** `app/layout.tsx` — `metadataBase` `https://tafrito.com`, OG/Twitter images, `robots: noindex`. **Ask the user** before enabling indexing.
+- **Site URL (dev vs prod):** `frontend/lib/siteUrl.ts` — `getSiteUrl()` (server: `NEXT_PUBLIC_SITE_URL` → Vercel preview URL → `https://tafrito.com`) and `getClientOrigin()` (browser: `window.location.origin`). OAuth `redirectTo` uses the page origin; **Supabase Auth → Site URL / Redirect URLs must allow-list every dev/preview origin** (`https://<dev-domain>/**`) or Supabase falls back to the Site URL (prod). Backend lead emails use `LEAD_SITE_URL`.
 - **Env (typical):** `frontend/.env.local` — `NEXT_PUBLIC_API_BASE_URL`, Supabase URL/anon key. `backend/.env` — Supabase service key, OpenAI, Resend, Cloudinary, etc.
 
 ## 8. Visual & UX Architecture (The "Wolt-Style" Experience)
