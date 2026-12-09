@@ -22,8 +22,10 @@ import { tenantHref } from "../lib/tenantLocale";
 import { useCartStore } from "../store/cartStore";
 import { createClient as createSupabaseBrowserClient } from "../utils/supabase/client";
 import type { SelectedModifier } from "../lib/cart";
+import { resolveVariantPrice } from "../lib/itemPricing";
 import type { MenuCategory, MenuItem, SlimMenuPayload, UpsellRule } from "../types/menu";
 import { formatCurrency } from "../utils/currency";
+import { getClientOrigin } from "@/lib/siteUrl";
 import {
   getLocalizedText,
   getUiMessage,
@@ -143,7 +145,7 @@ export function TenantDinerPage({
 
   const handleOwnerLogin = async () => {
     const supabase = createSupabaseBrowserClient();
-    const redirectUrl = new URL("/auth/callback", window.location.origin);
+    const redirectUrl = new URL("/auth/callback", getClientOrigin());
     redirectUrl.searchParams.set(
       "next",
       tenantHref(`/${encodeURIComponent(restaurantSlug)}`, locale),
@@ -244,7 +246,7 @@ export function TenantDinerPage({
       quantity,
       name: selectedItem.name,
       translations: selectedItem.translations,
-      variantPrice: primaryVariant?.price ?? selectedItem.base_price,
+      variantPrice: resolveVariantPrice(selectedItem),
       selections,
     });
 

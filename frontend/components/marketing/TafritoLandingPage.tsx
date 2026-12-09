@@ -746,7 +746,7 @@ export function TafritoLandingPage() {
                 {t.howItWorksBody}
               </p>
               <a
-                href="https://tafrito.com/yossis-hummus"
+                href="/yossis-hummus"
                 target="_blank"
                 rel="noopener noreferrer"
                 className="mt-8 inline-flex max-w-full cursor-pointer items-center justify-center self-start rounded-sm border border-espresso/20 bg-transparent px-6 py-3 text-center text-sm font-bold tracking-tight text-espresso transition hover:bg-espresso/5 active:translate-y-px sm:justify-start"

@@ -1,0 +1,37 @@
+name: backend-docker
+
+on:
+  pull_request:
+    branches: [main, dev]
+    paths: ["backend/Dockerfile", "backend/.dockerignore", "backend/pyproject.toml", "backend/uv.lock", ".github/workflows/backend-docker.yml"]
+
+concurrency:
+  group: backend-docker-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: backend
+          load: true
+          tags: tafrito-backend:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Run image and hit /health
+        run: |
+          docker run -d --name api -p 8000:8000 -e ENVIRONMENT=development tafrito-backend:ci
+          for i in $(seq 1 20); do
+            curl -fsS localhost:8000/health && exit 0
+            sleep 1
+          done
+          docker logs api
+          exit 1

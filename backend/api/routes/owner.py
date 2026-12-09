@@ -41,7 +41,7 @@ class MenuItemPatchPayload(BaseModel):
     is_available: bool | None = None
     name: str | None = None
     description: str | None = None
-    base_price: float | None = None
+    base_price: float | None = Field(default=None, ge=0)
     image_url: str | None = None
     translations: dict[str, Any] | None = None
     dietary_icons: list[str] | None = None
@@ -438,12 +438,13 @@ async def create_menu_item(
     restaurant_slug: str,
     category_id: str,
     payload: MenuItemCreateRequest,
-    _access: RestaurantAccessContext = Depends(verify_restaurant_access),
+    access: RestaurantAccessContext = Depends(verify_restaurant_access),
     db: MenuRepository = Depends(get_db),
 ) -> dict[str, object]:
     created = await db.create_menu_item(
         category_id,
         payload.model_dump(exclude_none=True),
+        access["restaurant_id"],
     )
 
     if created is None:
@@ -604,7 +605,7 @@ async def upload_image(
 
     public_url = cloudinary_upload(
         raw_bytes,
-        folder=f"smartmenu/{restaurant_slug}",
+        folder=f"smartmenu/{restaurant_slug.lower()}",
         content_type=file.content_type or "image/jpeg",
     )
     return {"public_url": public_url}
@@ -616,7 +617,9 @@ async def delete_image(
     payload: DeleteImagePayload,
     _access: RestaurantAccessContext = Depends(verify_restaurant_access),
 ) -> dict[str, object]:
-    if f"smartmenu/{restaurant_slug}/" not in payload.file_url:
+    # Require the slug folder as a full path segment under smartmenu/ (a plain
+    # substring check let other tenants' folders such as "xsmartmenu/<slug>/" match).
+    if f"/smartmenu/{restaurant_slug.lower()}/" not in payload.file_url:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Cannot delete images outside this restaurant scope.",

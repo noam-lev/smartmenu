@@ -121,6 +121,7 @@ from core.menu_lookup import (
     RESTAURANT_INACTIVE,
     RESTAURANT_NOT_FOUND,
 )
+from db.cleanup import rollback_restaurant
 from db.repository import MenuRepository
 from models.schemas import (
     CategoryResponse,
@@ -240,6 +241,7 @@ class SupabaseDAL(MenuRepository):
         self,
         category_id: str,
         fields: dict[str, Any],
+        restaurant_id: str,
     ) -> dict[str, Any] | None:
         resolved = await asyncio.to_thread(
             self._resolve_category_restaurant_menu,
@@ -248,7 +250,10 @@ class SupabaseDAL(MenuRepository):
         if resolved is None:
             return None
 
-        restaurant_id, menu_id = resolved
+        category_restaurant_id, menu_id = resolved
+        # Tenant isolation: the category must belong to the caller's restaurant.
+        if category_restaurant_id != restaurant_id:
+            return None
         next_sort = await asyncio.to_thread(
             self._next_sort_order_for_category,
             category_id,
@@ -781,7 +786,30 @@ class SupabaseDAL(MenuRepository):
             .eq("restaurant_id", restaurant_id)
             .execute()
         )
-        return _first(response.data or []) if response.data else None
+        updated = _first(response.data or []) if response.data else None
+        if updated is not None and "base_price" in patch_fields:
+            self._sync_single_variant_price(item_id, patch_fields["base_price"])
+        return updated
+
+    def _sync_single_variant_price(self, item_id: str, base_price: Any) -> None:
+        """Keep a lone variant's price equal to base_price (owners edit base only).
+
+        Items with several variants (sizes) are left untouched.
+        """
+        response = (
+            self._client.table("item_variants")
+            .select("id")
+            .eq("menu_item_id", item_id)
+            .execute()
+        )
+        rows = response.data or []
+        if len(rows) == 1:
+            (
+                self._client.table("item_variants")
+                .update({"price": base_price})
+                .eq("id", rows[0]["id"])
+                .execute()
+            )
 
     def _fetch_menu_item_metadata(
         self,
@@ -1943,6 +1971,7 @@ class SupabaseDAL(MenuRepository):
         if _first(existing.data or []) is not None:
             raise RuntimeError(f"Restaurant slug already exists: {restaurant_slug}")
 
+        restaurant_id = ""
         try:
             restaurant_id = self._insert_import_restaurant_row(restaurant_name, restaurant_slug)
 
@@ -2057,6 +2086,7 @@ class SupabaseDAL(MenuRepository):
                 "items_imported": inserted_items,
             }
         except Exception as exc:
+            rollback_restaurant(self._client, restaurant_id)
             raise RuntimeError(f"Restaurant import failed: {exc}") from exc
 
     def _insert_import_restaurant_row(self, restaurant_name: str, restaurant_slug: str) -> str:

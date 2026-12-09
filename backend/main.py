@@ -5,12 +5,13 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from api.routes import diner, marketing, owner, superadmin, superadmin_restaurants
-from core.config import get_settings
+from core.config import Settings, get_settings
 from core.exceptions import CustomHTTPException
 
 logger = logging.getLogger(__name__)
 
 settings = get_settings()
+settings.validate_for_startup()
 
 UVICORN_LOG_CONFIG = {
     "version": 1,
@@ -48,21 +49,32 @@ UVICORN_LOG_CONFIG = {
 
 app = FastAPI(title=settings.app_name)
 
-_cors_kwargs: dict[str, object] = {
-    "allow_credentials": True,
-    "allow_methods": ["*"],
-    "allow_headers": ["*"],
-}
-if settings.environment == "development":
-    # LAN IPs change often during local dev (e.g. 10.x.x.x vs localhost).
-    _cors_kwargs["allow_origin_regex"] = (
-        r"https?://(localhost|127\.0\.0\.1|10\.\d{1,3}\.\d{1,3}\.\d{1,3})(:\d+)?"
-    )
-    _cors_kwargs["allow_origins"] = settings.cors_origins
-else:
-    _cors_kwargs["allow_origins"] = settings.cors_origins
+_DEV_LOCAL_ORIGIN_REGEX = (
+    r"https?://(localhost|127\.0\.0\.1|10\.\d{1,3}\.\d{1,3}\.\d{1,3})(:\d+)?"
+)
 
-app.add_middleware(CORSMiddleware, **_cors_kwargs)
+
+def build_cors_kwargs(config: Settings) -> dict[str, object]:
+    """CORS options. Exact origins always; regex only when explicitly configured
+    (or the localhost/LAN regex in development). Never a wildcard."""
+    regexes: list[str] = []
+    if config.environment == "development":
+        # LAN IPs change often during local dev; allowed only in development.
+        regexes.append(_DEV_LOCAL_ORIGIN_REGEX)
+    if config.cors_origin_regex:
+        regexes.append(config.cors_origin_regex)
+    kwargs: dict[str, object] = {
+        "allow_credentials": True,
+        "allow_methods": ["*"],
+        "allow_headers": ["*"],
+        "allow_origins": config.cors_origins,
+    }
+    if regexes:
+        kwargs["allow_origin_regex"] = "|".join(f"(?:{r})" for r in regexes)
+    return kwargs
+
+
+app.add_middleware(CORSMiddleware, **build_cors_kwargs(settings))
 
 
 @app.exception_handler(CustomHTTPException)
@@ -105,13 +117,15 @@ app.include_router(superadmin_restaurants.router, prefix="/api/superadmin")
 
 
 def main() -> None:
+    import os
+
     import uvicorn
 
     uvicorn.run(
         "main:app",
         host="0.0.0.0",
-        port=8000,
-        reload=True,
+        port=int(os.getenv("PORT", "8000")),
+        reload=not settings.is_production,
         log_config=UVICORN_LOG_CONFIG,
     )
 

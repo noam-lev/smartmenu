@@ -45,8 +45,9 @@ class MenuRepository(ABC):
         self,
         category_id: str,
         fields: dict[str, Any],
+        restaurant_id: str,
     ) -> dict[str, Any] | None:
-        """Insert a menu item under category_id; returns owner-facing item snapshot or None if category missing."""
+        """Insert a menu item under category_id; returns owner-facing item snapshot or None if the category is missing or does not belong to restaurant_id."""
         raise NotImplementedError
 
     @abstractmethod

@@ -1,10 +1,8 @@
+import { safeNextPath } from "../../lib/safeNextPath";
 import { createClient } from "../../utils/supabase/client";
 
 export function normalizeNextPath(nextPath: string | null | undefined): string {
-  if (!nextPath || !nextPath.startsWith("/")) {
-    return "/";
-  }
-  return nextPath;
+  return safeNextPath(nextPath);
 }
 
 export function getCurrentPathForAuthReturn(): string {
