@@ -24,7 +24,7 @@ SUPABASE_SERVICE_KEY=your-service-role-key
 
 Copy `.env.example` to `.env` (set `ENVIRONMENT=development` locally; the default is production, which fails fast on missing vars). Docker: `docker build -t tafrito-backend backend`.
 
-Optional: `ENVIRONMENT`, `CORS_ORIGINS` (comma-separated), `RESEND_API_KEY`, superadmin vars, etc. See `core/config.py`.
+Optional: `ENVIRONMENT`, `CORS_ORIGINS` (comma-separated exact origins), `CORS_ORIGIN_REGEX` (dev/preview only, e.g. Vercel preview URLs; unset in production), `RESEND_API_KEY`, superadmin vars, etc. See `core/config.py`.
 
 ## Database migrations (Supabase)
 
