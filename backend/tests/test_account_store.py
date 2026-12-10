@@ -41,3 +41,12 @@ def test_active_subscription_ignores_inactive_rows() -> None:
     assert asyncio.run(store.active_subscription("r1")) is None
     db.add("subscriptions", restaurant_id="r1", plan_tier="starter", status="active")
     assert asyncio.run(store.active_subscription("r1"))["plan_tier"] == "starter"  # type: ignore[index]
+
+
+def test_default_locale_falls_back_to_en() -> None:
+    store, db = _store()
+    db.add("restaurants", id="r1", slug="a", settings={"default_locale": " HE "})
+    db.add("restaurants", id="r2", slug="b", settings={})
+    assert asyncio.run(store.default_locale("r1")) == "he"
+    assert asyncio.run(store.default_locale("r2")) == "en"
+    assert asyncio.run(store.default_locale("ghost")) == "en"
