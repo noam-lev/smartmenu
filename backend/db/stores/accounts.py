@@ -1,0 +1,69 @@
+"""Accounts and access: profiles, restaurant membership, subscriptions."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from db.mappers import _first
+from db.stores.base import Store
+
+
+class AccountStore(Store):
+    async def restaurant_id_by_slug(self, slug: str) -> str | None:
+        return await self._run(self._restaurant_id_by_slug_sync, slug)
+
+    async def profile_role(self, user_id: str) -> str:
+        """Lower-cased profile role, or '' when the user has no profile."""
+        return await self._run(self._profile_role_sync, user_id)
+
+    async def membership(self, restaurant_id: str, user_id: str) -> dict[str, Any] | None:
+        return await self._run(self._membership_sync, restaurant_id, user_id)
+
+    async def active_subscription(self, restaurant_id: str) -> dict[str, Any] | None:
+        """The restaurant's active subscription row (plan_tier, status), if any."""
+        return await self._run(self._active_subscription_sync, restaurant_id)
+
+    def _restaurant_id_by_slug_sync(self, slug: str) -> str | None:
+        response = (
+            self._client.table("restaurants")
+            .select("id")
+            .eq("slug", slug.lower())
+            .limit(1)
+            .execute()
+        )
+        row = _first(response.data or [])
+        rid = str((row or {}).get("id") or "")
+        return rid or None
+
+    def _profile_role_sync(self, user_id: str) -> str:
+        response = (
+            self._client.table("profiles")
+            .select("role")
+            .eq("id", user_id)
+            .limit(1)
+            .execute()
+        )
+        row = _first(response.data or [])
+        return str((row or {}).get("role") or "").strip().lower()
+
+    def _membership_sync(self, restaurant_id: str, user_id: str) -> dict[str, Any] | None:
+        response = (
+            self._client.table("restaurant_members")
+            .select("id,role")
+            .eq("restaurant_id", restaurant_id)
+            .eq("user_id", user_id)
+            .limit(1)
+            .execute()
+        )
+        return _first(response.data or [])
+
+    def _active_subscription_sync(self, restaurant_id: str) -> dict[str, Any] | None:
+        response = (
+            self._client.table("subscriptions")
+            .select("plan_tier, status")
+            .eq("restaurant_id", restaurant_id)
+            .eq("status", "active")
+            .limit(1)
+            .execute()
+        )
+        return _first(response.data or [])
