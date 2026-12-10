@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from db.cleanup import rollback_restaurant
 from db.mappers import _first
 from db.stores.base import Store
 
@@ -25,6 +26,14 @@ class UpdateFailed(Exception):
 
 class UserLookupError(Exception):
     pass
+
+
+class OnboardFailed(Exception):
+    """Onboarding failed; `message` is safe to show to the caller."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message)
+        self.message = message
 
 
 class AdminStore(Store):
@@ -68,6 +77,15 @@ class AdminStore(Store):
 
     async def set_subscription(self, restaurant_id: str, plan_tier: str, status: str) -> None:
         await self._run(self._set_subscription_sync, restaurant_id, plan_tier, status)
+
+    async def onboard(self, spec: dict[str, Any]) -> dict[str, Any]:
+        """Create restaurant + menu + categories/items + owner + subscription atomically.
+
+        `spec`: restaurant_name, restaurant_slug, categories (list of dicts), currency,
+        default_locale, banner_image_url, qr_logo_url, item_images, owner_email, plan_tier.
+        Raises SlugTaken or OnboardFailed; on failure everything created is rolled back.
+        """
+        return await self._run(self._onboard_sync, spec)
 
     # -- sync implementations (blocking supabase-py) --------------------------------
 
@@ -411,3 +429,181 @@ class AdminStore(Store):
             self._client.table("subscriptions").insert(
                 {"restaurant_id": restaurant_id, "plan_tier": plan_tier, "status": status}
             ).execute()
+
+    def _onboard_sync(self, spec: dict[str, Any]) -> dict[str, Any]:
+        slug = spec["restaurant_slug"]
+        name = spec["restaurant_name"].strip()
+        if not name:
+            raise OnboardFailed("restaurant_name is required.")
+        if not slug:
+            raise OnboardFailed("restaurant_slug is required.")
+
+        existing = (
+            self._client.table("restaurants").select("id").eq("slug", slug).limit(1).execute()
+        )
+        if existing.data:
+            raise SlugTaken(slug)
+
+        default_locale = spec.get("default_locale")
+        default_loc = str(default_locale or "he").strip().lower()
+        supported = ["en", "he"] if default_loc == "en" else ["he", "en"]
+        settings: dict[str, Any] = {
+            "default_locale": default_locale,
+            "supported_locales": supported,
+            "currency": spec.get("currency"),
+            "theme_color": "#111827",
+        }
+        if spec.get("banner_image_url"):
+            settings["banner_image_url"] = spec["banner_image_url"]
+        if spec.get("qr_logo_url"):
+            settings["qr_logo_url"] = spec["qr_logo_url"]
+
+        rest_resp = (
+            self._client.table("restaurants")
+            .insert({"name": name, "slug": slug, "is_active": True, "settings": settings})
+            .execute()
+        )
+        restaurant_row = _first(rest_resp.data or [])
+        if not restaurant_row:
+            raise OnboardFailed("Failed to create restaurant.")
+        restaurant_id = str(restaurant_row.get("id") or "")
+
+        try:
+            return self._onboard_children(spec, restaurant_id, slug, name)
+        except Exception as exc:
+            failures = rollback_restaurant(self._client, restaurant_id)
+            if failures:
+                logger.error("Onboarding of %s failed and rollback was incomplete: %s", slug, failures)
+            if isinstance(exc, OnboardFailed) and failures == []:
+                raise
+            logger.exception("Onboarding of %s failed; rolled back", slug)
+            raise OnboardFailed("Failed to onboard restaurant; no data was saved.") from exc
+
+    def _onboard_children(
+        self, spec: dict[str, Any], restaurant_id: str, slug: str, name: str
+    ) -> dict[str, Any]:
+        menu_resp = (
+            self._client.table("menus")
+            .insert(
+                {
+                    "restaurant_id": restaurant_id,
+                    "name": "Main Menu",
+                    "is_active": True,
+                    "translations": {},
+                }
+            )
+            .execute()
+        )
+        menu_row = _first(menu_resp.data or [])
+        if not menu_row:
+            raise OnboardFailed("Failed to create menu.")
+        menu_id = str(menu_row.get("id") or "")
+
+        item_images = spec.get("item_images") or {}
+        inserted_categories = 0
+        inserted_items = 0
+
+        for cat_idx, cat_dict in enumerate(spec.get("categories") or []):
+            name_he = str(cat_dict.get("name_he") or "").strip()
+            name_en = str(cat_dict.get("name_en") or "").strip()
+            if not name_he:
+                continue
+
+            cat_resp = (
+                self._client.table("categories")
+                .insert(
+                    {
+                        "menu_id": menu_id,
+                        "name": name_he,
+                        "sort_order": cat_idx,
+                        "is_visible": True,
+                        "translations": {"en": {"name": name_en}},
+                    }
+                )
+                .execute()
+            )
+            cat_row = _first(cat_resp.data or [])
+            if not cat_row:
+                continue
+            category_id = str(cat_row.get("id") or "")
+            inserted_categories += 1
+
+            for item_idx, item in enumerate(cat_dict.get("items") or []):
+                item_name_he = str(item.get("name_he") or "").strip()
+                if not item_name_he:
+                    continue
+
+                desc_he = str(item.get("description_he") or "").strip() if item.get("description_he") else ""
+                desc_en = str(item.get("description_en") or "").strip() if item.get("description_en") else ""
+                base_price = float(item.get("base_price") or 0)
+                image_url = item_images.get(f"{cat_idx}-{item_idx}")
+
+                self._client.table("menu_items").insert(
+                    {
+                        "restaurant_id": restaurant_id,
+                        "menu_id": menu_id,
+                        "category_id": category_id,
+                        "name": item_name_he,
+                        "description": desc_he,
+                        "base_price": base_price,
+                        "is_available": True,
+                        "is_visible": True,
+                        "sort_order": item_idx,
+                        "image_url": image_url,
+                        "metadata": {},
+                        "translations": {
+                            "en": {
+                                "name": str(item.get("name_en") or "").strip(),
+                                "description": desc_en,
+                            }
+                        },
+                    }
+                ).execute()
+                inserted_items += 1
+
+        owner_user_id = self._link_owner(restaurant_id, spec.get("owner_email"))
+
+        self._client.table("subscriptions").insert(
+            {
+                "restaurant_id": restaurant_id,
+                "plan_tier": spec.get("plan_tier") or "free",
+                "status": "active",
+            }
+        ).execute()
+
+        return {
+            "success": True,
+            "restaurant_slug": slug,
+            "restaurant_name": name,
+            "categories_imported": inserted_categories,
+            "items_imported": inserted_items,
+            "owner_linked": bool(owner_user_id),
+        }
+
+    def _link_owner(self, restaurant_id: str, owner_email: str | None) -> str | None:
+        if not owner_email:
+            return None
+        email = owner_email.strip().lower()
+        owner_user_id: str | None = None
+        try:
+            users_resp = self._client.auth.admin.list_users()
+            for u in getattr(users_resp, "users", []) or []:
+                if str(getattr(u, "email", "") or "").lower() == email:
+                    owner_user_id = str(getattr(u, "id", "") or "")
+                    break
+        except Exception as exc:
+            logger.warning("Failed to look up user by email: %s", exc)
+
+        if not owner_user_id:
+            try:
+                invite_resp = self._client.auth.admin.invite_user_by_email(email)
+                invited_user = getattr(invite_resp, "user", None)
+                owner_user_id = str(getattr(invited_user, "id", "") or "") if invited_user else None
+            except Exception as exc:
+                logger.warning("Failed to invite user %s: %s", email, exc)
+
+        if owner_user_id:
+            self._client.table("restaurant_members").insert(
+                {"restaurant_id": restaurant_id, "user_id": owner_user_id, "role": "owner"}
+            ).execute()
+        return owner_user_id

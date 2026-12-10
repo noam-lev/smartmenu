@@ -9,10 +9,10 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from supabase import Client
 
-from api.dependencies import get_db, get_supabase_client, verify_superadmin
-from db.repository import MenuRepository
+from api.dependencies import get_supabase_client, verify_superadmin
 from db.stores.admin import (
     AdminStore,
+    OnboardFailed,
     RestaurantNotFound,
     SlugTaken,
     UpdateFailed,
@@ -23,7 +23,6 @@ from services.image_service import upload_image as cloudinary_upload
 
 logger = logging.getLogger(__name__)
 
-from db.cleanup import rollback_restaurant
 
 router = APIRouter(tags=["superadmin-restaurants"])
 
@@ -381,173 +380,18 @@ class OnboardingPayload(BaseModel):
 async def onboard_restaurant(
     payload: OnboardingPayload,
     _user_id: str = Depends(verify_superadmin),
-    supabase_client: Client = Depends(get_supabase_client),
+    admin: AdminStore = Depends(get_admin_store),
 ) -> dict[str, Any]:
-    slug = payload.restaurant_slug
-    name = payload.restaurant_name.strip()
-    if not name:
+    if not payload.restaurant_name.strip():
         raise HTTPException(status_code=400, detail="restaurant_name is required.")
-    if not slug:
+    if not payload.restaurant_slug:
         raise HTTPException(status_code=400, detail="restaurant_slug is required.")
 
-    existing = (
-        supabase_client.table("restaurants")
-        .select("id")
-        .eq("slug", slug)
-        .limit(1)
-        .execute()
-    )
-    if existing.data:
-        raise HTTPException(status_code=409, detail=f"Slug already exists: {slug}")
-
-    default_loc = str(payload.default_locale or "he").strip().lower()
-    supported = ["en", "he"] if default_loc == "en" else ["he", "en"]
-    settings: dict[str, Any] = {
-        "default_locale": payload.default_locale,
-        "supported_locales": supported,
-        "currency": payload.currency,
-        "theme_color": "#111827",
-    }
-    if payload.banner_image_url:
-        settings["banner_image_url"] = payload.banner_image_url
-    if payload.qr_logo_url:
-        settings["qr_logo_url"] = payload.qr_logo_url
-
-    base_row: dict[str, Any] = {
-        "name": name,
-        "slug": slug,
-        "is_active": True,
-        "settings": settings,
-    }
     try:
-        rest_resp = supabase_client.table("restaurants").insert(
-            {**base_row, "default_locale": payload.default_locale}
-        ).execute()
-    except Exception:
-        rest_resp = supabase_client.table("restaurants").insert(base_row).execute()
-
-    restaurant_row = (rest_resp.data or [None])[0]
-    if not restaurant_row:
-        raise HTTPException(status_code=500, detail="Failed to create restaurant.")
-    restaurant_id = str(restaurant_row.get("id") or "")
-
-    try:
-        menu_resp = supabase_client.table("menus").insert({
-            "restaurant_id": restaurant_id,
-            "name": "Main Menu",
-            "is_active": True,
-            "translations": {},
-        }).execute()
-        menu_row = (menu_resp.data or [None])[0]
-        if not menu_row:
-            raise HTTPException(status_code=500, detail="Failed to create menu.")
-        menu_id = str(menu_row.get("id") or "")
-
-        inserted_categories = 0
-        inserted_items = 0
-
-        for cat_idx, cat in enumerate(payload.categories):
-            cat_dict = cat.model_dump()
-            name_he = str(cat_dict.get("name_he") or "").strip()
-            name_en = str(cat_dict.get("name_en") or "").strip()
-            if not name_he:
-                continue
-
-            cat_resp = supabase_client.table("categories").insert({
-                "menu_id": menu_id,
-                "name": name_he,
-                "sort_order": cat_idx,
-                "is_visible": True,
-                "translations": {"en": {"name": name_en}},
-            }).execute()
-            cat_row = (cat_resp.data or [None])[0]
-            if not cat_row:
-                continue
-            category_id = str(cat_row.get("id") or "")
-            inserted_categories += 1
-
-            items = cat_dict.get("items") or []
-            for item_idx, item in enumerate(items):
-                item_name_he = str(item.get("name_he") or "").strip()
-                if not item_name_he:
-                    continue
-
-                desc_he = str(item.get("description_he") or "").strip() if item.get("description_he") else ""
-                desc_en = str(item.get("description_en") or "").strip() if item.get("description_en") else ""
-                base_price = float(item.get("base_price") or 0)
-
-                image_key = f"{cat_idx}-{item_idx}"
-                image_url = payload.item_images.get(image_key)
-
-                supabase_client.table("menu_items").insert({
-                    "restaurant_id": restaurant_id,
-                    "menu_id": menu_id,
-                    "category_id": category_id,
-                    "name": item_name_he,
-                    "description": desc_he,
-                    "base_price": base_price,
-                    "is_available": True,
-                    "is_visible": True,
-                    "sort_order": item_idx,
-                    "image_url": image_url,
-                    "metadata": {},
-                    "translations": {
-                        "en": {
-                            "name": str(item.get("name_en") or "").strip(),
-                            "description": desc_en,
-                        }
-                    },
-                }).execute()
-                inserted_items += 1
-
-        owner_user_id: str | None = None
-        if payload.owner_email:
-            email = payload.owner_email.strip().lower()
-            try:
-                users_resp = supabase_client.auth.admin.list_users()
-                users = getattr(users_resp, "users", []) or []
-                for u in users:
-                    if str(getattr(u, "email", "") or "").lower() == email:
-                        owner_user_id = str(getattr(u, "id", "") or "")
-                        break
-            except Exception as exc:
-                logger.warning("Failed to look up user by email: %s", exc)
-
-            if not owner_user_id:
-                try:
-                    invite_resp = supabase_client.auth.admin.invite_user_by_email(email)
-                    invited_user = getattr(invite_resp, "user", None)
-                    owner_user_id = str(getattr(invited_user, "id", "") or "") if invited_user else None
-                except Exception as exc:
-                    logger.warning("Failed to invite user %s: %s", email, exc)
-
-            if owner_user_id:
-                supabase_client.table("restaurant_members").insert({
-                    "restaurant_id": restaurant_id,
-                    "user_id": owner_user_id,
-                    "role": "owner",
-                }).execute()
-
-        supabase_client.table("subscriptions").insert({
-            "restaurant_id": restaurant_id,
-            "plan_tier": payload.plan_tier,
-            "status": "active",
-        }).execute()
-
-    except Exception as exc:
-        failures = rollback_restaurant(supabase_client, restaurant_id)
-        if failures:
-            logger.error("Onboarding of %s failed and rollback was incomplete: %s", slug, failures)
-        if isinstance(exc, HTTPException) and failures == []:
-            raise
-        logger.exception("Onboarding of %s failed; rolled back", slug)
-        raise HTTPException(status_code=500, detail="Failed to onboard restaurant; no data was saved.") from exc
-
-    return {
-        "success": True,
-        "restaurant_slug": slug,
-        "restaurant_name": name,
-        "categories_imported": inserted_categories,
-        "items_imported": inserted_items,
-        "owner_linked": bool(owner_user_id),
-    }
+        return await admin.onboard(payload.model_dump())
+    except SlugTaken:
+        raise HTTPException(
+            status_code=409, detail=f"Slug already exists: {payload.restaurant_slug}"
+        ) from None
+    except OnboardFailed as exc:
+        raise HTTPException(status_code=500, detail=exc.message) from exc
