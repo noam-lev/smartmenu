@@ -12,6 +12,7 @@ from core.features import (
     plan_meets_feature,
 )
 from db.repository import MenuRepository
+from db.stores.accounts import AccountStore
 from db.supabase_dal import SupabaseDAL
 
 logger = logging.getLogger(__name__)
@@ -42,20 +43,16 @@ def get_db() -> MenuRepository:
     return SupabaseDAL(client=get_supabase_client())
 
 
-def _fetch_active_subscription(
-    supabase_client: Client,
+def get_accounts(supabase_client: Client = Depends(get_supabase_client)) -> AccountStore:
+    return AccountStore(supabase_client)
+
+
+async def _fetch_active_subscription(
+    accounts: AccountStore,
     restaurant_id: str,
 ) -> tuple[str, str]:
     """Return (plan_tier, subscription_status) for the restaurant's active subscription."""
-    response = (
-        supabase_client.table("subscriptions")
-        .select("plan_tier, status")
-        .eq("restaurant_id", restaurant_id)
-        .eq("status", "active")
-        .limit(1)
-        .execute()
-    )
-    row = (response.data or [None])[0]
+    row = await accounts.active_subscription(restaurant_id)
     if not row:
         return DEFAULT_PLAN_TIER, DEFAULT_SUBSCRIPTION_STATUS
 
@@ -127,43 +124,18 @@ async def get_current_user(
 async def verify_restaurant_access(
     restaurant_slug: str,
     user_id: str = Depends(get_current_user),
-    supabase_client: Client = Depends(get_supabase_client),
+    accounts: AccountStore = Depends(get_accounts),
 ) -> RestaurantAccessContext:
-    restaurant_resp = (
-        supabase_client.table("restaurants")
-        .select("id")
-        .eq("slug", restaurant_slug.lower())
-        .limit(1)
-        .execute()
-    )
-    restaurant_row = (restaurant_resp.data or [None])[0]
-    if not restaurant_row:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Restaurant not found.",
-        )
-    restaurant_id = str(restaurant_row.get("id") or "")
+    restaurant_id = await accounts.restaurant_id_by_slug(restaurant_slug)
     if not restaurant_id:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Restaurant not found.",
         )
 
-    plan_tier, subscription_status = _fetch_active_subscription(
-        supabase_client,
-        restaurant_id,
-    )
+    plan_tier, subscription_status = await _fetch_active_subscription(accounts, restaurant_id)
 
-    profile_resp = (
-        supabase_client.table("profiles")
-        .select("role")
-        .eq("id", user_id)
-        .limit(1)
-        .execute()
-    )
-    profile_row = (profile_resp.data or [None])[0]
-    user_role = str((profile_row or {}).get("role") or "").strip().lower()
-    if user_role == "superadmin":
+    if await accounts.profile_role(user_id) == "superadmin":
         return _build_access_context(
             restaurant_id=restaurant_id,
             restaurant_slug=restaurant_slug,
@@ -173,15 +145,7 @@ async def verify_restaurant_access(
             subscription_status=subscription_status,
         )
 
-    membership_resp = (
-        supabase_client.table("restaurant_members")
-        .select("id,role")
-        .eq("restaurant_id", restaurant_id)
-        .eq("user_id", user_id)
-        .limit(1)
-        .execute()
-    )
-    membership = (membership_resp.data or [None])[0]
+    membership = await accounts.membership(restaurant_id, user_id)
     if not membership:
         logger.warning(
             "Access denied: user %s is not a member of restaurant slug=%s id=%s",
@@ -206,19 +170,10 @@ async def verify_restaurant_access(
 
 async def verify_superadmin(
     user_id: str = Depends(get_current_user),
-    supabase_client: Client = Depends(get_supabase_client),
+    accounts: AccountStore = Depends(get_accounts),
 ) -> str:
     """Verify the current user has superadmin role. Returns user_id."""
-    profile_resp = (
-        supabase_client.table("profiles")
-        .select("role")
-        .eq("id", user_id)
-        .limit(1)
-        .execute()
-    )
-    profile_row = (profile_resp.data or [None])[0]
-    user_role = str((profile_row or {}).get("role") or "").strip().lower()
-    if user_role != "superadmin":
+    if await accounts.profile_role(user_id) != "superadmin":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Superadmin access required.",
