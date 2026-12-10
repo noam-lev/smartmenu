@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from db.supabase_dal import SupabaseDAL
+from db.stores.items import ItemStore
 
 
 class _Q:
@@ -43,8 +43,8 @@ class _Client:
         return _Q(self, name)
 
 
-def _dal(variants: list[dict[str, Any]]) -> tuple[SupabaseDAL, _Client]:
-    dal = SupabaseDAL.__new__(SupabaseDAL)
+def _dal(variants: list[dict[str, Any]]) -> tuple[ItemStore, _Client]:
+    dal = ItemStore.__new__(ItemStore)
     client = _Client(variants)
     dal._client = client  # type: ignore[attr-defined]
     return dal, client
