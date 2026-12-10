@@ -11,6 +11,7 @@ from fastapi import HTTPException
 
 from api.routes.superadmin_restaurants import OnboardingPayload, onboard_restaurant
 from db.cleanup import rollback_restaurant
+from db.stores.admin import AdminStore
 
 
 class _Resp:
@@ -91,7 +92,7 @@ def _payload() -> OnboardingPayload:
 
 
 def _run(client: FakeClient) -> None:
-    asyncio.run(onboard_restaurant(_payload(), _user_id="u", supabase_client=client))  # type: ignore[arg-type]
+    asyncio.run(onboard_restaurant(_payload(), _user_id="u", admin=AdminStore(client)))  # type: ignore[arg-type]
 
 
 def _empty(client: FakeClient) -> bool:
@@ -126,3 +127,13 @@ def test_rollback_reports_failed_steps_and_continues() -> None:
     failures = rollback_restaurant(c, rid)
     assert failures == ["menu_items"]
     assert not c.tables["restaurants"]  # later steps still ran
+
+
+def test_duplicate_slug_is_409_and_creates_nothing_new() -> None:
+    c = FakeClient()
+    _run(c)
+    before = {k: len(v) for k, v in c.tables.items()}
+    with pytest.raises(HTTPException) as ei:
+        _run(c)
+    assert ei.value.status_code == 409
+    assert {k: len(v) for k, v in c.tables.items()} == before
