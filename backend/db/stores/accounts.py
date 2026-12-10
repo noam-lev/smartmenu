@@ -23,6 +23,10 @@ class AccountStore(Store):
         """The restaurant's active subscription row (plan_tier, status), if any."""
         return await self._run(self._active_subscription_sync, restaurant_id)
 
+    async def default_locale(self, restaurant_id: str) -> str:
+        """The restaurant's default locale (settings.default_locale), 'en' when unset."""
+        return await self._run(self._restaurant_default_locale, restaurant_id)
+
     def _restaurant_id_by_slug_sync(self, slug: str) -> str | None:
         response = (
             self._client.table("restaurants")

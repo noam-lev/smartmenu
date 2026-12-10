@@ -7,13 +7,13 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, 
 
 from api.dependencies import (
     RestaurantAccessContext,
+    get_accounts,
     get_current_user,
     get_db,
-    get_supabase_client,
     verify_restaurant_access,
 )
 from db.repository import MenuRepository
-from supabase import Client
+from db.stores.accounts import AccountStore
 from core.social_links import SOCIAL_PLATFORMS, SocialLinksValidationError
 from core.exceptions import MenuNotFoundError
 from models.schemas import (
@@ -311,19 +311,10 @@ async def patch_menu(
 async def list_my_restaurants(
     current_slug: str | None = Query(default=None),
     user_id: str = Depends(get_current_user),
-    supabase_client: Client = Depends(get_supabase_client),
+    accounts: AccountStore = Depends(get_accounts),
     db: MenuRepository = Depends(get_db),
 ) -> dict[str, object]:
-    profile_resp = (
-        supabase_client.table("profiles")
-        .select("role")
-        .eq("id", user_id)
-        .limit(1)
-        .execute()
-    )
-    profile_row = (profile_resp.data or [None])[0]
-    user_role = str((profile_row or {}).get("role") or "").strip().lower()
-    is_superadmin = user_role == "superadmin"
+    is_superadmin = await accounts.profile_role(user_id) == "superadmin"
 
     restaurants = await db.list_restaurants_for_user(
         user_id,
@@ -481,38 +472,19 @@ async def patch_menu_item(
     return {"success": True, "item": updated_item}
 
 
-def _fetch_restaurant_default_locale(supabase: Client, restaurant_id: str) -> str:
-    response = (
-        supabase.table("restaurants")
-        .select("settings")
-        .eq("id", restaurant_id)
-        .limit(1)
-        .execute()
-    )
-    row = (response.data or [None])[0]
-    if not row:
-        return "en"
-    settings = row.get("settings")
-    if isinstance(settings, dict):
-        loc = settings.get("default_locale")
-        if isinstance(loc, str) and loc.strip():
-            return loc.strip().lower()
-    return "en"
-
-
 @router.post("/{restaurant_slug}/translate")
 async def translate_menu_item(
     restaurant_slug: str,
     payload: TranslateMenuItemRequest,
     access: RestaurantAccessContext = Depends(verify_restaurant_access),
-    supabase: Client = Depends(get_supabase_client),
+    accounts: AccountStore = Depends(get_accounts),
 ) -> dict[str, str]:
     # TODO(Billing): Premium Feature Gating
     # Require active premium subscription to use the translation endpoint.
     # if not restaurant.is_premium:
     #     raise HTTPException(status_code=403, detail="Auto-translation requires a Premium plan")
 
-    default_locale = _fetch_restaurant_default_locale(supabase, access["restaurant_id"])
+    default_locale = await accounts.default_locale(access["restaurant_id"])
     if payload.target_locale == default_locale:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
