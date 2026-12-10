@@ -28,3 +28,6 @@ dev = [
 testpaths = ["tests"]
 pythonpath = ["."]
 addopts = "-q"
+markers = [
+    "integration: needs a real PostgREST + migrated Postgres (SUPABASE_TEST_URL); skipped otherwise",
+]
