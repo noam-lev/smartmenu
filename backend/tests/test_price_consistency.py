@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 
-from db.supabase_dal import _build_menu_payload
+from db.mappers import _build_menu_payload
 from tests.conftest import OWNER_A, auth
 from tests.fakes import FakeSupabase
 
