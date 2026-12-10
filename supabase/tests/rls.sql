@@ -135,4 +135,24 @@ begin
   exception when unique_violation then null; end;
 end $$;
 
+
+-- 5. PostgREST embeds break when two FKs link the same pair of tables (PGRST201).
+--    The backend embeds restaurants -> menus -> categories -> menu_items -> item_variants
+--    without hints, so each of those pairs must have exactly one FK.
+do $$
+declare r record;
+begin
+  for r in
+    select conrelid::regclass as child, confrelid::regclass as parent, count(*) as n
+    from pg_constraint
+    where contype = 'f'
+      and (conrelid::regclass::text, confrelid::regclass::text) in (
+        ('menus', 'restaurants'), ('categories', 'menus'),
+        ('menu_items', 'categories'), ('item_variants', 'menu_items'))
+    group by 1, 2 having count(*) <> 1
+  loop
+    raise exception 'ambiguous embed: % FKs from % to % (PostgREST needs exactly 1)', r.n, r.child, r.parent;
+  end loop;
+end $$;
+
 select 'RLS and integrity tests passed' as result;
