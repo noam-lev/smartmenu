@@ -131,12 +131,15 @@ from db.mappers import (
     _inject_modifier_groups_into_restaurant,
     _to_float,
 )
+from db.stores.base import Store
+from db.stores.upsells import UpsellStore
 from models.schemas import MenuPayload
 
 
-class SupabaseDAL(MenuRepository):
+class SupabaseDAL(Store, MenuRepository):
     def __init__(self, client: Client) -> None:
-        self._client = client
+        super().__init__(client)
+        self._upsells = UpsellStore(client)
 
     async def get_fat_menu_by_slug(self, slug: str) -> MenuPayload | None:
         response_data = await asyncio.to_thread(self._fetch_restaurant_menu, slug)
@@ -259,13 +262,7 @@ class SupabaseDAL(MenuRepository):
         locale: str,
         message: str,
     ) -> bool:
-        return await asyncio.to_thread(
-            self._patch_upsell_rule_message_sync,
-            rule_id,
-            restaurant_id,
-            locale,
-            message.strip(),
-        )
+        return await self._upsells.patch_message(rule_id, restaurant_id, locale, message)
 
     async def create_upsell_rule(
         self,
@@ -273,15 +270,10 @@ class SupabaseDAL(MenuRepository):
         restaurant_id: str,
         fields: dict[str, Any],
     ) -> str | None:
-        return await asyncio.to_thread(
-            self._insert_upsell_rule_sync,
-            trigger_item_id,
-            restaurant_id,
-            fields,
-        )
+        return await self._upsells.create(trigger_item_id, restaurant_id, fields)
 
     async def delete_upsell_rule(self, rule_id: str, restaurant_id: str) -> bool:
-        return await asyncio.to_thread(self._delete_upsell_rule_sync, rule_id, restaurant_id)
+        return await self._upsells.delete(rule_id, restaurant_id)
 
     async def list_modifier_groups(self, restaurant_id: str) -> list[dict[str, Any]]:
         return await asyncio.to_thread(self._list_modifier_groups_sync, restaurant_id)
@@ -949,130 +941,6 @@ class SupabaseDAL(MenuRepository):
             "upsell_rules": [],
         }
 
-    def _menu_item_restaurant_id(self, item_id: str) -> str | None:
-        response = (
-            self._client.table("menu_items")
-            .select("restaurant_id")
-            .eq("id", item_id)
-            .limit(1)
-            .execute()
-        )
-        row = _first(response.data or [])
-        if row is None:
-            return None
-        rid = row.get("restaurant_id")
-        return str(rid) if rid else None
-
-    def _restaurant_default_locale(self, restaurant_id: str) -> str:
-        response = (
-            self._client.table("restaurants")
-            .select("settings")
-            .eq("id", restaurant_id)
-            .limit(1)
-            .execute()
-        )
-        row = _first(response.data or [])
-        if row is None:
-            return "en"
-        settings = _as_dict(row.get("settings"))
-        loc = settings.get("default_locale")
-        if isinstance(loc, str) and loc.strip():
-            return loc.strip().lower()
-        return "en"
-
-    def _patch_upsell_rule_message_sync(
-        self,
-        rule_id: str,
-        restaurant_id: str,
-        locale: str,
-        message: str,
-    ) -> bool:
-        probe = (
-            self._client.table("upsell_rules")
-            .select("id,translations")
-            .eq("id", rule_id)
-            .eq("restaurant_id", restaurant_id)
-            .limit(1)
-            .execute()
-        )
-        row = _first(probe.data or [])
-        if row is None:
-            return False
-
-        translations = _as_dict(row.get("translations"))
-        bucket = _as_dict(translations.get(locale))
-        bucket["custom_message"] = message
-        translations[locale] = bucket
-
-        default_locale = self._restaurant_default_locale(restaurant_id)
-        patch: dict[str, Any] = {"translations": translations}
-        if locale == default_locale:
-            patch["custom_message"] = message
-
-        response = (
-            self._client.table("upsell_rules")
-            .update(patch)
-            .eq("id", rule_id)
-            .eq("restaurant_id", restaurant_id)
-            .execute()
-        )
-        return bool(response.data)
-
-    def _insert_upsell_rule_sync(
-        self,
-        trigger_item_id: str,
-        restaurant_id: str,
-        fields: dict[str, Any],
-    ) -> str | None:
-        trigger_rid = self._menu_item_restaurant_id(trigger_item_id)
-        if trigger_rid != restaurant_id:
-            return None
-
-        offer_id = str(fields.get("offer_item_id") or "")
-        if not offer_id or offer_id == trigger_item_id:
-            return None
-
-        offer_rid = self._menu_item_restaurant_id(offer_id)
-        if offer_rid != restaurant_id:
-            return None
-
-        discount_price = float(fields["discount_price"])
-        cm = fields.get("custom_message")
-        custom_message = cm.strip() if isinstance(cm, str) else ""
-
-        row = {
-            "restaurant_id": restaurant_id,
-            "trigger_item_id": trigger_item_id,
-            "offer_item_id": offer_id,
-            "custom_message": custom_message,
-            "discount_price": discount_price,
-            "translations": {},
-        }
-        response = self._client.table("upsell_rules").insert(row).execute()
-        inserted = _first(response.data or [])
-        if inserted is None:
-            return None
-        new_id = inserted.get("id")
-        return str(new_id) if new_id else None
-
-    def _delete_upsell_rule_sync(self, rule_id: str, restaurant_id: str) -> bool:
-        probe = (
-            self._client.table("upsell_rules")
-            .select("id")
-            .eq("id", rule_id)
-            .eq("restaurant_id", restaurant_id)
-            .limit(1)
-            .execute()
-        )
-        if _first(probe.data or []) is None:
-            return False
-
-        self._client.table("upsell_rules").delete().eq("id", rule_id).eq(
-            "restaurant_id",
-            restaurant_id,
-        ).execute()
-        return True
-
     def _modifier_attachment_counts(self, restaurant_id: str) -> dict[str, int]:
         groups = (
             self._client.table("modifier_groups")
@@ -1483,21 +1351,6 @@ class SupabaseDAL(MenuRepository):
         ).execute()
         return None
 
-    def _get_active_menu_id_for_restaurant(self, restaurant_id: str) -> str | None:
-        response = (
-            self._client.table("menus")
-            .select("id")
-            .eq("restaurant_id", restaurant_id)
-            .eq("is_active", True)
-            .limit(1)
-            .execute()
-        )
-        row = _first(response.data or [])
-        if row is None:
-            return None
-        mid = row.get("id")
-        return str(mid) if mid else None
-
     def _next_category_sort_order_for_menu(self, menu_id: str) -> int:
         response = (
             self._client.table("categories")
@@ -1511,33 +1364,6 @@ class SupabaseDAL(MenuRepository):
         if row is None:
             return 0
         return int(row.get("sort_order") or 0) + 1
-
-    def _category_restaurant_id(self, category_id: str) -> str | None:
-        cat_resp = (
-            self._client.table("categories")
-            .select("menu_id")
-            .eq("id", category_id)
-            .limit(1)
-            .execute()
-        )
-        cat_row = _first(cat_resp.data or [])
-        if not cat_row:
-            return None
-        menu_id = str(cat_row.get("menu_id") or "")
-        if not menu_id:
-            return None
-        menu_resp = (
-            self._client.table("menus")
-            .select("restaurant_id")
-            .eq("id", menu_id)
-            .limit(1)
-            .execute()
-        )
-        menu_row = _first(menu_resp.data or [])
-        if not menu_row:
-            return None
-        rid = menu_row.get("restaurant_id")
-        return str(rid) if rid else None
 
     def _insert_category_sync(
         self,
@@ -1632,18 +1458,6 @@ class SupabaseDAL(MenuRepository):
             "header_color": header_color,
             "translations": _as_optional_dict(row.get("translations")),
         }
-
-    def _bump_active_menus_updated_at_sync(self, restaurant_id: str) -> None:
-        try:
-            self._client.rpc(
-                "bump_active_menus_updated_at",
-                {"p_restaurant_id": restaurant_id},
-            ).execute()
-        except APIError:
-            self._client.table("menus").update({"updated_at": "now()"}).eq(
-                "restaurant_id",
-                restaurant_id,
-            ).eq("is_active", True).execute()
 
     def _patch_category_sync(
         self,
