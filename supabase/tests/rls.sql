@@ -1,0 +1,158 @@
+-- RLS / tenancy tests. Run after all migrations, as a superuser, with ON_ERROR_STOP=1.
+-- Supabase grants table privileges to anon/authenticated and relies on RLS; do the same here.
+grant usage on schema public to anon, authenticated;
+grant all on all tables in schema public to anon, authenticated;
+grant execute on all functions in schema public to anon, authenticated;
+
+-- fixtures -------------------------------------------------------------------
+insert into auth.users (id, email) values
+  ('00000000-0000-0000-0000-0000000000a1', 'owner-a@test'),
+  ('00000000-0000-0000-0000-0000000000b1', 'owner-b@test'),
+  ('00000000-0000-0000-0000-0000000000c1', 'admin@test');
+-- handle_new_user trigger creates profiles; promote the admin
+update profiles set role = 'superadmin' where id = '00000000-0000-0000-0000-0000000000c1';
+
+insert into restaurants (id, name, slug) values
+  ('10000000-0000-0000-0000-00000000000a', 'A', 'a'),
+  ('10000000-0000-0000-0000-00000000000b', 'B', 'b');
+insert into restaurant_members (restaurant_id, user_id) values
+  ('10000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-0000000000a1'),
+  ('10000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-0000000000b1');
+insert into menus (id, restaurant_id, name) values
+  ('20000000-0000-0000-0000-00000000000a', '10000000-0000-0000-0000-00000000000a', 'm'),
+  ('20000000-0000-0000-0000-00000000000b', '10000000-0000-0000-0000-00000000000b', 'm');
+insert into categories (id, menu_id, name) values
+  ('30000000-0000-0000-0000-00000000000a', '20000000-0000-0000-0000-00000000000a', 'c'),
+  ('30000000-0000-0000-0000-00000000000b', '20000000-0000-0000-0000-00000000000b', 'c');
+insert into menu_items (id, restaurant_id, menu_id, category_id, name, base_price) values
+  ('40000000-0000-0000-0000-00000000000a', '10000000-0000-0000-0000-00000000000a', '20000000-0000-0000-0000-00000000000a', '30000000-0000-0000-0000-00000000000a', 'i', 10),
+  ('40000000-0000-0000-0000-00000000000b', '10000000-0000-0000-0000-00000000000b', '20000000-0000-0000-0000-00000000000b', '30000000-0000-0000-0000-00000000000b', 'i', 10);
+insert into item_variants (menu_item_id, price) values ('40000000-0000-0000-0000-00000000000a', 10);
+insert into subscriptions (restaurant_id) values ('10000000-0000-0000-0000-00000000000a'), ('10000000-0000-0000-0000-00000000000b');
+insert into orders (restaurant_id, source, subtotal, currency, idempotency_key) values
+  ('10000000-0000-0000-0000-00000000000a', 'diner', 10, 'ILS', 'k-a'),
+  ('10000000-0000-0000-0000-00000000000b', 'diner', 10, 'ILS', 'k-b');
+
+-- helpers --------------------------------------------------------------------
+create or replace function pg_temp.visible(tbl text) returns bigint language plpgsql as $$
+declare n bigint; begin execute format('select count(*) from public.%I', tbl) into n; return n; end $$;
+
+create or replace function pg_temp.expect_blocked(stmt text, label text) returns void language plpgsql as $$
+declare n bigint;
+begin
+  begin
+    execute stmt;
+    get diagnostics n = row_count;
+    if n > 0 then raise exception 'NOT BLOCKED (% rows): %', n, label; end if;
+  exception when insufficient_privilege or check_violation then
+    null;  -- RLS rejected the write: expected
+  end;
+end $$;
+
+grant all on function pg_temp.visible(text), pg_temp.expect_blocked(text, text) to public;
+
+-- 0. every public table has RLS on -------------------------------------------
+do $$
+declare t text;
+begin
+  for t in select tablename from pg_tables where schemaname = 'public' and not rowsecurity loop
+    raise exception 'RLS is disabled on public.%', t;
+  end loop;
+end $$;
+
+-- 1. anonymous: sees and changes nothing --------------------------------------
+set role anon;
+do $$
+declare t text;
+begin
+  for t in select tablename from pg_tables where schemaname = 'public' loop
+    if pg_temp.visible(t) <> 0 then raise exception 'anon can read public.%', t; end if;
+  end loop;
+  perform pg_temp.expect_blocked($q$insert into restaurants (name, slug) values ('x', 'x')$q$, 'anon insert restaurant');
+  perform pg_temp.expect_blocked($q$update menu_items set base_price = 0$q$, 'anon update items');
+  perform pg_temp.expect_blocked($q$delete from menus$q$, 'anon delete menus');
+end $$;
+reset role;
+
+-- 2. owner of A: reads only A, writes nothing directly ------------------------
+set role authenticated;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a1', false);
+do $$
+declare t text;
+begin
+  foreach t in array array['restaurants','menus','categories','menu_items','item_variants','orders','subscriptions'] loop
+    if pg_temp.visible(t) <> 1 then
+      raise exception 'owner A should see exactly 1 row in %, sees %', t, pg_temp.visible(t);
+    end if;
+  end loop;
+  perform pg_temp.expect_blocked($q$update menu_items set base_price = 99$q$, 'member direct update');
+  perform pg_temp.expect_blocked($q$delete from menu_items$q$, 'member direct delete');
+  perform pg_temp.expect_blocked($q$insert into menu_items (restaurant_id, menu_id, name, base_price) values ('10000000-0000-0000-0000-00000000000a','20000000-0000-0000-0000-00000000000a','z',1)$q$, 'member direct insert');
+  perform pg_temp.expect_blocked($q$update orders set notes = 'x'$q$, 'member update orders');
+end $$;
+reset role;
+
+-- 3. superadmin: reads orders of every restaurant ----------------------------
+set role authenticated;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000c1', false);
+do $$
+begin
+  if pg_temp.visible('orders') <> 2 then raise exception 'superadmin should see 2 orders'; end if;
+  if pg_temp.visible('restaurants') <> 2 then raise exception 'superadmin should see 2 restaurants'; end if;
+end $$;
+reset role;
+
+-- 4. DB-level tenant integrity (superuser = what the backend's service key can do)
+do $$
+begin
+  begin
+    insert into menu_items (restaurant_id, menu_id, name, base_price)
+    values ('10000000-0000-0000-0000-00000000000b', '20000000-0000-0000-0000-00000000000a', 'x', 1);
+    raise exception 'cross-tenant item insert was accepted';
+  exception when foreign_key_violation then null; end;
+
+  begin
+    insert into menu_items (restaurant_id, menu_id, category_id, name, base_price)
+    values ('10000000-0000-0000-0000-00000000000a', '20000000-0000-0000-0000-00000000000a', '30000000-0000-0000-0000-00000000000b', 'x', 1);
+    raise exception 'item with another menu''s category was accepted';
+  exception when foreign_key_violation then null; end;
+
+  begin
+    insert into upsell_rules (restaurant_id, trigger_item_id, offer_item_id)
+    values ('10000000-0000-0000-0000-00000000000a', '40000000-0000-0000-0000-00000000000a', '40000000-0000-0000-0000-00000000000b');
+    raise exception 'cross-tenant upsell was accepted';
+  exception when foreign_key_violation then null; end;
+
+  begin
+    insert into menu_items (restaurant_id, menu_id, name, base_price)
+    values ('10000000-0000-0000-0000-00000000000a', '20000000-0000-0000-0000-00000000000a', 'x', -1);
+    raise exception 'negative price was accepted';
+  exception when check_violation then null; end;
+
+  begin
+    insert into restaurants (name, slug) values ('dup', 'A');
+    raise exception 'case-insensitive duplicate slug was accepted';
+  exception when unique_violation then null; end;
+end $$;
+
+
+-- 5. PostgREST embeds break when two FKs link the same pair of tables (PGRST201).
+--    The backend embeds restaurants -> menus -> categories -> menu_items -> item_variants
+--    without hints, so each of those pairs must have exactly one FK.
+do $$
+declare r record;
+begin
+  for r in
+    select conrelid::regclass as child, confrelid::regclass as parent, count(*) as n
+    from pg_constraint
+    where contype = 'f'
+      and (conrelid::regclass::text, confrelid::regclass::text) in (
+        ('menus', 'restaurants'), ('categories', 'menus'),
+        ('menu_items', 'categories'), ('item_variants', 'menu_items'))
+    group by 1, 2 having count(*) <> 1
+  loop
+    raise exception 'ambiguous embed: % FKs from % to % (PostgREST needs exactly 1)', r.n, r.child, r.parent;
+  end loop;
+end $$;
+
+select 'RLS and integrity tests passed' as result;

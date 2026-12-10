@@ -1,0 +1,54 @@
+name: supabase-db
+
+# Applies every migration to an empty Postgres and runs the RLS / integrity tests.
+# Only runs when DB files change, to keep Actions minutes low.
+on:
+  pull_request:
+    branches: [main, dev]
+    paths: ["supabase/**", ".github/workflows/supabase-db.yml"]
+  push:
+    branches: [main, dev]
+    paths: ["supabase/**", ".github/workflows/supabase-db.yml"]
+
+concurrency:
+  group: supabase-db-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  migrations-and-rls:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      PGDATABASE: postgres
+      PSQL: psql -v ON_ERROR_STOP=1 -q
+    steps:
+      - uses: actions/checkout@v4
+      - name: Auth stub
+        run: $PSQL -f supabase/tests/ci_auth_stub.sql
+      - name: Apply migrations (twice, to prove idempotency)
+        run: |
+          for pass in 1 2; do
+            for f in $(ls supabase/migrations/*.sql | sort); do
+              echo "pass $pass: $f"
+              $PSQL -f "$f"
+            done
+          done
+      - name: RLS and integrity tests
+        run: $PSQL -f supabase/tests/rls.sql
