@@ -359,22 +359,30 @@ class AdminStore(Store):
     def _list_members_sync(self, restaurant_id: str) -> list[dict[str, Any]]:
         return self._members_with_emails(restaurant_id)
 
-    def _find_user_id_by_email_sync(self, email: str) -> str | None:
-        try:
-            users_resp = self._client.auth.admin.list_users()
-            users = getattr(users_resp, "users", []) or []
-            target_user = None
+    def _lookup_auth_user_id(self, email: str) -> str | None:
+        """Scan Supabase auth users (paginated) for an exact, case-insensitive email match.
+
+        supabase-auth's `list_users` returns a plain list of users in current versions
+        (older ones wrapped it in an object with `.users`); accept both, and page through
+        all users instead of only looking at the first page.
+        """
+        per_page = 200
+        for page in range(1, 101):
+            resp = self._client.auth.admin.list_users(page=page, per_page=per_page)
+            users = resp if isinstance(resp, list) else (getattr(resp, "users", []) or [])
             for u in users:
                 if str(getattr(u, "email", "") or "").lower() == email:
-                    target_user = u
-                    break
+                    return str(getattr(u, "id", "") or "")
+            if len(users) < per_page:
+                return None
+        return None
+
+    def _find_user_id_by_email_sync(self, email: str) -> str | None:
+        try:
+            return self._lookup_auth_user_id(email)
         except Exception as exc:
             logger.error("Failed to list users for email lookup: %s", exc)
             raise UserLookupError(str(exc)) from exc
-
-        if not target_user:
-            return None
-        return str(getattr(target_user, "id", "") or "")
 
     def _add_member_sync(self, restaurant_id: str, user_id: str, role: str) -> bool:
         dup_resp = (
@@ -586,11 +594,7 @@ class AdminStore(Store):
         email = owner_email.strip().lower()
         owner_user_id: str | None = None
         try:
-            users_resp = self._client.auth.admin.list_users()
-            for u in getattr(users_resp, "users", []) or []:
-                if str(getattr(u, "email", "") or "").lower() == email:
-                    owner_user_id = str(getattr(u, "id", "") or "")
-                    break
+            owner_user_id = self._lookup_auth_user_id(email)
         except Exception as exc:
             logger.warning("Failed to look up user by email: %s", exc)
 
