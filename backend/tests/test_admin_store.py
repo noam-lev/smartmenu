@@ -72,3 +72,42 @@ def test_patch_restaurant_updates_name_and_settings() -> None:
     assert row["name"] == "Alpha 2"
     assert row["settings"]["currency"] == "USD"
     assert row["settings"]["translations"]["he"]["name"] == "Alpha 2"
+
+
+class _User:
+    def __init__(self, uid: str, email: str) -> None:
+        self.id, self.email = uid, email
+
+
+class _AdminAPI:
+    """list_users like supabase-auth 2.x: a plain list, paginated."""
+
+    def __init__(self, users: list[_User]) -> None:
+        self.users = users
+        self.pages_requested: list[int] = []
+
+    def list_users(self, page: int | None = None, per_page: int | None = None) -> list[_User]:
+        self.pages_requested.append(page or 1)
+        size = per_page or 50
+        start = ((page or 1) - 1) * size
+        return self.users[start : start + size]
+
+
+def _store_with_users(users: list[_User]) -> tuple[AdminStore, _AdminAPI]:
+    store, db = _store()
+    api = _AdminAPI(users)
+    db.auth.admin = api  # type: ignore[attr-defined]
+    return store, api
+
+
+def test_find_user_by_email_handles_list_response_and_case() -> None:
+    store, _ = _store_with_users([_User("u1", "a@x.com"), _User("u2", "Shoham@Gmail.com")])
+    assert asyncio.run(store.find_user_id_by_email("shoham@gmail.com")) == "u2"
+    assert asyncio.run(store.find_user_id_by_email("nobody@x.com")) is None
+
+
+def test_find_user_by_email_pages_past_first_page() -> None:
+    users = [_User(f"u{i}", f"user{i}@x.com") for i in range(450)]
+    store, api = _store_with_users(users)
+    assert asyncio.run(store.find_user_id_by_email("user449@x.com")) == "u449"
+    assert api.pages_requested == [1, 2, 3]
