@@ -230,3 +230,66 @@ begin
     raise exception 'missing indexes: %', missing;
   end if;
 end $$;
+
+-- 6a: self-signup -------------------------------------------------------------
+reset role;
+do $$
+declare
+  r jsonb;
+  spec jsonb := '{"restaurant_name":"New","restaurant_slug":"New-Place","status":"trialing","trial_days":30,"noindex_days":14,
+    "categories":[{"name_he":"ראשונות","name_en":"Starters","items":[{"name_he":"חומוס","base_price":32},{"name_he":"","base_price":5}]}]}';
+  n int;
+begin
+  -- owner-a already owns restaurant a (role defaults to owner): limit 2 allows one more
+  r := public.create_restaurant_for_owner('00000000-0000-0000-0000-0000000000a1', spec);
+  if r->>'restaurant_slug' <> 'new-place' or (r->>'items_imported')::int <> 1 then
+    raise exception 'unexpected create result: %', r;
+  end if;
+  select count(*) into n from item_variants v join menu_items i on i.id = v.menu_item_id
+    where i.restaurant_id = (r->>'restaurant_id')::uuid and v.price = 32;
+  if n <> 1 then raise exception 'Regular variant not created'; end if;
+  if not exists (select 1 from subscriptions where restaurant_id = (r->>'restaurant_id')::uuid
+      and status = 'trialing' and current_period_end > now() + interval '29 days') then
+    raise exception 'trial subscription not created';
+  end if;
+  if not exists (select 1 from restaurant_members where restaurant_id = (r->>'restaurant_id')::uuid
+      and user_id = '00000000-0000-0000-0000-0000000000a1' and role = 'owner') then
+    raise exception 'owner membership not created';
+  end if;
+
+  -- slug taken (case-insensitive) -> nothing created
+  begin
+    perform public.create_restaurant_for_owner('00000000-0000-0000-0000-0000000000b1',
+      jsonb_set(spec, '{restaurant_slug}', '"NEW-place"'));
+    raise exception 'slug_taken not raised';
+  exception when raise_exception then
+    if sqlerrm <> 'slug_taken' then raise; end if;
+  end;
+
+  -- third restaurant for owner-a -> limit
+  begin
+    perform public.create_restaurant_for_owner('00000000-0000-0000-0000-0000000000a1',
+      jsonb_set(spec, '{restaurant_slug}', '"third"'));
+    raise exception 'restaurant_limit not raised';
+  exception when raise_exception then
+    if sqlerrm <> 'restaurant_limit' then raise; end if;
+  end;
+  if exists (select 1 from restaurants where slug = 'third') then
+    raise exception 'restaurant created despite limit';
+  end if;
+
+  -- superadmin path: no limit, no owner
+  r := public.create_restaurant_for_owner(null, jsonb_set(spec, '{restaurant_slug}', '"third"'), false);
+  if r->>'restaurant_slug' <> 'third' then raise exception 'superadmin create failed'; end if;
+end $$;
+
+-- drafts and usage events are invisible to API roles
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
+do $$ begin
+  if pg_temp.visible('onboarding_drafts') <> 0 or pg_temp.visible('usage_events') <> 0 then
+    raise exception 'drafts/usage_events visible to authenticated';
+  end if;
+end $$;
+reset role;
+select 'self-signup tests passed' as result;

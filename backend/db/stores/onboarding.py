@@ -1,0 +1,241 @@
+"""Restaurant creation (the one path, shared by self-serve and superadmin), onboarding drafts
+and usage counters for quotas. Tables are service-role only (RLS on, no policies)."""
+
+from __future__ import annotations
+
+import re
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from postgrest.exceptions import APIError
+
+from db.mappers import _first
+from db.stores.base import Store
+
+SLUG_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
+SLUG_MIN, SLUG_MAX = 3, 40
+
+# Shadowed by frontend routes, or would look official.
+RESERVED_SLUGS = frozenset(
+    {
+        "restaurants", "login", "auth", "superadmin", "admin", "api", "menus", "_next",
+        "start", "signup", "dashboard", "pricing", "terms", "privacy", "help", "support",
+        "about", "blog", "www", "app", "static", "tafrito", "official",
+    }
+)
+
+DRAFT_FIELDS = (
+    "id", "user_id", "restaurant_name", "slug", "default_locale", "currency", "status",
+    "image_urls", "parsed_menu", "error", "parse_started_at", "parse_usage_id", "restaurant_id",
+    "created_at", "updated_at",
+)
+
+
+class SlugTaken(Exception):
+    pass
+
+
+class RestaurantLimitReached(Exception):
+    pass
+
+
+class CreateFailed(Exception):
+    pass
+
+
+def slug_problem(slug: str) -> str | None:
+    """None if the slug is well-formed and not reserved, else a short reason code."""
+    if not (SLUG_MIN <= len(slug) <= SLUG_MAX) or not SLUG_RE.match(slug):
+        return "invalid"
+    if slug in RESERVED_SLUGS:
+        return "reserved"
+    return None
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+class OnboardingStore(Store):
+    # -- restaurant creation ---------------------------------------------------------
+
+    async def create_restaurant(
+        self, owner_id: str | None, spec: dict[str, Any], *, enforce_limit: bool
+    ) -> dict[str, Any]:
+        """Create restaurant + menu + categories + items + variants + membership + subscription
+        in one DB transaction (`create_restaurant_for_owner`). Raises SlugTaken,
+        RestaurantLimitReached or CreateFailed; on any error nothing is saved."""
+        return await self._run(self._create_sync, owner_id, spec, enforce_limit)
+
+    def _create_sync(
+        self, owner_id: str | None, spec: dict[str, Any], enforce_limit: bool
+    ) -> dict[str, Any]:
+        try:
+            resp = self._client.rpc(
+                "create_restaurant_for_owner",
+                {"p_owner_id": owner_id, "p_spec": spec, "p_enforce_limit": enforce_limit},
+            ).execute()
+        except APIError as exc:
+            message = str(getattr(exc, "message", "") or exc)
+            if "slug_taken" in message:
+                raise SlugTaken(spec.get("restaurant_slug")) from exc
+            if "restaurant_limit" in message:
+                raise RestaurantLimitReached() from exc
+            raise CreateFailed(message) from exc
+        data = resp.data
+        if isinstance(data, list):
+            data = _first(data)
+        if not isinstance(data, dict) or not data.get("restaurant_id"):
+            raise CreateFailed("create_restaurant_for_owner returned no restaurant")
+        return data
+
+    async def slug_available(self, slug: str) -> bool:
+        if slug_problem(slug):
+            return False
+        return await self._run(self._slug_free_sync, slug)
+
+    def _slug_free_sync(self, slug: str) -> bool:
+        resp = self._client.table("restaurants").select("id").eq("slug", slug).limit(1).execute()
+        return not resp.data
+
+    async def owned_restaurant_count(self, user_id: str) -> tuple[int, int]:
+        """(restaurants the user owns, the user's max_restaurants)."""
+        return await self._run(self._owned_sync, user_id)
+
+    def _owned_sync(self, user_id: str) -> tuple[int, int]:
+        owned = (
+            self._client.table("restaurant_members")
+            .select("restaurant_id")
+            .eq("user_id", user_id)
+            .eq("role", "owner")
+            .execute()
+        )
+        prof = (
+            self._client.table("profiles")
+            .select("max_restaurants")
+            .eq("id", user_id)
+            .limit(1)
+            .execute()
+        )
+        row = _first(prof.data or []) or {}
+        return len(owned.data or []), int(row.get("max_restaurants") or 2)
+
+    # -- drafts ----------------------------------------------------------------------
+
+    async def create_draft(self, user_id: str, fields: dict[str, Any]) -> dict[str, Any]:
+        return await self._run(self._create_draft_sync, user_id, fields)
+
+    def _create_draft_sync(self, user_id: str, fields: dict[str, Any]) -> dict[str, Any]:
+        resp = (
+            self._client.table("onboarding_drafts")
+            .insert({**fields, "user_id": user_id, "status": "details"})
+            .execute()
+        )
+        row = _first(resp.data or [])
+        if not row:
+            raise CreateFailed("could not create draft")
+        return row
+
+    async def get_draft(self, user_id: str, draft_id: str) -> dict[str, Any] | None:
+        return await self._run(self._get_draft_sync, user_id, draft_id)
+
+    def _get_draft_sync(self, user_id: str, draft_id: str) -> dict[str, Any] | None:
+        resp = (
+            self._client.table("onboarding_drafts")
+            .select(",".join(DRAFT_FIELDS))
+            .eq("id", draft_id)
+            .eq("user_id", user_id)
+            .limit(1)
+            .execute()
+        )
+        return _first(resp.data or [])
+
+    async def open_draft_count(self, user_id: str) -> int:
+        return await self._run(self._open_drafts_sync, user_id)
+
+    def _open_drafts_sync(self, user_id: str) -> int:
+        resp = (
+            self._client.table("onboarding_drafts")
+            .select("id,status")
+            .eq("user_id", user_id)
+            .execute()
+        )
+        return sum(1 for r in resp.data or [] if r.get("status") != "published")
+
+    async def update_draft(self, draft_id: str, fields: dict[str, Any]) -> None:
+        await self._run(self._update_draft_sync, draft_id, fields)
+
+    def _update_draft_sync(self, draft_id: str, fields: dict[str, Any]) -> None:
+        self._client.table("onboarding_drafts").update(
+            {**fields, "updated_at": _now().isoformat()}
+        ).eq("id", draft_id).execute()
+
+    # -- usage / quotas --------------------------------------------------------------
+
+    async def record_usage(self, kind: str, user_id: str | None, ip: str | None) -> int | None:
+        """Insert a usage event; returns its id (to refund it later)."""
+        return await self._run(self._record_sync, kind, user_id, ip)
+
+    def _record_sync(self, kind: str, user_id: str | None, ip: str | None) -> int | None:
+        resp = self._client.table("usage_events").insert(
+            {"kind": kind, "user_id": user_id, "ip": ip}
+        ).execute()
+        row = _first(resp.data or []) or {}
+        return row.get("id")
+
+    async def usage_count(
+        self,
+        kind: str,
+        *,
+        user_id: str | None = None,
+        ip: str | None = None,
+        within: timedelta | None = None,
+    ) -> int:
+        return await self._run(self._count_sync, kind, user_id, ip, within)
+
+    def _count_sync(
+        self, kind: str, user_id: str | None, ip: str | None, within: timedelta | None
+    ) -> int:
+        q = self._client.table("usage_events").select("id", count="exact").eq("kind", kind)
+        if user_id is not None:
+            q = q.eq("user_id", user_id)
+        if ip is not None:
+            q = q.eq("ip", ip)
+        if within is not None:
+            q = q.gte("created_at", (_now() - within).isoformat())
+        resp = q.execute()
+        count = getattr(resp, "count", None)
+        return int(count) if count is not None else len(resp.data or [])
+
+    async def refund_usage(self, event_id: int) -> None:
+        """A failed parse does not count against the quota."""
+        await self._run(self._refund_sync, event_id)
+
+    def _refund_sync(self, event_id: int) -> None:
+        self._client.table("usage_events").delete().eq("id", event_id).execute()
+
+    async def has_paid_plan(self, user_id: str) -> bool:
+        """True if any restaurant the user owns has an active paid subscription."""
+        return await self._run(self._paid_sync, user_id)
+
+    def _paid_sync(self, user_id: str) -> bool:
+        owned = (
+            self._client.table("restaurant_members")
+            .select("restaurant_id")
+            .eq("user_id", user_id)
+            .eq("role", "owner")
+            .execute()
+        )
+        ids = [r["restaurant_id"] for r in owned.data or [] if r.get("restaurant_id")]
+        if not ids:
+            return False
+        subs = (
+            self._client.table("subscriptions")
+            .select("plan_tier,status")
+            .in_("restaurant_id", ids)
+            .execute()
+        )
+        return any(
+            r.get("status") == "active" and str(r.get("plan_tier") or "free") != "free"
+            for r in subs.data or []
+        )
