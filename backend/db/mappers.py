@@ -72,6 +72,7 @@ def _build_menu_payload(
         menu=MenuResponse(
             id=str(menu.get("id") or ""),
             name=str(menu.get("name") or ""),
+            slug=str(menu.get("slug") or "main-menu"),
             last_updated=str(menu.get("updated_at") or ""),
             translations=_as_optional_dict(menu.get("translations")),
             categories=[

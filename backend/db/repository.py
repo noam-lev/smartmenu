@@ -158,10 +158,10 @@ class MenuRepository(ABC):
     async def update_active_menu_name(
         self,
         restaurant_id: str,
-        locale: str,
-        name: str,
+        names: dict[str, str],
     ) -> dict[str, Any] | None:
-        """Patch active menu name for locale; sync base name when locale is default."""
+        """Patch active menu name per locale (``names``: locale -> name); sync base name
+        for the default locale and the URL slug from the English name."""
         raise NotImplementedError
 
     @abstractmethod
