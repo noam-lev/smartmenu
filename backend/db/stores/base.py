@@ -8,12 +8,14 @@ ownership rules live in exactly one place.
 from __future__ import annotations
 
 import asyncio
+import time
 from collections.abc import Callable
 from typing import Any, TypeVar
 
 from postgrest.exceptions import APIError
 from supabase import Client
 
+from core.timing import record_db_call
 from db.mappers import _as_dict, _first
 
 T = TypeVar("T")
@@ -25,8 +27,12 @@ class Store:
 
     @staticmethod
     async def _run(fn: Callable[..., T], *args: Any) -> T:
-        """Run a blocking supabase-py call off the event loop."""
-        return await asyncio.to_thread(fn, *args)
+        """Run a blocking supabase-py call off the event loop (timed for Server-Timing)."""
+        start = time.perf_counter()
+        try:
+            return await asyncio.to_thread(fn, *args)
+        finally:
+            record_db_call((time.perf_counter() - start) * 1000)
 
     # --- tenancy lookups -------------------------------------------------------------
 
