@@ -27,6 +27,7 @@ import { hasRenderableImage } from "../../../utils/media";
 import QrCodeCard from "./QrCodeCard";
 import { QR_FALLBACK_LOGO_SRC } from "./fallbackLogo";
 import "./qr-print.css";
+import { menuPath } from "@/lib/menuPath";
 
 type QrMode = "general" | "tables";
 
@@ -34,8 +35,8 @@ type QrCodesPageProps = {
   restaurantSlug: string;
 };
 
-function buildMenuUrl(origin: string, slug: string, table?: number) {
-  const base = `${origin}/${encodeURIComponent(slug)}`;
+function buildMenuUrl(origin: string, slug: string, table?: number, menuSlug?: string) {
+  const base = `${origin}${menuPath(slug, menuSlug)}`;
   if (table == null) {
     return base;
   }
@@ -122,7 +123,7 @@ export default function QrCodesPage({ restaurantSlug }: QrCodesPageProps) {
       return [
         {
           key: "general",
-          value: buildMenuUrl(origin, restaurantSlug),
+          value: buildMenuUrl(origin, restaurantSlug, undefined, menuPayload?.menu.slug),
           label: getUiMessage("qrGeneralLabel", locale),
           title: `${restaurantName} — ${getUiMessage("qrGeneralLabel", locale)}`,
         },
@@ -134,12 +135,12 @@ export default function QrCodesPage({ restaurantSlug }: QrCodesPageProps) {
       const tableNumber = index + 1;
       return {
         key: `table-${tableNumber}`,
-        value: buildMenuUrl(origin, restaurantSlug, tableNumber),
+        value: buildMenuUrl(origin, restaurantSlug, tableNumber, menuPayload?.menu.slug),
         label: getUiTemplate("qrTableLabel", locale, { number: String(tableNumber) }),
         title: `${restaurantName} — ${getUiTemplate("qrTableLabel", locale, { number: String(tableNumber) })}`,
       };
     });
-  }, [mode, origin, restaurantSlug, tableCount, locale, restaurantName]);
+  }, [mode, origin, restaurantSlug, tableCount, locale, restaurantName, menuPayload?.menu.slug]);
 
   const handlePrint = () => {
     window.print();
@@ -154,7 +155,7 @@ export default function QrCodesPage({ restaurantSlug }: QrCodesPageProps) {
   const handleSignOut = () => {
     const supabase = createSupabaseBrowserClient();
     void supabase.auth.signOut().then(() => {
-      window.location.href = `/${encodeURIComponent(restaurantSlug)}`;
+      window.location.href = menuPath(restaurantSlug, menuPayload?.menu.slug);
     });
   };
 
@@ -353,7 +354,7 @@ export default function QrCodesPage({ restaurantSlug }: QrCodesPageProps) {
               </button>
               {mode === "general" && origin ? (
                 <p className="text-xs text-zinc-500 break-all">
-                  {buildMenuUrl(origin, restaurantSlug)}
+                  {buildMenuUrl(origin, restaurantSlug, undefined, menuPayload?.menu.slug)}
                 </p>
               ) : null}
             </div>

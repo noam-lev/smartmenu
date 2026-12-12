@@ -155,4 +155,144 @@ begin
   end loop;
 end $$;
 
+-- 6. Menu version triggers: every change shown on the diner menu moves menus.updated_at
+--    of that restaurant's active menu (the backend menu cache relies on it), and only that one.
+create temp table menu_stamp (step text, a timestamptz, b timestamptz);
+create or replace function pg_temp.stamp(p_step text) returns void language sql as $$
+  insert into menu_stamp select p_step,
+    (select updated_at from menus where id = '20000000-0000-0000-0000-00000000000a'),
+    (select updated_at from menus where id = '20000000-0000-0000-0000-00000000000b');
+$$;
+select pg_temp.stamp('start');
+update menu_items set name = 'i2' where id = '40000000-0000-0000-0000-00000000000a';
+select pg_temp.stamp('item');
+update item_variants set price = 11 where menu_item_id = '40000000-0000-0000-0000-00000000000a';
+select pg_temp.stamp('variant');
+update categories set name = 'c2' where id = '30000000-0000-0000-0000-00000000000a';
+select pg_temp.stamp('category');
+insert into menu_items (id, restaurant_id, menu_id, category_id, name, base_price) values
+  ('40000000-0000-0000-0000-0000000000a2', '10000000-0000-0000-0000-00000000000a', '20000000-0000-0000-0000-00000000000a', '30000000-0000-0000-0000-00000000000a', 'offer', 5);
+select pg_temp.stamp('item insert');
+insert into upsell_rules (restaurant_id, trigger_item_id, offer_item_id) values
+  ('10000000-0000-0000-0000-00000000000a', '40000000-0000-0000-0000-00000000000a', '40000000-0000-0000-0000-0000000000a2');
+select pg_temp.stamp('upsell');
+delete from menu_items where id = '40000000-0000-0000-0000-0000000000a2';
+select pg_temp.stamp('item delete');
+do $$
+declare prev menu_stamp; cur menu_stamp; r_before timestamptz;
+begin
+  for cur in select * from menu_stamp loop
+    if prev.step is not null then
+      if not (cur.a > prev.a) then
+        raise exception 'menu A not bumped by %', cur.step;
+      end if;
+      if cur.b is distinct from prev.b then
+        raise exception 'menu B bumped by a change to restaurant A (%)', cur.step;
+      end if;
+    end if;
+    prev := cur;
+  end loop;
+  if not public.menu_version_triggers_installed() then
+    raise exception 'menu_version_triggers_installed() should return true';
+  end if;
+end $$;
+create temp table rest_stamp as
+  select updated_at from restaurants where id = '10000000-0000-0000-0000-00000000000a';
+update restaurants set settings = '{"x": 1}' where id = '10000000-0000-0000-0000-00000000000a';
+do $$
+begin
+  if not exists (
+    select 1 from restaurants r, rest_stamp s
+    where r.id = '10000000-0000-0000-0000-00000000000a' and r.updated_at > s.updated_at
+  ) then
+    raise exception 'restaurants.updated_at not set on update';
+  end if;
+end $$;
+
 select 'RLS and integrity tests passed' as result;
+
+-- 5f: performance indexes exist
+do $$
+declare
+  missing text;
+begin
+  select string_agg(name, ', ') into missing
+  from unnest(array[
+    'idx_restaurants_slug',
+    'idx_restaurant_members_user',
+    'idx_upsell_offer',
+    'idx_upsell_restaurant'
+  ]) as name
+  where not exists (
+    select 1 from pg_indexes where schemaname = 'public' and indexname = name
+  );
+  if missing is not null then
+    raise exception 'missing indexes: %', missing;
+  end if;
+end $$;
+
+-- 6a: self-signup -------------------------------------------------------------
+reset role;
+do $$
+declare
+  r jsonb;
+  spec jsonb := '{"restaurant_name":"New","restaurant_slug":"New-Place","status":"trialing","trial_days":30,"noindex_days":14,
+    "categories":[{"name_he":"ראשונות","name_en":"Starters","items":[{"name_he":"חומוס","base_price":32},{"name_he":"","base_price":5}]}]}';
+  n int;
+begin
+  -- owner-a already owns restaurant a (role defaults to owner): limit 2 allows one more
+  r := public.create_restaurant_for_owner('00000000-0000-0000-0000-0000000000a1', spec);
+  if r->>'restaurant_slug' <> 'new-place' or (r->>'items_imported')::int <> 1 then
+    raise exception 'unexpected create result: %', r;
+  end if;
+  select count(*) into n from item_variants v join menu_items i on i.id = v.menu_item_id
+    where i.restaurant_id = (r->>'restaurant_id')::uuid and v.price = 32;
+  if n <> 1 then raise exception 'Regular variant not created'; end if;
+  if not exists (select 1 from menus where id = (r->>'menu_id')::uuid and slug = 'main-menu') then
+    raise exception 'menu slug not main-menu';
+  end if;
+  if not exists (select 1 from subscriptions where restaurant_id = (r->>'restaurant_id')::uuid
+      and status = 'trialing' and current_period_end > now() + interval '29 days') then
+    raise exception 'trial subscription not created';
+  end if;
+  if not exists (select 1 from restaurant_members where restaurant_id = (r->>'restaurant_id')::uuid
+      and user_id = '00000000-0000-0000-0000-0000000000a1' and role = 'owner') then
+    raise exception 'owner membership not created';
+  end if;
+
+  -- slug taken (case-insensitive) -> nothing created
+  begin
+    perform public.create_restaurant_for_owner('00000000-0000-0000-0000-0000000000b1',
+      jsonb_set(spec, '{restaurant_slug}', '"NEW-place"'));
+    raise exception 'slug_taken not raised';
+  exception when raise_exception then
+    if sqlerrm <> 'slug_taken' then raise; end if;
+  end;
+
+  -- third restaurant for owner-a -> limit
+  begin
+    perform public.create_restaurant_for_owner('00000000-0000-0000-0000-0000000000a1',
+      jsonb_set(spec, '{restaurant_slug}', '"third"'));
+    raise exception 'restaurant_limit not raised';
+  exception when raise_exception then
+    if sqlerrm <> 'restaurant_limit' then raise; end if;
+  end;
+  if exists (select 1 from restaurants where slug = 'third') then
+    raise exception 'restaurant created despite limit';
+  end if;
+
+  -- superadmin path: no limit, no owner
+  r := public.create_restaurant_for_owner(null, jsonb_set(spec, '{restaurant_slug}', '"third"'), false);
+  if r->>'restaurant_slug' <> 'third' then raise exception 'superadmin create failed'; end if;
+end $$;
+
+-- drafts and usage events are invisible to API roles
+set role authenticated;
+set request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
+do $$ begin
+  if pg_temp.visible('onboarding_drafts') <> 0 or pg_temp.visible('usage_events') <> 0 then
+    raise exception 'drafts/usage_events visible to authenticated';
+  end if;
+end $$;
+reset role;
+select 'self-signup tests passed' as result;

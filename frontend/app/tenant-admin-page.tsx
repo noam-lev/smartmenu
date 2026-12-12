@@ -64,6 +64,7 @@ import {
   getLocalizedText,
   getUiMessage,
   getUiTemplate,
+  isRtlLocale,
 } from "../utils/i18n";
 import { mergeRestaurantSettingsIntoPayload } from "../lib/mergeRestaurantSettings";
 import {
@@ -71,6 +72,7 @@ import {
   CategoryHeaderTitle,
 } from "../components/CategorySectionHeader";
 import { hasRenderableImage } from "../utils/media";
+import { menuPath } from "@/lib/menuPath";
 
 type AdminMenuPageProps = {
   restaurantSlug?: string;
@@ -119,10 +121,10 @@ export function TenantAdminPage({ restaurantSlug = "yossis-hummus" }: AdminMenuP
   const [editingCategory, setEditingCategory] = useState<MenuCategory | null>(null);
   const [isCategoryDrawerOpen, setIsCategoryDrawerOpen] = useState(false);
   const [isOwnerDrawerOpen, setIsOwnerDrawerOpen] = useState(false);
-  const [menuNameDraft, setMenuNameDraft] = useState("");
+  const [menuNameDrafts, setMenuNameDrafts] = useState<Partial<Record<Locale, string>>>({});
   const [isMenuNameSaving, setIsMenuNameSaving] = useState(false);
   const [isMenuNameEditorOpen, setIsMenuNameEditorOpen] = useState(false);
-  const menuNameBaselineRef = useRef("");
+  const menuNameBaselineRef = useRef<Partial<Record<Locale, string>>>({});
   const menuNameInputRef = useRef<HTMLInputElement>(null);
   const sectionRefs = useRef<Record<string, HTMLElement | null>>({});
   const bannerFileInputRef = useRef<HTMLInputElement | null>(null);
@@ -150,21 +152,41 @@ export function TenantAdminPage({ restaurantSlug = "yossis-hummus" }: AdminMenuP
     ? getLocalizedText(menuPayload.menu, "name", locale)
     : getUiMessage("menuEditor", locale);
 
-  const isMenuNameDirty =
-    menuNameDraft.trim() !== menuNameBaselineRef.current &&
-    menuNameDraft.trim().length > 0;
+  /** Name per language, edited side by side; empty languages fall back to the default name. */
+  const menuNameLocales = useMemo<Locale[]>(
+    () => (supportedLocales.length > 0 ? supportedLocales : [locale]),
+    [supportedLocales, locale],
+  );
+  const menuNameChanges = useMemo(() => {
+    const changes: Partial<Record<Locale, string>> = {};
+    for (const code of menuNameLocales) {
+      const value = (menuNameDrafts[code] ?? "").trim();
+      if (value && value !== (menuNameBaselineRef.current[code] ?? "")) {
+        changes[code] = value;
+      }
+    }
+    return changes;
+  }, [menuNameDrafts, menuNameLocales]);
+  const isMenuNameDirty = Object.keys(menuNameChanges).length > 0;
+
+  const resetMenuNameDrafts = useCallback(() => {
+    setMenuNameDrafts({ ...menuNameBaselineRef.current });
+  }, []);
 
   useEffect(() => {
     if (!menuPayload) {
-      setMenuNameDraft("");
-      menuNameBaselineRef.current = "";
+      menuNameBaselineRef.current = {};
+      setMenuNameDrafts({});
       return;
     }
-
-    const localizedName = getLocalizedText(menuPayload.menu, "name", locale);
-    setMenuNameDraft(localizedName);
-    menuNameBaselineRef.current = localizedName;
-  }, [menuPayload, locale]);
+    const baseline: Partial<Record<Locale, string>> = {};
+    for (const code of menuNameLocales) {
+      baseline[code] = (menuPayload.menu.translations?.[code]?.name ?? "").trim() ||
+        (code === (menuPayload.restaurant.default_locale ?? "en") ? menuPayload.menu.name : "");
+    }
+    menuNameBaselineRef.current = baseline;
+    setMenuNameDrafts({ ...baseline });
+  }, [menuPayload, menuNameLocales]);
 
   useEffect(() => {
     if (!isMenuNameEditorOpen) {
@@ -178,40 +200,30 @@ export function TenantAdminPage({ restaurantSlug = "yossis-hummus" }: AdminMenuP
     if (!menuPayload || isMenuNameSaving) {
       return;
     }
-
-    const trimmed = menuNameDraft.trim();
-    if (!trimmed) {
-      setMenuNameDraft(menuNameBaselineRef.current);
-      return;
-    }
-
-    if (trimmed === menuNameBaselineRef.current) {
+    if (!isMenuNameDirty) {
       setIsMenuNameEditorOpen(false);
       return;
     }
 
+    const changes = menuNameChanges;
     const defaultLocale = (menuPayload.restaurant.default_locale ?? "en") as Locale;
     const previousPayload = menuPayload;
-    const optimisticMenu = {
-      ...menuPayload.menu,
-      name: locale === defaultLocale ? trimmed : menuPayload.menu.name,
-      translations: {
-        ...(menuPayload.menu.translations ?? {}),
-        [locale]: {
-          ...(menuPayload.menu.translations?.[locale] ?? {}),
-          name: trimmed,
-        },
-      },
-    };
-
+    const nextTranslations = { ...(menuPayload.menu.translations ?? {}) };
+    for (const code of Object.keys(changes) as Locale[]) {
+      nextTranslations[code] = { ...(nextTranslations[code] ?? {}), name: changes[code] };
+    }
     setMenuPayload({
       ...menuPayload,
-      menu: optimisticMenu,
+      menu: {
+        ...menuPayload.menu,
+        name: changes[defaultLocale] ?? menuPayload.menu.name,
+        translations: nextTranslations,
+      },
     });
     setIsMenuNameSaving(true);
 
     try {
-      const updated = await updateMenu(restaurantSlug, locale, { name: trimmed });
+      const updated = await updateMenu(restaurantSlug, locale, { translations: changes });
       setMenuPayload((prev) =>
         prev
           ? {
@@ -219,22 +231,13 @@ export function TenantAdminPage({ restaurantSlug = "yossis-hummus" }: AdminMenuP
               menu: {
                 ...prev.menu,
                 name: updated.name,
+                slug: updated.slug ?? prev.menu.slug,
                 last_updated: updated.last_updated,
                 translations: updated.translations,
               },
             }
           : prev,
       );
-      const savedName = getLocalizedText(
-        {
-          name: updated.name,
-          translations: updated.translations,
-        },
-        "name",
-        locale,
-      );
-      setMenuNameDraft(savedName);
-      menuNameBaselineRef.current = savedName;
       patchMenuInList(updated.id, {
         name: updated.name,
         translations: updated.translations,
@@ -242,7 +245,7 @@ export function TenantAdminPage({ restaurantSlug = "yossis-hummus" }: AdminMenuP
       setIsMenuNameEditorOpen(false);
     } catch (error) {
       setMenuPayload(previousPayload);
-      setMenuNameDraft(menuNameBaselineRef.current);
+      resetMenuNameDrafts();
       void alert({
         title: getUiMessage("dialogErrorTitle", locale),
         message:
@@ -1058,7 +1061,7 @@ export function TenantAdminPage({ restaurantSlug = "yossis-hummus" }: AdminMenuP
                     type="button"
                     onClick={() => {
                       if (isMenuNameEditorOpen) {
-                        setMenuNameDraft(menuNameBaselineRef.current);
+                        resetMenuNameDrafts();
                         setIsMenuNameEditorOpen(false);
                         return;
                       }
@@ -1089,7 +1092,7 @@ export function TenantAdminPage({ restaurantSlug = "yossis-hummus" }: AdminMenuP
                 onClick={() => {
                   const supabase = createSupabaseBrowserClient();
                   void supabase.auth.signOut().then(() => {
-                    window.location.href = `/${encodeURIComponent(restaurantSlug)}`;
+                    window.location.href = menuPath(restaurantSlug, menuPayload?.menu.slug);
                   });
                 }}
                 className="rounded-full border border-zinc-300 px-3 py-1.5 text-xs font-semibold text-zinc-700 shadow-sm"
@@ -1102,31 +1105,49 @@ export function TenantAdminPage({ restaurantSlug = "yossis-hummus" }: AdminMenuP
         {menuPayload && isMenuNameEditorOpen ? (
           <section id="menu-name-editor" className="border-b border-zinc-200 px-4 py-4">
             <div className="rounded-2xl border border-zinc-200 bg-zinc-50 p-3">
-              <label htmlFor="menu-name" className="text-xs font-semibold uppercase tracking-wide text-zinc-600">
+              <p className="text-xs font-semibold uppercase tracking-wide text-zinc-600">
                 {getUiMessage("menuNameLabel", locale)}
-              </label>
-              <div className="mt-2 flex items-center gap-2 rounded-xl border border-zinc-200 bg-white px-3 py-2 shadow-sm">
-                <input
-                  ref={menuNameInputRef}
-                  id="menu-name"
-                  type="text"
-                  value={menuNameDraft}
-                  onChange={(event) => setMenuNameDraft(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter") {
-                      event.preventDefault();
-                      void handleMenuNameSave();
-                    }
-                    if (event.key === "Escape") {
-                      event.preventDefault();
-                      setMenuNameDraft(menuNameBaselineRef.current);
-                      setIsMenuNameEditorOpen(false);
-                    }
-                  }}
-                  disabled={isMenuNameSaving}
-                  placeholder={getUiMessage("menuNamePlaceholder", locale)}
-                  className="min-w-0 flex-1 bg-transparent text-lg font-semibold text-zinc-900 outline-none placeholder:text-zinc-400 disabled:opacity-60"
-                />
+              </p>
+              <div className="mt-2 space-y-2">
+                {menuNameLocales.map((code, index) => (
+                  <label
+                    key={code}
+                    className="flex items-center gap-2 rounded-xl border border-zinc-200 bg-white px-3 py-2 shadow-sm"
+                  >
+                    {menuNameLocales.length > 1 ? (
+                      <span className="w-14 shrink-0 text-xs font-semibold text-zinc-500">
+                        {getUiMessage(code === "he" ? "languageHebrew" : "languageEnglish", locale)}
+                      </span>
+                    ) : null}
+                    <input
+                      ref={index === 0 ? menuNameInputRef : undefined}
+                      id={index === 0 ? "menu-name" : `menu-name-${code}`}
+                      type="text"
+                      lang={code}
+                      dir={isRtlLocale(code) ? "rtl" : "ltr"}
+                      value={menuNameDrafts[code] ?? ""}
+                      onChange={(event) =>
+                        setMenuNameDrafts((prev) => ({ ...prev, [code]: event.target.value }))
+                      }
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") {
+                          event.preventDefault();
+                          void handleMenuNameSave();
+                        }
+                        if (event.key === "Escape") {
+                          event.preventDefault();
+                          resetMenuNameDrafts();
+                          setIsMenuNameEditorOpen(false);
+                        }
+                      }}
+                      disabled={isMenuNameSaving}
+                      placeholder={getUiMessage("menuNamePlaceholder", locale)}
+                      className="min-w-0 flex-1 bg-transparent text-lg font-semibold text-zinc-900 outline-none placeholder:text-zinc-400 disabled:opacity-60"
+                    />
+                  </label>
+                ))}
+              </div>
+              <div className="mt-2 flex justify-end">
                 <button
                   type="button"
                   onClick={() => void handleMenuNameSave()}
@@ -1407,7 +1428,7 @@ export function TenantAdminPage({ restaurantSlug = "yossis-hummus" }: AdminMenuP
           onSignOut={() => {
             const supabase = createSupabaseBrowserClient();
             void supabase.auth.signOut().then(() => {
-              window.location.href = `/${encodeURIComponent(restaurantSlug)}`;
+              window.location.href = menuPath(restaurantSlug, menuPayload?.menu.slug);
             });
           }}
         />

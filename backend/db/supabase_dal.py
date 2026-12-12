@@ -121,10 +121,9 @@ class SupabaseDAL(Store, MenuRepository):
     async def update_active_menu_name(
         self,
         restaurant_id: str,
-        locale: str,
-        name: str,
+        names: dict[str, str],
     ) -> dict[str, Any] | None:
-        return await self._categories.update_active_menu_name(restaurant_id, locale, name)
+        return await self._categories.update_active_menu_name(restaurant_id, names)
 
     async def delete_category(self, category_id: str, restaurant_id: str) -> bool:
         return await self._categories.delete(category_id, restaurant_id)

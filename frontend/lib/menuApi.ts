@@ -122,17 +122,18 @@ export async function fetchMenuBySlug(slug: string): Promise<FatMenuPayload> {
 export async function updateMenu(
   restaurantSlug: string,
   locale: Locale,
-  data: { name: string },
-): Promise<Pick<MenuInfo, "id" | "name" | "last_updated" | "translations">> {
+  data: { name?: string; translations?: Partial<Record<Locale, string>> },
+): Promise<Pick<MenuInfo, "id" | "name" | "slug" | "last_updated" | "translations">> {
   const response = await fetch(
     `${API_BASE_URL}/api/owner/${encodeURIComponent(restaurantSlug)}/menu`,
     {
       method: "PATCH",
       headers: await getOwnerAuthHeaders(true),
-      body: JSON.stringify({
-        name: data.name.trim(),
-        locale,
-      }),
+      body: JSON.stringify(
+        data.translations
+          ? { translations: data.translations }
+          : { name: (data.name ?? "").trim(), locale },
+      ),
     },
   );
 
@@ -141,7 +142,7 @@ export async function updateMenu(
   }
 
   const payload = (await response.json()) as {
-    menu?: Pick<MenuInfo, "id" | "name" | "last_updated" | "translations">;
+    menu?: Pick<MenuInfo, "id" | "name" | "slug" | "last_updated" | "translations">;
   };
   if (!payload.menu?.id) {
     throw new Error("Invalid response from server.");

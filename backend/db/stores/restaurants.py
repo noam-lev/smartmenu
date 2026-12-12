@@ -8,6 +8,7 @@ from typing import Any
 from db.cleanup import rollback_restaurant
 from db.mappers import (
     _as_dict,
+    _as_list,
     _as_optional_dict,
     _as_optional_string,
     _first,
@@ -15,6 +16,10 @@ from db.mappers import (
 from db.stores.base import Store
 
 logger = logging.getLogger(__name__)
+
+
+# Menus come back embedded: one query for the restaurants and their menus, not one per restaurant.
+_OWNER_LIST_SELECT = "id,name,slug,is_active,settings,menus(id,name,is_active,translations)"
 
 
 class RestaurantStore(Store):
@@ -120,7 +125,7 @@ class RestaurantStore(Store):
                 return []
             response = (
                 self._client.table("restaurants")
-                .select("id,name,slug,is_active,settings")
+                .select(_OWNER_LIST_SELECT)
                 .eq("slug", current_slug.lower())
                 .eq("is_active", True)
                 .limit(1)
@@ -149,7 +154,7 @@ class RestaurantStore(Store):
 
             response = (
                 self._client.table("restaurants")
-                .select("id,name,slug,is_active,settings")
+                .select(_OWNER_LIST_SELECT)
                 .in_("id", restaurant_ids)
                 .eq("is_active", True)
                 .order("name")
@@ -164,12 +169,8 @@ class RestaurantStore(Store):
             if not rid:
                 continue
 
-            menus_resp = (
-                self._client.table("menus")
-                .select("id,name,is_active,translations")
-                .eq("restaurant_id", rid)
-                .order("name")
-                .execute()
+            menus = sorted(
+                _as_list(restaurant.get("menus")), key=lambda m: str(m.get("name") or "")
             )
 
             member_role = role if is_superadmin else membership_map.get(rid, "member")
@@ -186,7 +187,7 @@ class RestaurantStore(Store):
                         "is_active": bool(m.get("is_active")),
                         "translations": _as_optional_dict(m.get("translations")),
                     }
-                    for m in (menus_resp.data or [])
+                    for m in menus
                     if m.get("id")
                 ],
             })

@@ -7,6 +7,7 @@ RLS/grant problems, RPC signatures. Each test uses fresh data (unique slugs).
 from __future__ import annotations
 
 import asyncio
+import uuid
 from typing import Any
 
 import pytest
@@ -145,3 +146,26 @@ def test_import_full_restaurant_and_duplicate_slug(dal: SupabaseDAL) -> None:
 def test_patch_restaurant_settings(dal: SupabaseDAL, seeded: Seeded) -> None:
     out = run(dal.patch_restaurant_settings(seeded.restaurant_id, default_locale="he"))
     assert out is not None
+
+
+# --- 6a: create_restaurant_for_owner through PostgREST (signature, grants, errors) -----
+
+
+def test_create_restaurant_rpc_and_slug_taken(client) -> None:
+    from db.stores.onboarding import OnboardingStore, SlugTaken
+
+    store = OnboardingStore(client)
+    slug = f"it-signup-{uuid.uuid4().hex[:8]}"
+    spec = {
+        "restaurant_name": "Signup",
+        "restaurant_slug": slug,
+        "status": "trialing",
+        "trial_days": 30,
+        "categories": [{"name_he": "א", "name_en": "A", "items": [{"name_he": "x", "base_price": 12}]}],
+    }
+    out = asyncio.run(store.create_restaurant(None, spec, enforce_limit=False))
+    assert out["restaurant_slug"] == slug and out["items_imported"] == 1
+    sub = client.table("subscriptions").select("status").eq("restaurant_id", out["restaurant_id"]).execute()
+    assert sub.data[0]["status"] == "trialing"
+    with pytest.raises(SlugTaken):
+        asyncio.run(store.create_restaurant(None, spec, enforce_limit=False))

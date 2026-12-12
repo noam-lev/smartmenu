@@ -293,11 +293,7 @@ async def patch_menu(
     access: RestaurantAccessContext = Depends(verify_restaurant_access),
     db: MenuRepository = Depends(get_db),
 ) -> dict[str, object]:
-    updated = await db.update_active_menu_name(
-        access["restaurant_id"],
-        payload.locale,
-        payload.name,
-    )
+    updated = await db.update_active_menu_name(access["restaurant_id"], payload.names())
     if updated is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

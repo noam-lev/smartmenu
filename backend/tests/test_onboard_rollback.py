@@ -1,4 +1,4 @@
-"""Failure-midway tests for atomic restaurant onboarding (in-memory fake Supabase)."""
+"""Superadmin onboarding goes through the shared transactional create; rollback helper."""
 
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ from fastapi import HTTPException
 from api.routes.superadmin_restaurants import OnboardingPayload, onboard_restaurant
 from db.cleanup import rollback_restaurant
 from db.stores.admin import AdminStore
+from tests.fakes import FakeSupabase, RpcError
 
 
 class _Resp:
@@ -91,49 +92,53 @@ def _payload() -> OnboardingPayload:
     )
 
 
-def _run(client: FakeClient) -> None:
-    asyncio.run(onboard_restaurant(_payload(), _user_id="u", admin=AdminStore(client)))  # type: ignore[arg-type]
+def _run(client: Any) -> dict[str, Any]:
+    return asyncio.run(onboard_restaurant(_payload(), _user_id="u", admin=AdminStore(client)))  # type: ignore[arg-type]
 
 
-def _empty(client: FakeClient) -> bool:
-    return all(not rows for rows in client.tables.values())
-
-
-def test_success_keeps_everything() -> None:
-    c = FakeClient()
-    _run(c)
-    assert len(c.tables["restaurants"]) == 1
-    assert len(c.tables["menu_items"]) == 3
-    assert len(c.tables["subscriptions"]) == 1
-
-
-@pytest.mark.parametrize(
-    "fail_on",
-    [("menus", 1), ("categories", 2), ("menu_items", 1), ("menu_items", 3), ("subscriptions", 1)],
-)
-def test_failure_midway_leaves_nothing(fail_on: tuple[str, int]) -> None:
-    c = FakeClient(fail_on=fail_on)
-    with pytest.raises(HTTPException) as ei:
-        _run(c)
-    assert ei.value.status_code == 500
-    assert _empty(c)
-
-
-def test_rollback_reports_failed_steps_and_continues() -> None:
-    c = FakeClient()
-    _run(c)
-    rid = c.tables["restaurants"][0]["id"]
-    c.fail_delete = "menu_items"
-    failures = rollback_restaurant(c, rid)
-    assert failures == ["menu_items"]
-    assert not c.tables["restaurants"]  # later steps still ran
+def test_superadmin_onboard_uses_the_shared_transactional_create() -> None:
+    db = FakeSupabase()
+    out = _run(db)
+    assert out["items_imported"] == 3 and out["categories_imported"] == 2
+    name, params = db.rpc_calls[-1]
+    assert name == "create_restaurant_for_owner"
+    assert params["p_enforce_limit"] is False  # superadmin is not limited
+    assert params["p_spec"]["status"] == "active"
+    assert len(db.tables["item_variants"]) == 3  # every item gets its Regular variant
 
 
 def test_duplicate_slug_is_409_and_creates_nothing_new() -> None:
-    c = FakeClient()
-    _run(c)
-    before = {k: len(v) for k, v in c.tables.items()}
+    db = FakeSupabase()
+    _run(db)
+    before = {k: len(v) for k, v in db.tables.items()}
     with pytest.raises(HTTPException) as ei:
-        _run(c)
+        _run(db)
     assert ei.value.status_code == 409
-    assert {k: len(v) for k, v in c.tables.items()} == before
+    assert {k: len(v) for k, v in db.tables.items()} == before
+
+
+def test_db_failure_is_500_with_safe_message() -> None:
+    db = FakeSupabase()
+
+    def boom(*_a: Any, **_k: Any) -> Any:
+        raise RpcError("insert or update on table violates foreign key")
+
+    db._create_restaurant = boom  # type: ignore[method-assign]
+    with pytest.raises(HTTPException) as ei:
+        _run(db)
+    assert ei.value.status_code == 500
+    assert "no data was saved" in ei.value.detail
+
+
+def test_rollback_reports_failed_steps_and_continues() -> None:
+    """rollback_restaurant is still used by RestaurantStore's legacy import path."""
+    c = FakeClient()
+    c.tables = {
+        "restaurants": [{"id": "r1"}],
+        "menus": [{"id": "m1", "restaurant_id": "r1"}],
+        "menu_items": [{"id": "i1", "restaurant_id": "r1"}],
+    }
+    c.fail_delete = "menu_items"
+    failures = rollback_restaurant(c, "r1")
+    assert failures == ["menu_items"]
+    assert not c.tables["restaurants"]  # later steps still ran

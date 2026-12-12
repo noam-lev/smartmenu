@@ -13,6 +13,7 @@ from core.features import (
 )
 from db.repository import MenuRepository
 from db.stores.accounts import AccountStore
+from db.stores.base import Store
 from db.supabase_dal import SupabaseDAL
 
 logger = logging.getLogger(__name__)
@@ -100,7 +101,8 @@ async def get_current_user(
         )
 
     try:
-        auth_response = supabase_client.auth.get_user(token.strip())
+        # Network call to Supabase Auth: run off the event loop (and time it).
+        auth_response = await Store._run(supabase_client.auth.get_user, token.strip())
     except Exception as exc:
         logger.warning("Rejected request with invalid bearer token: %s", exc)
         raise HTTPException(

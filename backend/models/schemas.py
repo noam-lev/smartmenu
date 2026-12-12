@@ -99,6 +99,7 @@ class CategoryResponse(BaseModel):
 class MenuResponse(BaseModel):
     id: str
     name: str
+    slug: str = "main-menu"
     last_updated: str
     translations: dict[str, Any] | None = None
     categories: list[CategoryResponse] = Field(default_factory=list)
@@ -214,7 +215,40 @@ class LocalizedNameUpdateRequest(BaseModel):
         return low
 
 
-MenuUpdateRequest = LocalizedNameUpdateRequest
+class MenuUpdateRequest(BaseModel):
+    """Rename the active menu: one locale (``name`` + ``locale``) and/or several at once
+    (``translations``: ``{"he": "...", "en": "..."}``)."""
+
+    name: str | None = None
+    locale: str | None = Field(default=None, min_length=2, max_length=2)
+    translations: dict[str, str] | None = None
+
+    @model_validator(mode="after")
+    def validate_names(self) -> "MenuUpdateRequest":
+        self.names()
+        return self
+
+    def names(self) -> dict[str, str]:
+        """Locale -> trimmed name. Raises ValueError when nothing usable was sent."""
+        names: dict[str, str] = {}
+        for code, value in (self.translations or {}).items():
+            low = str(code).strip().lower()
+            if low not in ("en", "he"):
+                raise ValueError("translations keys must be 'en' or 'he'.")
+            stripped = str(value or "").strip()
+            if stripped:
+                names[low] = stripped
+        if self.name is not None:
+            low = (self.locale or "").strip().lower()
+            if low not in ("en", "he"):
+                raise ValueError("locale must be 'en' or 'he'.")
+            stripped = self.name.strip()
+            if not stripped:
+                raise ValueError("Name must not be empty.")
+            names[low] = stripped
+        if not names:
+            raise ValueError("Give a menu name for at least one language.")
+        return names
 
 
 class MenuItemCreateRequest(BaseModel):

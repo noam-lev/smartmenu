@@ -1,0 +1,149 @@
+"""Self-signup wizard API (stage 6c) against the in-memory fake Supabase."""
+
+from __future__ import annotations
+
+import time
+from typing import Any
+
+import pytest
+
+from api.routes import onboarding as ob
+from core import features as q
+from models.schemas import ParsedMenu
+from tests.conftest import OWNER_A, STRANGER, auth
+
+MENU = ParsedMenu.model_validate(
+    {"categories": [{"name_he": "עיקריות", "name_en": "Mains",
+                     "items": [{"name_he": "שניצל", "name_en": "Schnitzel", "base_price": 55}]}]}
+)
+
+
+@pytest.fixture(autouse=True)
+def stubs(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    state: dict[str, Any] = {"fail": False, "parses": 0}
+    monkeypatch.setattr(ob, "upload_image", lambda data, folder, content_type: f"https://img/{folder}/{len(data)}")
+
+    async def fake_parse(urls: list[str]) -> ParsedMenu:
+        state["parses"] += 1
+        if state["fail"]:
+            raise RuntimeError("gpt down")
+        return MENU
+
+    monkeypatch.setattr(ob, "parse_menu_images", fake_parse)
+    monkeypatch.delenv("TURNSTILE_SECRET_KEY", raising=False)
+    return state
+
+
+def _draft(client, who=STRANGER, slug="new-cafe", **extra):
+    body = {"restaurant_name": "New Cafe", "slug": slug, "accept_terms": True, **extra}
+    return client.post("/api/onboarding/drafts", json=body, headers=auth(who))
+
+
+def _upload(client, draft_id, who=STRANGER):
+    files = [("files", ("menu.jpg", b"jpegbytes", "image/jpeg"))]
+    return client.post(f"/api/onboarding/drafts/{draft_id}/images", files=files, headers=auth(who))
+
+
+def _parse_and_wait(client, draft_id, who=STRANGER):
+    r = client.post(f"/api/onboarding/drafts/{draft_id}/parse", json={}, headers=auth(who))
+    if r.status_code != 202:
+        return r
+    for _ in range(50):
+        d = client.get(f"/api/onboarding/drafts/{draft_id}", headers=auth(who)).json()
+        if d["status"] != "parsing":
+            return d
+        time.sleep(0.02)
+    raise AssertionError("parse did not finish")
+
+
+def test_requires_login(client) -> None:
+    assert client.get("/api/onboarding/status").status_code == 401
+    assert client.post("/api/onboarding/drafts", json={}).status_code == 401
+
+
+def test_full_flow_creates_trial_restaurant_owned_by_user(client, fake_db) -> None:
+    r = _draft(client)
+    assert r.status_code == 201, r.text
+    draft_id = r.json()["id"]
+    assert "user_id" not in r.json()
+    assert _upload(client, draft_id).json()["status"] == "uploaded"
+    assert _parse_and_wait(client, draft_id)["status"] == "parsed"
+
+    r = client.post(f"/api/onboarding/drafts/{draft_id}/publish", headers=auth(STRANGER))
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert out["menu_path"] == "/restaurants/new-cafe/menus/main-menu"
+    rest = next(x for x in fake_db.tables["restaurants"] if x["slug"] == "new-cafe")
+    assert any(m["restaurant_id"] == rest["id"] and m["user_id"] == STRANGER
+               for m in fake_db.tables["restaurant_members"])
+    sub = next(s for s in fake_db.tables["subscriptions"] if s["restaurant_id"] == rest["id"])
+    assert sub["status"] == "trialing"
+    _, params = fake_db.rpc_calls[-1]
+    assert params["p_enforce_limit"] is True and params["p_spec"]["trial_days"] == q.TRIAL_DAYS
+    # publishing twice is refused
+    assert client.post(f"/api/onboarding/drafts/{draft_id}/publish", headers=auth(STRANGER)).status_code == 409
+
+
+def test_terms_slug_and_locale_validation(client) -> None:
+    assert _draft(client, accept_terms=False).json()["detail"]["reason"] == "terms_required"
+    assert _draft(client, slug="alpha").status_code == 409  # taken
+    assert _draft(client, slug="login").json()["detail"]["reason"] == "slug_reserved"
+    assert _draft(client, slug="Bad Slug!").json()["detail"]["reason"] == "slug_invalid"
+    assert _draft(client, default_locale="fr").status_code == 400
+
+
+def test_slug_check_suggests_alternatives(client) -> None:
+    r = client.get("/api/onboarding/slug-available/alpha", headers=auth(STRANGER)).json()
+    assert r["available"] is False and r["suggestions"][0] == "alpha-2"
+    assert client.get("/api/onboarding/slug-available/fresh-name", headers=auth(STRANGER)).json()["available"]
+
+
+def test_draft_belongs_to_its_creator(client) -> None:
+    draft_id = _draft(client).json()["id"]
+    assert client.get(f"/api/onboarding/drafts/{draft_id}", headers=auth(OWNER_A)).status_code == 404
+    assert _upload(client, draft_id, who=OWNER_A).status_code == 404
+
+
+def test_unpaid_account_gets_two_parses_then_is_stopped(client, stubs) -> None:
+    draft_id = _draft(client).json()["id"]
+    _upload(client, draft_id)
+    for _ in range(q.UNPAID_PARSES_TOTAL):
+        assert _parse_and_wait(client, draft_id)["status"] == "parsed"
+    r = _parse_and_wait(client, draft_id)
+    assert r.status_code == 429 and r.json()["detail"]["reason"] == "trial_parse_limit"
+    assert stubs["parses"] == q.UNPAID_PARSES_TOTAL
+
+
+def test_failed_parse_is_refunded(client, stubs, fake_db) -> None:
+    draft_id = _draft(client).json()["id"]
+    _upload(client, draft_id)
+    stubs["fail"] = True
+    assert _parse_and_wait(client, draft_id)["status"] == "failed"
+    assert not [e for e in fake_db.tables.get("usage_events", []) if e["kind"] == "parse"]
+
+
+def test_restaurant_limit_blocks_new_drafts(client, fake_db) -> None:
+    # OWNER_A owns one restaurant; drop their limit to 1
+    next(p for p in fake_db.tables["profiles"] if p["id"] == OWNER_A)["max_restaurants"] = 1
+    r = _draft(client, who=OWNER_A)
+    assert r.status_code == 403 and r.json()["detail"]["reason"] == "restaurant_limit"
+
+
+def test_captcha_required_when_configured(client, monkeypatch) -> None:
+    monkeypatch.setenv("TURNSTILE_SECRET_KEY", "secret")
+    draft_id = _draft(client).json()["id"]
+    _upload(client, draft_id)
+    r = client.post(f"/api/onboarding/drafts/{draft_id}/parse", json={}, headers=auth(STRANGER))
+    assert r.status_code == 400 and r.json()["detail"]["reason"] == "captcha_failed"
+
+
+def test_review_edits_are_saved_and_published(client, fake_db) -> None:
+    draft_id = _draft(client).json()["id"]
+    _upload(client, draft_id)
+    _parse_and_wait(client, draft_id)
+    edited = MENU.model_dump()
+    edited["categories"][0]["items"][0]["base_price"] = 60
+    r = client.patch(f"/api/onboarding/drafts/{draft_id}", json={"parsed_menu": edited}, headers=auth(STRANGER))
+    assert r.status_code == 200, r.text
+    client.post(f"/api/onboarding/drafts/{draft_id}/publish", headers=auth(STRANGER))
+    assert any(i["base_price"] == 60 for i in fake_db.tables["menu_items"])
