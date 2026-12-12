@@ -58,6 +58,18 @@
 3.  **Cart Management (Soft Ordering):** The cart is managed 100% client-side using `Zustand` (Local Storage, persist **v6**). Lines are keyed by `configKey` = `menuItemId|variantId|sorted(optionIds)` so the same dish with different modifier choices stays separate. The server is entirely unaware of the cart until the order submission phase.
 4.  **Translations:** Managed strictly server-side. The DB stores a `translations` (JSONB) column in the items table, and the server injects the correct strings based on the client's locale to minimize payload weight.
 
+### Self-signup decisions (stage 6, decided 2026-12-12)
+Approved by the product owner. Full plan (Hebrew): https://claude.ai/artifact/849NGoPXuDckUEU6f6Dn6v
+
+5.  **Public URLs:** Each restaurant lives under `/restaurants/{slug}`. The diner menu is `/restaurants/{slug}/menus/main-menu`. `/restaurants/{slug}` itself is reserved for the restaurant's future auto-generated info site. Old `/{slug}` links redirect permanently so printed QR codes keep working.
+6.  **Login before upload:** Owners must sign in before photographing a menu, because every parse costs GPT-4o money and quotas are tied to an account. Sign-in methods: Google, email magic link (the same email also carries a 6-digit code), and email + password (with confirmation email and password reset). All are Supabase Auth; the backend only sees the JWT.
+7.  **One way to create a restaurant:** Both the self-serve wizard and the superadmin wizard call one DB function, `create_restaurant_for_owner`, which creates restaurant, menu, categories, items, variants, owner membership and subscription in a single transaction. It replaces the manual rollback in `AdminStore.onboard`. The two wizards share frontend components.
+8.  **Restaurants per account:** `profiles.max_restaurants` (default 2), raisable per account by superadmin. Enforced inside the DB function while holding a row lock on the profile, so concurrent requests cannot exceed it.
+9.  **Trial:** A new restaurant gets `subscriptions.plan_tier = 'free'`, `status = 'trialing'`, `current_period_end = now() + 30 days`. After that the restaurant must pay. Access is computed from `current_period_end` on each request, not by a scheduled job.
+10. **Parse quota before payment:** 2 menu parses per account in total (each parse = up to 7 pages or one PDF). After payment the limit comes from the plan. Quotas are counted in one `usage_events` table and plan limits live in `PLAN_LIMITS` in `backend/core/features.py`.
+11. **New restaurants go live immediately,** with `noindex` for 14 days, an email to superadmin on every signup, and a superadmin suspend action (`is_active = false`, menu returns 404). No manual approval step.
+12. **Onboarding drafts:** Wizard state is stored server-side in `onboarding_drafts` (service-role only, RLS on with no policies), so an owner can close the page and resume. Menu parsing runs as an in-process background task with status polling; drafts stuck in `parsing` for over 5 minutes are marked failed and can be retried without using quota.
+
 ## 5. Database Schema (Deployed in Supabase)
 
 **Core menu (unchanged intent):**
