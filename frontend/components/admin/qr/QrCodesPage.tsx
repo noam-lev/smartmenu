@@ -27,6 +27,7 @@ import { hasRenderableImage } from "../../../utils/media";
 import QrCodeCard from "./QrCodeCard";
 import { QR_FALLBACK_LOGO_SRC } from "./fallbackLogo";
 import "./qr-print.css";
+import { menuPath } from "@/lib/menuPath";
 
 type QrMode = "general" | "tables";
 
@@ -35,7 +36,7 @@ type QrCodesPageProps = {
 };
 
 function buildMenuUrl(origin: string, slug: string, table?: number) {
-  const base = `${origin}/${encodeURIComponent(slug)}`;
+  const base = `${origin}${menuPath(slug)}`;
   if (table == null) {
     return base;
   }
@@ -154,7 +155,7 @@ export default function QrCodesPage({ restaurantSlug }: QrCodesPageProps) {
   const handleSignOut = () => {
     const supabase = createSupabaseBrowserClient();
     void supabase.auth.signOut().then(() => {
-      window.location.href = `/${encodeURIComponent(restaurantSlug)}`;
+      window.location.href = menuPath(restaurantSlug);
     });
   };
 

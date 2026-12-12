@@ -23,6 +23,7 @@ import {
   type RestaurantSubscription,
   type RestaurantMenu,
 } from "../../../../lib/superadminApi";
+import { menuPath } from "@/lib/menuPath";
 
 // ---------------------------------------------------------------------------
 // Shared helpers
@@ -793,7 +794,7 @@ export default function SuperadminRestaurantDetailPage() {
             <p className="mt-0.5 flex items-center gap-2 text-sm text-zinc-500">
               <span>{restaurant.slug}</span>
               <a
-                href={`/${restaurant.slug}`}
+                href={menuPath(restaurant.slug)}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="text-zinc-400 hover:text-zinc-600"
