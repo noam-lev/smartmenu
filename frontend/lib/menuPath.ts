@@ -3,6 +3,7 @@
  * path is reserved for the restaurant's own site and, for now, redirects here so
  * QR codes printed with the old URL keep working.
  */
+/** Slug of menus created before menu slugs existed; any unknown slug lands on the active menu. */
 export const DEFAULT_MENU_SLUG = "main-menu";
 
 export function menuPath(restaurantSlug: string, menuSlug: string = DEFAULT_MENU_SLUG): string {

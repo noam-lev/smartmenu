@@ -6,6 +6,7 @@ from collections.abc import Callable
 from typing import Any
 
 from core.colors import normalize_hex_color
+from core.menu_slug import DEFAULT_MENU_SLUG, slugify_menu_name, unique_slug
 from db.mappers import _as_dict, _as_optional_dict, _first
 from db.stores.base import Store
 
@@ -37,12 +38,9 @@ class CategoryStore(Store):
     async def update_active_menu_name(
         self,
         restaurant_id: str,
-        locale: str,
-        name: str,
+        names: dict[str, str],
     ) -> dict[str, Any] | None:
-        return await self._run(
-            self._update_active_menu_name_sync, restaurant_id, locale, name.strip()
-        )
+        return await self._run(self._update_active_menu_names_sync, restaurant_id, names)
 
     async def delete(self, category_id: str, restaurant_id: str) -> bool:
         return await self._run(self._delete_category_cascade_sync, category_id, restaurant_id)
@@ -215,41 +213,69 @@ class CategoryStore(Store):
         self._bump_active_menus_updated_at_sync(restaurant_id)
         return self._category_owner_snapshot(updated)
 
-    def _update_active_menu_name_sync(
+    def _update_active_menu_names_sync(
         self,
         restaurant_id: str,
-        locale: str,
-        name: str,
+        names: dict[str, str],
     ) -> dict[str, Any] | None:
+        """Set the active menu's name in one or more locales; the URL slug follows the
+        English name (or the base name when it is Latin), and stays put otherwise."""
         menu_id = self._get_active_menu_id_for_restaurant(restaurant_id)
         if not menu_id:
             return None
-
-        return self._patch_menu_name_sync(menu_id, restaurant_id, locale, name)
-
-    def _patch_menu_name_sync(
-        self,
-        menu_id: str,
-        restaurant_id: str,
-        locale: str,
-        name: str,
-    ) -> dict[str, Any] | None:
-        return self._patch_localized_name_sync(
-            table="menus",
-            row_id=menu_id,
-            restaurant_id=restaurant_id,
-            locale=locale,
-            name=name,
-            select="id,name,translations,restaurant_id,updated_at",
-            row_allowed=lambda row: str(row.get("restaurant_id") or "") == restaurant_id,
-            extra_update_eq={"restaurant_id": restaurant_id},
-            shape=lambda updated: {
-                "id": str(updated.get("id") or ""),
-                "name": str(updated.get("name") or ""),
-                "last_updated": str(updated.get("updated_at") or ""),
-                "translations": _as_optional_dict(updated.get("translations")),
-            },
+        select = "id,name,slug,translations,restaurant_id,updated_at"
+        row = _first(
+            self._client.table("menus").select(select).eq("id", menu_id).limit(1).execute().data
+            or []
         )
+        if row is None or str(row.get("restaurant_id") or "") != restaurant_id:
+            return None
+
+        translations = _as_dict(row.get("translations"))
+        for locale, name in names.items():
+            bucket = _as_dict(translations.get(locale))
+            bucket["name"] = name.strip()
+            translations[locale] = bucket
+
+        patch: dict[str, Any] = {"translations": translations}
+        default_locale = self._restaurant_default_locale(restaurant_id)
+        if default_locale in names:
+            patch["name"] = names[default_locale].strip()
+
+        en_name = _as_dict(translations.get("en")).get("name")
+        base = slugify_menu_name(str(en_name or "")) or slugify_menu_name(
+            str(patch.get("name") or row.get("name") or "")
+        )
+        current_slug = str(row.get("slug") or DEFAULT_MENU_SLUG)
+        if base and base != current_slug:
+            others = (
+                self._client.table("menus")
+                .select("id,slug")
+                .eq("restaurant_id", restaurant_id)
+                .execute()
+                .data
+                or []
+            )
+            taken = {str(o.get("slug")) for o in others if str(o.get("id")) != menu_id}
+            patch["slug"] = unique_slug(base, taken)
+
+        response = (
+            self._client.table("menus")
+            .update(patch)
+            .eq("id", menu_id)
+            .eq("restaurant_id", restaurant_id)
+            .execute()
+        )
+        updated = _first(response.data or [])
+        if updated is None:
+            return None
+        return {
+            "id": str(updated.get("id") or ""),
+            "name": str(updated.get("name") or ""),
+            "slug": str(updated.get("slug") or current_slug),
+            "last_updated": str(updated.get("updated_at") or ""),
+            "translations": _as_optional_dict(updated.get("translations")),
+        }
 
     def _delete_category_cascade_sync(self, category_id: str, restaurant_id: str) -> bool:
         if self._category_restaurant_id(category_id) != restaurant_id:

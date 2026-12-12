@@ -35,11 +35,14 @@ import { menuPath } from "@/lib/menuPath";
 
 type DinerPageProps = {
   restaurantSlug?: string;
+  /** Menu segment from the URL; replaced in place when the menu's real slug differs. */
+  menuSlug?: string;
   initialUserId?: string | null;
 };
 
 export function TenantDinerPage({
   restaurantSlug = "yossis-hummus",
+  menuSlug,
   initialUserId = null,
 }: DinerPageProps) {
   const [activeCategoryId, setActiveCategoryId] = useState("");
@@ -53,6 +56,17 @@ export function TenantDinerPage({
   const { menuPayload, isMenuLoading, menuError } = useMenuData(restaurantSlug, {
     onMenuLoaded: handleMenuLoaded,
   });
+  const actualMenuSlug = menuPayload?.menu.slug;
+  useEffect(() => {
+    // Old links (/<restaurant>, main-menu, a renamed menu) land on the active menu, then
+    // the address bar is corrected to its current slug without reloading.
+    if (!menuSlug || !actualMenuSlug || actualMenuSlug === menuSlug) return;
+    window.history.replaceState(
+      null,
+      "",
+      `${menuPath(restaurantSlug, actualMenuSlug)}${window.location.search}`,
+    );
+  }, [menuSlug, actualMenuSlug, restaurantSlug]);
   const categories = useMemo(
     () =>
       menuPayload
@@ -149,7 +163,7 @@ export function TenantDinerPage({
     const redirectUrl = new URL("/auth/callback", getClientOrigin());
     redirectUrl.searchParams.set(
       "next",
-      tenantHref(menuPath(restaurantSlug), locale),
+      tenantHref(menuPath(restaurantSlug, actualMenuSlug), locale),
     );
     await supabase.auth.signInWithOAuth({
       provider: "google",

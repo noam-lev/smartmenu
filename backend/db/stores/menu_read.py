@@ -33,6 +33,7 @@ _MENU_SELECT = """
                 menus(
                     id,
                     name,
+                    slug,
                     translations,
                     is_active,
                     updated_at,
