@@ -92,6 +92,8 @@ export type RestaurantInfo = {
 export type MenuInfo = {
   id: string;
   name: string;
+  /** URL segment: /restaurants/<restaurant>/menus/<slug>. */
+  slug?: string;
   last_updated: string;
   translations?: TranslationsMap;
   categories: MenuCategory[];

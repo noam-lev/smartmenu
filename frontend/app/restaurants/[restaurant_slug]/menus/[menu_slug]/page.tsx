@@ -1,5 +1,3 @@
-import { notFound } from "next/navigation";
-import { DEFAULT_MENU_SLUG } from "../../../../../lib/menuPath";
 import { createClient } from "../../../../../utils/supabase/server";
 import { TenantDinerPage } from "../../../../tenant-diner-page";
 
@@ -12,11 +10,6 @@ type DinerMenuPageProps = {
 
 export default async function DinerMenuPage({ params }: DinerMenuPageProps) {
   const { restaurant_slug, menu_slug } = await params;
-
-  // One active menu per restaurant for now; named menus come with multi-menu support.
-  if (menu_slug !== DEFAULT_MENU_SLUG) {
-    notFound();
-  }
 
   let initialUserId: string | null = null;
   try {
@@ -32,6 +25,7 @@ export default async function DinerMenuPage({ params }: DinerMenuPageProps) {
   return (
     <TenantDinerPage
       restaurantSlug={restaurant_slug}
+      menuSlug={menu_slug}
       initialUserId={initialUserId}
     />
   );

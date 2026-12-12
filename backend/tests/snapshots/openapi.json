@@ -438,27 +438,6 @@
         "title": "LeadSubmissionBody",
         "type": "object"
       },
-      "LocalizedNameUpdateRequest": {
-        "description": "Patch a display name for one UI locale (merges into translations JSON).",
-        "properties": {
-          "locale": {
-            "maxLength": 2,
-            "minLength": 2,
-            "title": "Locale",
-            "type": "string"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          }
-        },
-        "required": [
-          "name",
-          "locale"
-        ],
-        "title": "LocalizedNameUpdateRequest",
-        "type": "object"
-      },
       "MenuItemCreateRequest": {
         "description": "Validated body for creating a menu item under a category.",
         "properties": {
@@ -746,6 +725,11 @@
             "title": "Name",
             "type": "string"
           },
+          "slug": {
+            "default": "main-menu",
+            "title": "Slug",
+            "type": "string"
+          },
           "translations": {
             "anyOf": [
               {
@@ -765,6 +749,51 @@
           "last_updated"
         ],
         "title": "MenuResponse",
+        "type": "object"
+      },
+      "MenuUpdateRequest": {
+        "description": "Rename the active menu: one locale (``name`` + ``locale``) and/or several at once\n(``translations``: ``{\"he\": \"...\", \"en\": \"...\"}``).",
+        "properties": {
+          "locale": {
+            "anyOf": [
+              {
+                "maxLength": 2,
+                "minLength": 2,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Locale"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "translations": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Translations"
+          }
+        },
+        "title": "MenuUpdateRequest",
         "type": "object"
       },
       "ModifierGroupCreatePayload": {
@@ -3401,7 +3430,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/LocalizedNameUpdateRequest"
+                "$ref": "#/components/schemas/MenuUpdateRequest"
               }
             }
           },

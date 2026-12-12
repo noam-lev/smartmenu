@@ -95,6 +95,7 @@ def slim_menu_payload(payload: MenuPayload, locale: str) -> MenuPayload:
         menu=MenuResponse(
             id=menu.id,
             name=menu_name,
+            slug=menu.slug,
             last_updated=menu.last_updated,
             translations=None,
             categories=[
