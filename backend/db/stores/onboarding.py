@@ -120,6 +120,14 @@ class OnboardingStore(Store):
         row = _first(prof.data or []) or {}
         return len(owned.data or []), int(row.get("max_restaurants") or 2)
 
+    async def accept_terms(self, user_id: str) -> None:
+        await self._run(self._accept_terms_sync, user_id)
+
+    def _accept_terms_sync(self, user_id: str) -> None:
+        self._client.table("profiles").update(
+            {"terms_accepted_at": _now().isoformat(), "signup_source": "self_serve"}
+        ).eq("id", user_id).execute()
+
     # -- drafts ----------------------------------------------------------------------
 
     async def create_draft(self, user_id: str, fields: dict[str, Any]) -> dict[str, Any]:
@@ -172,11 +180,11 @@ class OnboardingStore(Store):
 
     # -- usage / quotas --------------------------------------------------------------
 
-    async def record_usage(self, kind: str, user_id: str | None, ip: str | None) -> int | None:
+    async def record_usage(self, kind: str, user_id: str | None, ip: str | None) -> Any:
         """Insert a usage event; returns its id (to refund it later)."""
         return await self._run(self._record_sync, kind, user_id, ip)
 
-    def _record_sync(self, kind: str, user_id: str | None, ip: str | None) -> int | None:
+    def _record_sync(self, kind: str, user_id: str | None, ip: str | None) -> Any:
         resp = self._client.table("usage_events").insert(
             {"kind": kind, "user_id": user_id, "ip": ip}
         ).execute()
@@ -207,11 +215,11 @@ class OnboardingStore(Store):
         count = getattr(resp, "count", None)
         return int(count) if count is not None else len(resp.data or [])
 
-    async def refund_usage(self, event_id: int) -> None:
+    async def refund_usage(self, event_id: Any) -> None:
         """A failed parse does not count against the quota."""
         await self._run(self._refund_sync, event_id)
 
-    def _refund_sync(self, event_id: int) -> None:
+    def _refund_sync(self, event_id: Any) -> None:
         self._client.table("usage_events").delete().eq("id", event_id).execute()
 
     async def has_paid_plan(self, user_id: str) -> bool:
