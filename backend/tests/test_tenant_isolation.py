@@ -5,11 +5,11 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from db.supabase_dal import SupabaseDAL
+from db.stores.items import ItemStore
 
 
-def _make_dal(category_owner: str | None) -> tuple[SupabaseDAL, list[dict[str, Any]]]:
-    dal = SupabaseDAL.__new__(SupabaseDAL)
+def _make_dal(category_owner: str | None) -> tuple[ItemStore, list[dict[str, Any]]]:
+    dal = ItemStore.__new__(ItemStore)
     inserted: list[dict[str, Any]] = []
     resolved = None if category_owner is None else (category_owner, "menu-1")
     dal._resolve_category_restaurant_menu = lambda category_id: resolved  # type: ignore[method-assign]
@@ -29,21 +29,21 @@ FIELDS = {"name": "Pizza", "base_price": 10}
 
 def test_create_item_rejects_category_of_other_restaurant() -> None:
     dal, inserted = _make_dal(category_owner="restaurant-B")
-    result = asyncio.run(dal.create_menu_item("cat-1", dict(FIELDS), "restaurant-A"))
+    result = asyncio.run(dal.create("cat-1", dict(FIELDS), "restaurant-A"))
     assert result is None
     assert inserted == []
 
 
 def test_create_item_allows_own_category() -> None:
     dal, inserted = _make_dal(category_owner="restaurant-A")
-    result = asyncio.run(dal.create_menu_item("cat-1", dict(FIELDS), "restaurant-A"))
+    result = asyncio.run(dal.create("cat-1", dict(FIELDS), "restaurant-A"))
     assert result == {"id": "item-1"}
     assert inserted[0]["restaurant_id"] == "restaurant-A"
 
 
 def test_create_item_missing_category() -> None:
     dal, inserted = _make_dal(category_owner=None)
-    assert asyncio.run(dal.create_menu_item("nope", dict(FIELDS), "restaurant-A")) is None
+    assert asyncio.run(dal.create("nope", dict(FIELDS), "restaurant-A")) is None
     assert inserted == []
 
 
