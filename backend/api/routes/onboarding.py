@@ -1,0 +1,395 @@
+"""Owner self-signup wizard: drafts -> upload -> background parse -> review -> publish.
+
+Every route needs a signed-in user. Drafts are owned by their creator. Costly steps
+(parse) are behind Turnstile and quotas counted in usage_events.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile, status
+from pydantic import BaseModel, Field, field_validator
+from supabase import Client
+
+from api.dependencies import get_current_user, get_supabase_client
+from core import features as q
+from db.stores.onboarding import (
+    CreateFailed,
+    OnboardingStore,
+    RestaurantLimitReached,
+    SlugTaken,
+    slug_problem,
+)
+from models.schemas import ParsedMenu
+from services.ai_service import parse_menu_images
+from services.image_service import upload_image
+from services.pdf_service import PdfConversionError, pdf_to_jpeg_pages
+from services.turnstile import verify_turnstile
+
+logger = logging.getLogger(__name__)
+router = APIRouter()
+
+_SUPPORTED_LOCALES = {"he", "en"}
+_SUPPORTED_CURRENCIES = {"ILS", "USD", "EUR", "GBP", "HUF"}
+# Strong references to running parse tasks (asyncio only keeps weak ones).
+_PARSE_TASKS: set[asyncio.Task[None]] = set()
+
+
+def get_onboarding_store(client: Client = Depends(get_supabase_client)) -> OnboardingStore:
+    return OnboardingStore(client)
+
+
+def _client_ip(request: Request) -> str:
+    return request.client.host if request.client and request.client.host else "unknown"
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+def _err(code: int, reason: str, message: str) -> HTTPException:
+    return HTTPException(status_code=code, detail={"reason": reason, "message": message})
+
+
+def _norm_slug(value: Any) -> Any:
+    return value.strip().lower() if isinstance(value, str) else value
+
+
+class DraftCreate(BaseModel):
+    restaurant_name: str = Field(min_length=1, max_length=80)
+    slug: str
+    default_locale: str = "he"
+    currency: str = "ILS"
+    accept_terms: bool
+
+    _slug = field_validator("slug", mode="before")(_norm_slug)
+
+
+class DraftPatch(BaseModel):
+    restaurant_name: str | None = Field(default=None, min_length=1, max_length=80)
+    slug: str | None = None
+    default_locale: str | None = None
+    currency: str | None = None
+    parsed_menu: ParsedMenu | None = None
+
+    _slug = field_validator("slug", mode="before")(_norm_slug)
+
+
+class ParseRequest(BaseModel):
+    turnstile_token: str | None = None
+
+
+def _check_locale_currency(locale: str | None, currency: str | None) -> None:
+    if locale is not None and locale not in _SUPPORTED_LOCALES:
+        raise _err(400, "invalid_locale", "Unsupported menu language.")
+    if currency is not None and currency not in _SUPPORTED_CURRENCIES:
+        raise _err(400, "invalid_currency", "Unsupported currency.")
+
+
+async def _require_free_slug(store: OnboardingStore, slug: str) -> None:
+    problem = slug_problem(slug)
+    if problem:
+        raise _err(400, f"slug_{problem}", "This address is not allowed.")
+    if not await store.slug_available(slug):
+        raise _err(409, "slug_taken", "This address is already taken.")
+
+
+async def _load_draft(store: OnboardingStore, user_id: str, draft_id: str) -> dict[str, Any]:
+    draft = await store.get_draft(user_id, draft_id)
+    if not draft:
+        raise _err(404, "draft_not_found", "Draft not found.")
+    return await _expire_stale_parse(store, draft)
+
+
+async def _expire_stale_parse(store: OnboardingStore, draft: dict[str, Any]) -> dict[str, Any]:
+    """A parse whose worker died (deploy/restart) is failed and refunded after 5 minutes."""
+    if draft.get("status") != "parsing" or not draft.get("parse_started_at"):
+        return draft
+    started = datetime.fromisoformat(str(draft["parse_started_at"]).replace("Z", "+00:00"))
+    if _now() - started < timedelta(minutes=q.STALE_PARSE_MINUTES):
+        return draft
+    if draft.get("parse_usage_id"):
+        await store.refund_usage(draft["parse_usage_id"])
+    fields = {"status": "failed", "error": "parse_timeout", "parse_usage_id": None}
+    await store.update_draft(draft["id"], fields)
+    return {**draft, **fields}
+
+
+async def _parse_quota_problem(store: OnboardingStore, user_id: str, ip: str) -> str | None:
+    day = timedelta(days=1)
+    if await store.usage_count("parse", within=day) >= q.GLOBAL_PARSES_PER_DAY:
+        return "global_parse_limit"
+    if await store.usage_count("parse", ip=ip, within=day) >= q.PARSES_PER_IP_PER_DAY:
+        return "ip_parse_limit"
+    if await store.has_paid_plan(user_id):
+        if await store.usage_count("parse", user_id=user_id, within=day) >= q.PAID_PARSES_PER_DAY:
+            return "daily_parse_limit"
+    elif await store.usage_count("parse", user_id=user_id) >= q.UNPAID_PARSES_TOTAL:
+        return "trial_parse_limit"
+    return None
+
+
+def _public_draft(draft: dict[str, Any]) -> dict[str, Any]:
+    return {k: v for k, v in draft.items() if k not in ("user_id", "parse_usage_id")}
+
+
+# --------------------------------------------------------------------------- routes
+
+
+@router.get("/slug-available/{slug}")
+async def slug_available(
+    slug: str,
+    user_id: str = Depends(get_current_user),
+    store: OnboardingStore = Depends(get_onboarding_store),
+) -> dict[str, Any]:
+    used = await store.usage_count("slug_check", user_id=user_id, within=timedelta(minutes=1))
+    if used >= q.SLUG_CHECKS_PER_MINUTE:
+        raise _err(429, "too_many_checks", "Too many checks, try again in a minute.")
+    await store.record_usage("slug_check", user_id, None)
+    slug = slug.strip().lower()
+    problem = slug_problem(slug)
+    if problem:
+        return {"available": False, "reason": problem, "suggestions": []}
+    if await store.slug_available(slug):
+        return {"available": True, "reason": None, "suggestions": []}
+    suggestions = [
+        s for s in (f"{slug}-{n}" for n in range(2, 6))
+        if len(s) <= 40 and await store.slug_available(s)
+    ][:3]
+    return {"available": False, "reason": "taken", "suggestions": suggestions}
+
+
+@router.get("/status")
+async def onboarding_status(
+    user_id: str = Depends(get_current_user),
+    store: OnboardingStore = Depends(get_onboarding_store),
+) -> dict[str, Any]:
+    owned, max_restaurants = await store.owned_restaurant_count(user_id)
+    paid = await store.has_paid_plan(user_id)
+    used = await store.usage_count(
+        "parse", user_id=user_id, within=timedelta(days=1) if paid else None
+    )
+    return {
+        "restaurants_owned": owned,
+        "max_restaurants": max_restaurants,
+        "can_create": owned < max_restaurants,
+        "parses_used": used,
+        "parse_limit": q.PAID_PARSES_PER_DAY if paid else q.UNPAID_PARSES_TOTAL,
+        "parse_limit_period": "day" if paid else "total",
+    }
+
+
+@router.post("/drafts", status_code=201)
+async def create_draft(
+    payload: DraftCreate,
+    user_id: str = Depends(get_current_user),
+    store: OnboardingStore = Depends(get_onboarding_store),
+) -> dict[str, Any]:
+    if not payload.accept_terms:
+        raise _err(400, "terms_required", "Please accept the terms of use.")
+    _check_locale_currency(payload.default_locale, payload.currency)
+    owned, max_restaurants = await store.owned_restaurant_count(user_id)
+    if owned >= max_restaurants:
+        raise _err(403, "restaurant_limit", "You reached the number of restaurants for your account.")
+    if await store.open_draft_count(user_id) >= q.MAX_OPEN_DRAFTS:
+        raise _err(403, "draft_limit", "Finish or delete an existing draft first.")
+    await _require_free_slug(store, payload.slug)
+    await store.accept_terms(user_id)
+    draft = await store.create_draft(
+        user_id,
+        {
+            "restaurant_name": payload.restaurant_name.strip(),
+            "slug": payload.slug,
+            "default_locale": payload.default_locale,
+            "currency": payload.currency,
+        },
+    )
+    return _public_draft(draft)
+
+
+@router.get("/drafts/{draft_id}")
+async def get_draft(
+    draft_id: str,
+    user_id: str = Depends(get_current_user),
+    store: OnboardingStore = Depends(get_onboarding_store),
+) -> dict[str, Any]:
+    return _public_draft(await _load_draft(store, user_id, draft_id))
+
+
+@router.patch("/drafts/{draft_id}")
+async def patch_draft(
+    draft_id: str,
+    payload: DraftPatch,
+    user_id: str = Depends(get_current_user),
+    store: OnboardingStore = Depends(get_onboarding_store),
+) -> dict[str, Any]:
+    draft = await _load_draft(store, user_id, draft_id)
+    if draft["status"] in ("parsing", "published"):
+        raise _err(409, "draft_locked", "This draft cannot be edited right now.")
+    _check_locale_currency(payload.default_locale, payload.currency)
+    fields: dict[str, Any] = {}
+    if payload.restaurant_name is not None:
+        fields["restaurant_name"] = payload.restaurant_name.strip()
+    if payload.slug is not None and payload.slug != draft["slug"]:
+        await _require_free_slug(store, payload.slug)
+        fields["slug"] = payload.slug
+    for key in ("default_locale", "currency"):
+        if getattr(payload, key) is not None:
+            fields[key] = getattr(payload, key)
+    if payload.parsed_menu is not None:
+        fields["parsed_menu"] = payload.parsed_menu.model_dump()
+    if fields:
+        await store.update_draft(draft_id, fields)
+    return _public_draft({**draft, **fields})
+
+
+@router.post("/drafts/{draft_id}/images")
+async def upload_draft_images(
+    draft_id: str,
+    files: list[UploadFile] = File(...),
+    user_id: str = Depends(get_current_user),
+    store: OnboardingStore = Depends(get_onboarding_store),
+) -> dict[str, Any]:
+    draft = await _load_draft(store, user_id, draft_id)
+    if draft["status"] in ("parsing", "published"):
+        raise _err(409, "draft_locked", "This draft cannot be changed right now.")
+
+    pdfs = [f for f in files if (f.content_type or "").lower() == "application/pdf"]
+    images = [f for f in files if (f.content_type or "").lower().startswith("image/")]
+    if len(pdfs) + len(images) != len(files) or not files:
+        raise _err(400, "bad_file_type", "Upload images or one PDF.")
+    if pdfs and (images or len(pdfs) > 1):
+        raise _err(400, "mixed_files", "Upload either one PDF or up to 7 images.")
+    if len(images) > q.MAX_PARSE_PAGES:
+        raise _err(400, "too_many_images", f"Up to {q.MAX_PARSE_PAGES} images.")
+
+    pages: list[tuple[bytes, str]] = []
+    for upload in files:
+        data = await upload.read()
+        if not data:
+            raise _err(400, "empty_file", "One of the files is empty.")
+        if len(data) > q.MAX_UPLOAD_BYTES:
+            raise _err(413, "file_too_large", "Each file must be up to 10MB.")
+        if pdfs:
+            try:
+                jpegs = pdf_to_jpeg_pages(data, max_pages=q.MAX_PARSE_PAGES)
+            except PdfConversionError as exc:
+                raise _err(400, "bad_pdf", str(exc)) from exc
+            pages.extend((j, "image/jpeg") for j in jpegs)
+        else:
+            pages.append((data, upload.content_type or "image/jpeg"))
+
+    folder = f"smartmenu/drafts/{draft_id}"
+    try:
+        urls = [
+            await asyncio.to_thread(upload_image, data, folder=folder, content_type=ctype)
+            for data, ctype in pages
+        ]
+    except Exception as exc:
+        logger.exception("Draft image upload failed for %s", draft_id)
+        raise _err(502, "upload_failed", "Image upload failed, please try again.") from exc
+
+    fields = {"image_urls": urls, "status": "uploaded", "error": None}
+    await store.update_draft(draft_id, fields)
+    return _public_draft({**draft, **fields})
+
+
+@router.post("/drafts/{draft_id}/parse", status_code=202)
+async def start_parse(
+    draft_id: str,
+    payload: ParseRequest,
+    request: Request,
+    user_id: str = Depends(get_current_user),
+    store: OnboardingStore = Depends(get_onboarding_store),
+) -> dict[str, Any]:
+    draft = await _load_draft(store, user_id, draft_id)
+    if draft["status"] not in ("uploaded", "parsed", "failed") or not draft.get("image_urls"):
+        raise _err(409, "not_ready", "Upload the menu photos first.")
+    ip = _client_ip(request)
+    if not await verify_turnstile(payload.turnstile_token, ip):
+        raise _err(400, "captcha_failed", "Verification failed, please try again.")
+    problem = await _parse_quota_problem(store, user_id, ip)
+    if problem:
+        raise _err(429, problem, "You reached the menu-scan limit.")
+
+    usage_id = await store.record_usage("parse", user_id, ip)
+    fields = {
+        "status": "parsing",
+        "error": None,
+        "parse_started_at": _now().isoformat(),
+        "parse_usage_id": usage_id,
+    }
+    await store.update_draft(draft_id, fields)
+    task = asyncio.create_task(_run_parse(store, draft_id, list(draft["image_urls"]), usage_id))
+    _PARSE_TASKS.add(task)
+    task.add_done_callback(_PARSE_TASKS.discard)
+    return _public_draft({**draft, **fields})
+
+
+async def _run_parse(
+    store: OnboardingStore, draft_id: str, image_urls: list[str], usage_id: Any
+) -> None:
+    try:
+        menu = await parse_menu_images(image_urls)
+        await store.update_draft(
+            draft_id, {"status": "parsed", "parsed_menu": menu.model_dump(), "parse_usage_id": None}
+        )
+    except Exception:
+        logger.exception("Menu parse failed for draft %s", draft_id)
+        await store.update_draft(
+            draft_id, {"status": "failed", "error": "parse_failed", "parse_usage_id": None}
+        )
+        if usage_id is not None:
+            await store.refund_usage(usage_id)
+
+
+@router.post("/drafts/{draft_id}/publish")
+async def publish_draft(
+    draft_id: str,
+    user_id: str = Depends(get_current_user),
+    store: OnboardingStore = Depends(get_onboarding_store),
+) -> dict[str, Any]:
+    draft = await _load_draft(store, user_id, draft_id)
+    if draft["status"] == "published":
+        raise _err(409, "already_published", "This restaurant is already published.")
+    if draft["status"] != "parsed" or not draft.get("parsed_menu"):
+        raise _err(409, "not_ready", "Scan and review the menu first.")
+    menu = ParsedMenu.model_validate(draft["parsed_menu"])
+    spec = {
+        "restaurant_name": draft["restaurant_name"],
+        "restaurant_slug": draft["slug"],
+        "default_locale": draft["default_locale"],
+        "currency": draft["currency"],
+        "categories": [c.model_dump() for c in menu.categories],
+        "plan_tier": "free",
+        "status": "trialing",
+        "trial_days": q.TRIAL_DAYS,
+        "noindex_days": q.NEW_RESTAURANT_NOINDEX_DAYS,
+    }
+    try:
+        created = await store.create_restaurant(user_id, spec, enforce_limit=True)
+    except SlugTaken:
+        raise _err(409, "slug_taken", "This address was taken meanwhile; choose another.") from None
+    except RestaurantLimitReached:
+        raise _err(403, "restaurant_limit", "You reached the number of restaurants for your account.") from None
+    except CreateFailed as exc:
+        logger.error("Publish of draft %s failed: %s", draft_id, exc)
+        raise _err(500, "publish_failed", "Publishing failed; nothing was saved. Try again.") from exc
+
+    await store.update_draft(
+        draft_id, {"status": "published", "restaurant_id": created["restaurant_id"]}
+    )
+    slug = created["restaurant_slug"]
+    return {
+        "restaurant_slug": slug,
+        "restaurant_id": created["restaurant_id"],
+        "menu_path": f"/restaurants/{slug}/menus/main-menu",
+        "admin_path": f"/{slug}/admin",
+        "items_imported": created.get("items_imported", 0),
+    }
+
+

@@ -10,13 +10,25 @@ from __future__ import annotations
 
 import copy
 import itertools
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
 
+from postgrest.exceptions import APIError
+
+
+_TIMESTAMPED = {"usage_events", "onboarding_drafts"}
+
 
 class _Result:
-    def __init__(self, data: list[dict[str, Any]]) -> None:
+    def __init__(self, data: Any) -> None:
         self.data = data
+        self.count = len(data) if isinstance(data, list) else None
+
+
+def RpcError(message: str) -> APIError:  # noqa: N802
+    """The error supabase-py raises when a stored procedure raises `message`."""
+    return APIError({"message": message, "code": "P0001", "hint": None, "details": None})
 
 
 class _Query:
@@ -61,6 +73,10 @@ class _Query:
         self._limit = n
         return self
 
+    def gte(self, col: str, val: Any) -> "_Query":
+        self._filters.append(("gte", col, val))
+        return self
+
     def _match(self, row: dict[str, Any]) -> bool:
         for kind, col, val in self._filters:
             if "." in col:  # embedded-resource filter: not modelled
@@ -68,6 +84,8 @@ class _Query:
             if kind == "eq" and row.get(col) != val:
                 return False
             if kind == "in" and row.get(col) not in val:
+                return False
+            if kind == "gte" and not (row.get(col) is not None and str(row.get(col)) >= str(val)):
                 return False
         return True
 
@@ -79,6 +97,8 @@ class _Query:
             for item in items:
                 row = copy.deepcopy(item)
                 row.setdefault("id", self._db.new_id(self._table))
+                if self._table in _TIMESTAMPED:
+                    row.setdefault("created_at", datetime.now(UTC).isoformat())
                 rows.append(row)
                 out.append(copy.deepcopy(row))
             return _Result(out)
@@ -123,9 +143,63 @@ class FakeSupabase:
         return f"{table}-gen-{next(self._ids)}"
 
     def rpc(self, name: str, params: dict[str, Any] | None = None) -> Any:
-        """Stored procedures are not modelled; calls are recorded and return no data."""
+        """Stored procedures are not modelled except create_restaurant_for_owner (a
+        simplified copy; the real one is tested in supabase/tests/rls.sql)."""
         self.rpc_calls.append((name, params))
-        return SimpleNamespace(execute=lambda: _Result(None))  # type: ignore[arg-type]
+        if name == "create_restaurant_for_owner":
+            return SimpleNamespace(execute=lambda: _Result(self._create_restaurant(**(params or {}))))
+        return SimpleNamespace(execute=lambda: _Result(None))
+
+    def _create_restaurant(
+        self, p_owner_id: str | None, p_spec: dict[str, Any], p_enforce_limit: bool = True
+    ) -> dict[str, Any]:
+        slug = str(p_spec.get("restaurant_slug") or "").strip().lower()
+        name = str(p_spec.get("restaurant_name") or "").strip()
+        if not slug or not name:
+            raise RpcError("invalid_spec")
+        if p_owner_id and p_enforce_limit:
+            prof = next((p for p in self.tables.get("profiles", []) if p.get("id") == p_owner_id), {})
+            owned = [
+                m for m in self.tables.get("restaurant_members", [])
+                if m.get("user_id") == p_owner_id and m.get("role", "owner") == "owner"
+            ]
+            if len(owned) >= int(prof.get("max_restaurants", 2)):
+                raise RpcError("restaurant_limit")
+        if any(str(r.get("slug", "")).lower() == slug for r in self.tables.get("restaurants", [])):
+            raise RpcError("slug_taken")
+        rid = self.new_id("restaurants")
+        self.add("restaurants", id=rid, name=name, slug=slug, is_active=True,
+                 settings={"default_locale": p_spec.get("default_locale") or "he",
+                           "currency": p_spec.get("currency") or "ILS"},
+                 created_by=p_owner_id)
+        mid = self.new_id("menus")
+        self.add("menus", id=mid, restaurant_id=rid, name="Main Menu", slug="main-menu", is_active=True)
+        cats = items = 0
+        for ci, cat in enumerate(p_spec.get("categories") or []):
+            if not str(cat.get("name_he") or "").strip():
+                continue
+            cid = self.new_id("categories")
+            self.add("categories", id=cid, menu_id=mid, name=cat["name_he"].strip(), sort_order=ci,
+                     translations={"en": {"name": cat.get("name_en") or ""}})
+            cats += 1
+            for ii, item in enumerate(cat.get("items") or []):
+                if not str(item.get("name_he") or "").strip():
+                    continue
+                iid = self.new_id("menu_items")
+                price = max(float(item.get("base_price") or 0), 0)
+                self.add("menu_items", id=iid, restaurant_id=rid, menu_id=mid, category_id=cid,
+                         name=item["name_he"].strip(), base_price=price, sort_order=ii,
+                         translations={"en": {"name": item.get("name_en") or ""}})
+                self.add("item_variants", id=self.new_id("item_variants"), menu_item_id=iid,
+                         name="Regular", price=price)
+                items += 1
+        if p_owner_id:
+            self.add("restaurant_members", id=self.new_id("restaurant_members"),
+                     restaurant_id=rid, user_id=p_owner_id, role="owner")
+        self.add("subscriptions", id=self.new_id("subscriptions"), restaurant_id=rid,
+                 plan_tier=p_spec.get("plan_tier") or "free", status=p_spec.get("status") or "active")
+        return {"restaurant_id": rid, "menu_id": mid, "restaurant_slug": slug,
+                "restaurant_name": name, "categories_imported": cats, "items_imported": items}
 
     def table(self, name: str) -> _Query:
         return _Query(self, name)
