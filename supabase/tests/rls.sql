@@ -156,3 +156,23 @@ begin
 end $$;
 
 select 'RLS and integrity tests passed' as result;
+
+-- 5f: performance indexes exist
+do $$
+declare
+  missing text;
+begin
+  select string_agg(name, ', ') into missing
+  from unnest(array[
+    'idx_restaurants_slug',
+    'idx_restaurant_members_user',
+    'idx_upsell_offer',
+    'idx_upsell_restaurant'
+  ]) as name
+  where not exists (
+    select 1 from pg_indexes where schemaname = 'public' and indexname = name
+  );
+  if missing is not null then
+    raise exception 'missing indexes: %', missing;
+  end if;
+end $$;
