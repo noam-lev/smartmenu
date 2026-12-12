@@ -173,7 +173,7 @@ class FakeSupabase:
                            "currency": p_spec.get("currency") or "ILS"},
                  created_by=p_owner_id)
         mid = self.new_id("menus")
-        self.add("menus", id=mid, restaurant_id=rid, name="Main Menu", is_active=True)
+        self.add("menus", id=mid, restaurant_id=rid, name="Main Menu", slug="main-menu", is_active=True)
         cats = items = 0
         for ci, cat in enumerate(p_spec.get("categories") or []):
             if not str(cat.get("name_he") or "").strip():

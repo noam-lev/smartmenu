@@ -248,6 +248,9 @@ begin
   select count(*) into n from item_variants v join menu_items i on i.id = v.menu_item_id
     where i.restaurant_id = (r->>'restaurant_id')::uuid and v.price = 32;
   if n <> 1 then raise exception 'Regular variant not created'; end if;
+  if not exists (select 1 from menus where id = (r->>'menu_id')::uuid and slug = 'main-menu') then
+    raise exception 'menu slug not main-menu';
+  end if;
   if not exists (select 1 from subscriptions where restaurant_id = (r->>'restaurant_id')::uuid
       and status = 'trialing' and current_period_end > now() + interval '29 days') then
     raise exception 'trial subscription not created';

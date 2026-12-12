@@ -143,7 +143,7 @@ begin
     raise exception 'slug_taken';
   end;
 
-  insert into menus (restaurant_id, name, is_active) values (v_rid, 'Main Menu', true)
+  insert into menus (restaurant_id, name, slug, is_active) values (v_rid, 'Main Menu', 'main-menu', true)
     returning id into v_mid;
 
   for v_cat in select * from jsonb_array_elements(coalesce(p_spec->'categories', '[]'::jsonb)) loop
