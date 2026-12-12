@@ -60,10 +60,16 @@ test.describe("diner menu", () => {
   });
 
   test("renders categories, items and prices from the API", async ({ page }) => {
-    await page.goto("/test-hummus");
+    await page.goto("/restaurants/test-hummus/menus/main-menu");
     await expect(page.getByText("Hummus Plate")).toBeVisible();
     await expect(page.getByText("Mains").first()).toBeVisible();
     await expect(page.getByText("42 ₪").first()).toBeVisible();
+  });
+
+  test("old /<slug> links (printed QR codes) redirect to the menu and keep the query", async ({ page }) => {
+    await page.goto("/test-hummus?table=7");
+    await expect(page).toHaveURL(/\/restaurants\/test-hummus\/menus\/main-menu\?(.*&)?table=7/);
+    await expect(page.getByText("Hummus Plate")).toBeVisible();
   });
 
   test("shows a friendly error when the restaurant does not exist", async ({ page }) => {

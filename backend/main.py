@@ -7,6 +7,7 @@ from fastapi.responses import JSONResponse
 from api.routes import diner, marketing, owner, superadmin, superadmin_restaurants
 from core.config import Settings, get_settings
 from core.exceptions import CustomHTTPException
+from core.timing import TimingMiddleware
 
 logger = logging.getLogger(__name__)
 
@@ -75,6 +76,8 @@ def build_cors_kwargs(config: Settings) -> dict[str, object]:
 
 
 app.add_middleware(CORSMiddleware, **build_cors_kwargs(settings))
+# Added last = outermost, so the timing covers CORS handling too.
+app.add_middleware(TimingMiddleware)
 
 
 @app.exception_handler(CustomHTTPException)

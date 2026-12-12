@@ -42,7 +42,7 @@ def _post_resend(settings: Settings, payload: dict[str, Any]) -> None:
         body = exc.read().decode("utf-8", errors="replace")
         logger.exception("Resend HTTP error: %s", body)
         raise RuntimeError("Failed to send email via Resend.") from exc
-    except urllib.error.URLError:
+    except urllib.error.URLError as exc:
         logger.exception("Resend network error")
         raise RuntimeError("Failed to send email via Resend.") from exc
 

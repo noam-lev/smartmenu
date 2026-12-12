@@ -19,6 +19,7 @@ from db.mappers import (
     _first,
     _inject_modifier_groups_into_restaurant,
 )
+from db.menu_cache import MenuCache, MenuVersion, menu_cache
 from db.stores.base import Store
 from db.stores.modifiers import ModifierStore
 from models.schemas import MenuPayload
@@ -70,11 +71,37 @@ _MENU_SELECT = """
 
 
 class MenuReadStore(Store):
-    def __init__(self, client: Client, modifiers: ModifierStore) -> None:
+    def __init__(
+        self,
+        client: Client,
+        modifiers: ModifierStore,
+        cache: MenuCache | None = None,
+    ) -> None:
         super().__init__(client)
         self._modifiers = modifiers
+        self._cache = cache if cache is not None else menu_cache
 
     async def get_fat_menu_by_slug(self, slug: str) -> MenuPayload | None:
+        cache = self._cache
+        if cache.needs_enablement_check():
+            cache.set_enabled(await self._run(self._triggers_installed_sync))
+
+        version: MenuVersion | None = None
+        if cache.enabled:
+            # Read the stamp before the menu: an edit landing in between leaves a
+            # newer stamp in the DB, so the next request refetches.
+            version = await self._run(self._fetch_menu_version_sync, slug)
+            if version is not None:
+                cached = cache.get(slug, version)
+                if cached is not None:
+                    return cached
+
+        payload = await self._fetch_fat_menu(slug)
+        if payload is not None and version is not None:
+            cache.put(slug, version, payload)
+        return payload
+
+    async def _fetch_fat_menu(self, slug: str) -> MenuPayload | None:
         response_data = await self._run(self._fetch_restaurant_menu, slug)
         restaurant = _first(response_data)
 
@@ -92,6 +119,33 @@ class MenuReadStore(Store):
             return None
 
         return _build_menu_payload(restaurant=restaurant, menu=active_menu)
+
+    def _triggers_installed_sync(self) -> bool:
+        try:
+            response = self._client.rpc("menu_version_triggers_installed", {}).execute()
+        except Exception:  # noqa: BLE001 - function missing until the migration runs
+            return False
+        return response.data is True
+
+    def _fetch_menu_version_sync(self, slug: str) -> MenuVersion | None:
+        response = (
+            self._client.table("restaurants")
+            .select("updated_at,menus(id,updated_at)")
+            .eq("slug", slug.lower())
+            .eq("is_active", True)
+            .eq("menus.is_active", True)
+            .limit(1)
+            .execute()
+        )
+        restaurant = _first(response.data or [])
+        if restaurant is None:
+            return None
+        menus = _as_list(restaurant.get("menus"))
+        if not menus or not restaurant.get("updated_at"):
+            return None
+        # Every active menu counts: which one the menu query picks is not ordered.
+        stamps = sorted(f"{m.get('id')}@{m.get('updated_at')}" for m in menus)
+        return (str(restaurant["updated_at"]), *stamps)
 
     async def diagnose_not_found_reason(self, slug: str) -> str:
         return await self._run(self._diagnose_menu_not_found_reason_sync, slug)

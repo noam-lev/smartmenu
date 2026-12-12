@@ -29,6 +29,14 @@ def test_slug_available() -> None:
     assert asyncio.run(store.slug_available("charlie")) is True
 
 
+def test_reserved_route_slugs_are_never_available() -> None:
+    store, _ = _store()
+    for slug in ("restaurants", "login", "superadmin"):
+        assert asyncio.run(store.slug_available(slug)) is False
+    with pytest.raises(SlugTaken):
+        asyncio.run(store.patch_restaurant("alpha", {"slug": "restaurants"}))
+
+
 def test_add_member_rejects_duplicate_and_role_ops() -> None:
     store, db = _store()
     assert asyncio.run(store.add_member("r1", "u1", "owner")) is True
