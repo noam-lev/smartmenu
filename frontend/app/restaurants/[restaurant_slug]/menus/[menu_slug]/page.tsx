@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
-import { DEFAULT_MENU_SLUG } from "../../../../lib/menuPath";
-import { createClient } from "../../../../utils/supabase/server";
-import { TenantDinerPage } from "../../../tenant-diner-page";
+import { DEFAULT_MENU_SLUG } from "../../../../../lib/menuPath";
+import { createClient } from "../../../../../utils/supabase/server";
+import { TenantDinerPage } from "../../../../tenant-diner-page";
 
 type DinerMenuPageProps = {
   params: Promise<{

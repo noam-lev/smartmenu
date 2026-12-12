@@ -1,12 +1,12 @@
 /**
- * Diner menu URLs live under /<restaurant>/menus/<menu>. The bare /<restaurant>
+ * Diner menu URLs live under /restaurants/<restaurant>/menus/<menu>. The bare /<restaurant>
  * path is reserved for the restaurant's own site and, for now, redirects here so
  * QR codes printed with the old URL keep working.
  */
 export const DEFAULT_MENU_SLUG = "main-menu";
 
 export function menuPath(restaurantSlug: string, menuSlug: string = DEFAULT_MENU_SLUG): string {
-  return `/${encodeURIComponent(restaurantSlug)}/menus/${encodeURIComponent(menuSlug)}`;
+  return `/restaurants/${encodeURIComponent(restaurantSlug)}/menus/${encodeURIComponent(menuSlug)}`;
 }
 
 /** Keep the query string (?table=, ?lang=) when sending an old link to the menu. */
