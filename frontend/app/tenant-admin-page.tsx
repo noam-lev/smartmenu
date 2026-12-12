@@ -71,6 +71,7 @@ import {
   CategoryHeaderTitle,
 } from "../components/CategorySectionHeader";
 import { hasRenderableImage } from "../utils/media";
+import { menuPath } from "@/lib/menuPath";
 
 type AdminMenuPageProps = {
   restaurantSlug?: string;
@@ -1089,7 +1090,7 @@ export function TenantAdminPage({ restaurantSlug = "yossis-hummus" }: AdminMenuP
                 onClick={() => {
                   const supabase = createSupabaseBrowserClient();
                   void supabase.auth.signOut().then(() => {
-                    window.location.href = `/${encodeURIComponent(restaurantSlug)}`;
+                    window.location.href = menuPath(restaurantSlug);
                   });
                 }}
                 className="rounded-full border border-zinc-300 px-3 py-1.5 text-xs font-semibold text-zinc-700 shadow-sm"
@@ -1407,7 +1408,7 @@ export function TenantAdminPage({ restaurantSlug = "yossis-hummus" }: AdminMenuP
           onSignOut={() => {
             const supabase = createSupabaseBrowserClient();
             void supabase.auth.signOut().then(() => {
-              window.location.href = `/${encodeURIComponent(restaurantSlug)}`;
+              window.location.href = menuPath(restaurantSlug);
             });
           }}
         />

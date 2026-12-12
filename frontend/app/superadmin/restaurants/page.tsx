@@ -7,6 +7,7 @@ import {
   fetchRestaurants,
   type RestaurantListItem,
 } from "../../../lib/superadminApi";
+import { menuPath } from "@/lib/menuPath";
 
 const PAGE_SIZE = 25;
 
@@ -192,7 +193,7 @@ export default function SuperadminRestaurantsPage() {
                     <span className="inline-flex items-center gap-1">
                       {r.slug}
                       <a
-                        href={`/${r.slug}`}
+                        href={menuPath(r.slug)}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="text-zinc-400 hover:text-zinc-600"

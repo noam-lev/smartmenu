@@ -15,6 +15,7 @@ import StepImages from "../../../components/superadmin/onboarding/StepImages";
 import StepSettings from "../../../components/superadmin/onboarding/StepSettings";
 import StepOwnerPlan from "../../../components/superadmin/onboarding/StepOwnerPlan";
 import StepReview from "../../../components/superadmin/onboarding/StepReview";
+import { menuPath } from "@/lib/menuPath";
 
 export default function SuperadminOnboardingPage() {
   const [step, setStep] = useState(0);
@@ -124,7 +125,7 @@ export default function SuperadminOnboardingPage() {
               Manage Restaurant
             </Link>
             <Link
-              href={`/${result.restaurant_slug}`}
+              href={menuPath(result.restaurant_slug)}
               target="_blank"
               className="rounded-xl border border-zinc-300 px-5 py-2.5 text-sm font-medium text-zinc-700"
             >

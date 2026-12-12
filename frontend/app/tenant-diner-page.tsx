@@ -31,6 +31,7 @@ import {
   getUiMessage,
   isRtlLocale,
 } from "../utils/i18n";
+import { menuPath } from "@/lib/menuPath";
 
 type DinerPageProps = {
   restaurantSlug?: string;
@@ -148,7 +149,7 @@ export function TenantDinerPage({
     const redirectUrl = new URL("/auth/callback", getClientOrigin());
     redirectUrl.searchParams.set(
       "next",
-      tenantHref(`/${encodeURIComponent(restaurantSlug)}`, locale),
+      tenantHref(menuPath(restaurantSlug), locale),
     );
     await supabase.auth.signInWithOAuth({
       provider: "google",

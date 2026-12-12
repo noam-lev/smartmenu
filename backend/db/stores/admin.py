@@ -20,6 +20,13 @@ class SlugTaken(Exception):
     pass
 
 
+# Top-level paths of the frontend: a restaurant with one of these slugs would be
+# shadowed by the route (e.g. /restaurants/<slug>/menus/..., /login).
+RESERVED_SLUGS = frozenset(
+    {"restaurants", "login", "auth", "superadmin", "admin", "api", "menus", "_next"}
+)
+
+
 class UpdateFailed(Exception):
     pass
 
@@ -214,6 +221,8 @@ class AdminStore(Store):
         return {"restaurants": result, "total": total}
 
     def _slug_available_sync(self, slug: str) -> bool:
+        if slug.lower() in RESERVED_SLUGS:
+            return False
         resp = (
             self._client.table("restaurants")
             .select("id")
@@ -326,6 +335,8 @@ class AdminStore(Store):
         if "slug" in fields and fields["slug"]:
             new_slug = fields["slug"]
             if new_slug != slug.lower():
+                if new_slug in RESERVED_SLUGS:
+                    raise SlugTaken(new_slug)
                 dup_resp = (
                     self._client.table("restaurants")
                     .select("id")
@@ -445,6 +456,8 @@ class AdminStore(Store):
             raise OnboardFailed("restaurant_name is required.")
         if not slug:
             raise OnboardFailed("restaurant_slug is required.")
+        if slug.lower() in RESERVED_SLUGS:
+            raise SlugTaken(slug)
 
         existing = (
             self._client.table("restaurants").select("id").eq("slug", slug).limit(1).execute()
