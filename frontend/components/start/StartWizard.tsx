@@ -317,7 +317,7 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
         {step === 2 && (
           <div className="space-y-4">
             <h1 className="text-lg font-semibold text-zinc-900">סורקים את התפריט</h1>
-            {parsing ? (
+            {parsing || draft?.status === "uploaded" ? (
               <p className="text-sm text-zinc-600" role="status">ה־AI קורא את התפריט ומתרגם אותו, זה לוקח עד דקה. אפשר לסגור את הדף ולחזור, הסריקה ממשיכה ברקע.</p>
             ) : (
               <>
