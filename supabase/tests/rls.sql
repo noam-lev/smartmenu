@@ -155,4 +155,58 @@ begin
   end loop;
 end $$;
 
+-- 6. Menu version triggers: every change shown on the diner menu moves menus.updated_at
+--    of that restaurant's active menu (the backend menu cache relies on it), and only that one.
+create temp table menu_stamp (step text, a timestamptz, b timestamptz);
+create or replace function pg_temp.stamp(p_step text) returns void language sql as $$
+  insert into menu_stamp select p_step,
+    (select updated_at from menus where id = '20000000-0000-0000-0000-00000000000a'),
+    (select updated_at from menus where id = '20000000-0000-0000-0000-00000000000b');
+$$;
+select pg_temp.stamp('start');
+update menu_items set name = 'i2' where id = '40000000-0000-0000-0000-00000000000a';
+select pg_temp.stamp('item');
+update item_variants set price = 11 where menu_item_id = '40000000-0000-0000-0000-00000000000a';
+select pg_temp.stamp('variant');
+update categories set name = 'c2' where id = '30000000-0000-0000-0000-00000000000a';
+select pg_temp.stamp('category');
+insert into menu_items (id, restaurant_id, menu_id, category_id, name, base_price) values
+  ('40000000-0000-0000-0000-0000000000a2', '10000000-0000-0000-0000-00000000000a', '20000000-0000-0000-0000-00000000000a', '30000000-0000-0000-0000-00000000000a', 'offer', 5);
+select pg_temp.stamp('item insert');
+insert into upsell_rules (restaurant_id, trigger_item_id, offer_item_id) values
+  ('10000000-0000-0000-0000-00000000000a', '40000000-0000-0000-0000-00000000000a', '40000000-0000-0000-0000-0000000000a2');
+select pg_temp.stamp('upsell');
+delete from menu_items where id = '40000000-0000-0000-0000-0000000000a2';
+select pg_temp.stamp('item delete');
+do $$
+declare prev menu_stamp; cur menu_stamp; r_before timestamptz;
+begin
+  for cur in select * from menu_stamp loop
+    if prev.step is not null then
+      if not (cur.a > prev.a) then
+        raise exception 'menu A not bumped by %', cur.step;
+      end if;
+      if cur.b is distinct from prev.b then
+        raise exception 'menu B bumped by a change to restaurant A (%)', cur.step;
+      end if;
+    end if;
+    prev := cur;
+  end loop;
+  if not public.menu_version_triggers_installed() then
+    raise exception 'menu_version_triggers_installed() should return true';
+  end if;
+end $$;
+create temp table rest_stamp as
+  select updated_at from restaurants where id = '10000000-0000-0000-0000-00000000000a';
+update restaurants set settings = '{"x": 1}' where id = '10000000-0000-0000-0000-00000000000a';
+do $$
+begin
+  if not exists (
+    select 1 from restaurants r, rest_stamp s
+    where r.id = '10000000-0000-0000-0000-00000000000a' and r.updated_at > s.updated_at
+  ) then
+    raise exception 'restaurants.updated_at not set on update';
+  end if;
+end $$;
+
 select 'RLS and integrity tests passed' as result;
