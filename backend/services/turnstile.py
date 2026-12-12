@@ -31,7 +31,14 @@ async def verify_turnstile(token: str | None, ip: str | None) -> bool:
     try:
         async with httpx.AsyncClient(timeout=5) as client:
             resp = await client.post(_VERIFY_URL, data=data)
-        return bool(resp.json().get("success"))
+        result = resp.json()
+        if not result.get("success"):
+            logger.warning(
+                "Turnstile rejected token: error-codes=%s hostname=%s",
+                result.get("error-codes"),
+                result.get("hostname"),
+            )
+        return bool(result.get("success"))
     except Exception:
         logger.exception("Turnstile verification request failed")
         return False
