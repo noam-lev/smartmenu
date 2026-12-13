@@ -98,6 +98,24 @@ class OnboardingStore(Store):
         resp = self._client.table("restaurants").select("id").eq("slug", slug).limit(1).execute()
         return not resp.data
 
+    async def is_noindex(self, slug: str) -> bool:
+        """True while a new restaurant is inside its noindex window (see noindex_until)."""
+        return await self._run(self._is_noindex_sync, slug)
+
+    def _is_noindex_sync(self, slug: str) -> bool:
+        resp = (
+            self._client.table("restaurants")
+            .select("noindex_until")
+            .eq("slug", slug.lower())
+            .limit(1)
+            .execute()
+        )
+        row = _first(resp.data or [])
+        until = row.get("noindex_until") if row else None
+        if not until:
+            return False
+        return datetime.fromisoformat(str(until).replace("Z", "+00:00")) > datetime.now(UTC)
+
     async def owned_restaurant_count(self, user_id: str) -> tuple[int, int]:
         """(restaurants the user owns, the user's max_restaurants)."""
         return await self._run(self._owned_sync, user_id)
