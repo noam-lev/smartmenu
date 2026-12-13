@@ -164,9 +164,13 @@ async def verify_restaurant_access(
             detail="You do not have access to this restaurant.",
         )
 
-    if request.method not in ("GET", "HEAD", "OPTIONS") and (
-        await accounts.subscription_status(restaurant_id) in _READ_ONLY_STATUSES
-    ):
+    sub_status, sub_tier = (
+        await accounts.subscription_status(restaurant_id)
+        if request.method not in ("GET", "HEAD", "OPTIONS")
+        else ("", "")
+    )
+    # Only unpaid (free-plan) restaurants whose trial ended are locked; any paid plan never is.
+    if sub_status in _READ_ONLY_STATUSES and sub_tier == DEFAULT_PLAN_TIER:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail={

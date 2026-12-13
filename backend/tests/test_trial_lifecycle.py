@@ -104,3 +104,29 @@ def test_cron_endpoint_needs_the_secret(client, monkeypatch) -> None:
     assert client.post("/api/internal/lifecycle/run", headers={"X-Cron-Secret": "wrong"}).status_code == 403
     r = client.post("/api/internal/lifecycle/run", headers={"X-Cron-Secret": "s3cret"})
     assert r.status_code == 200 and r.json()["errors"] == 0
+
+
+def test_paying_restaurants_are_never_touched(client, fake_db, monkeypatch) -> None:
+    async def emails(self, restaurant_id):
+        return ["owner@x.com"]
+
+    sent: list[str] = []
+
+    async def send(to, subject, text):
+        sent.append(subject)
+
+    monkeypatch.setattr(LifecycleStore, "owner_emails", emails)
+    past = NOW - timedelta(days=40)
+    rid_a = _add_trial(fake_db, "alpha", past)  # paid plan, stale "trialing" status
+    next(s for s in fake_db.tables["subscriptions"] if s["restaurant_id"] == rid_a)["plan_tier"] = "pro"
+    rid_b = _add_trial(fake_db, "bravo", past, status="active")  # free tier but marked active by an admin
+    counts = asyncio.run(run_lifecycle(LifecycleStore(fake_db), send, NOW))
+    assert sum(v for k, v in counts.items() if k != "errors") == 0 and not sent
+    for rid in (rid_a, rid_b):
+        assert next(r for r in fake_db.tables["restaurants"] if r["id"] == rid).get("is_active", True) is not False
+
+    # upgraded during the grace week (tier changed, status left as "grace"): admin is writable again
+    sub = next(s for s in fake_db.tables["subscriptions"] if s["restaurant_id"] == rid_a)
+    sub["status"] = "grace"
+    r = client.patch("/api/owner/alpha/categories/x", json={}, headers=auth(OWNER_A))
+    assert r.status_code != 403
