@@ -1807,6 +1807,53 @@
         ]
       }
     },
+    "/api/diner/menus/{restaurant_slug}/indexing": {
+      "get": {
+        "description": "Whether search engines should skip this restaurant (new restaurants for 14 days).",
+        "operationId": "get_diner_indexing_api_diner_menus__restaurant_slug__indexing_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "restaurant_slug",
+            "required": true,
+            "schema": {
+              "title": "Restaurant Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "title": "Response Get Diner Indexing Api Diner Menus  Restaurant Slug  Indexing Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Diner Indexing",
+        "tags": [
+          "diner"
+        ]
+      }
+    },
     "/api/marketing/leads": {
       "post": {
         "operationId": "submit_lead_api_marketing_leads_post",

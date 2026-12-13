@@ -179,3 +179,18 @@ def test_signup_emails_are_best_effort(monkeypatch) -> None:
     s.resend_api_key = ""
     se.send_signup_emails(s, owner_email="o@x.com", restaurant_name="N", slug="n", locale="en")
     assert calls == []
+
+
+def test_new_restaurant_is_noindex_until_the_window_ends(client, fake_db) -> None:
+    from datetime import UTC, datetime, timedelta
+
+    draft_id = _draft(client).json()["id"]
+    _upload(client, draft_id)
+    _parse_and_wait(client, draft_id)
+    client.post(f"/api/onboarding/drafts/{draft_id}/publish", headers=auth(STRANGER))
+    row = next(r for r in fake_db.tables["restaurants"] if r["slug"] == "new-cafe")
+    row["noindex_until"] = (datetime.now(UTC) + timedelta(days=3)).isoformat()
+    assert client.get("/api/diner/menus/new-cafe/indexing").json() == {"noindex": True}
+    row["noindex_until"] = (datetime.now(UTC) - timedelta(days=1)).isoformat()
+    assert client.get("/api/diner/menus/new-cafe/indexing").json() == {"noindex": False}
+    assert client.get("/api/diner/menus/nope/indexing").json() == {"noindex": False}

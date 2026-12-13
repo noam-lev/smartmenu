@@ -1,3 +1,5 @@
+import type { Metadata } from "next";
+import { buildApiUrl } from "../../../../../lib/apiBase";
 import { createClient } from "../../../../../utils/supabase/server";
 import { TenantDinerPage } from "../../../../tenant-diner-page";
 
@@ -7,6 +9,22 @@ type DinerMenuPageProps = {
     menu_slug: string;
   }>;
 };
+
+/** New restaurants stay out of search engines for their first days (restaurants.noindex_until). */
+export async function generateMetadata({ params }: DinerMenuPageProps): Promise<Metadata> {
+  const { restaurant_slug } = await params;
+  try {
+    const res = await fetch(buildApiUrl(`/api/diner/menus/${encodeURIComponent(restaurant_slug)}/indexing`), {
+      next: { revalidate: 300 },
+    });
+    if (res.ok && ((await res.json()) as { noindex?: boolean }).noindex) {
+      return { robots: { index: false, follow: false } };
+    }
+  } catch {
+    // Backend unavailable: fall back to the site-wide robots setting.
+  }
+  return {};
+}
 
 export default async function DinerMenuPage({ params }: DinerMenuPageProps) {
   const { restaurant_slug, menu_slug } = await params;
