@@ -1854,6 +1854,59 @@
         ]
       }
     },
+    "/api/internal/lifecycle/run": {
+      "post": {
+        "operationId": "run_trial_lifecycle_api_internal_lifecycle_run_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-cron-secret",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Cron-Secret"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "integer"
+                  },
+                  "title": "Response Run Trial Lifecycle Api Internal Lifecycle Run Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Run Trial Lifecycle",
+        "tags": [
+          "internal"
+        ]
+      }
+    },
     "/api/marketing/leads": {
       "post": {
         "operationId": "submit_lead_api_marketing_leads_post",

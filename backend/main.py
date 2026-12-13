@@ -4,7 +4,7 @@ from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from api.routes import diner, marketing, onboarding, owner, superadmin, superadmin_restaurants
+from api.routes import diner, internal, marketing, onboarding, owner, superadmin, superadmin_restaurants
 from core.config import Settings, get_settings
 from core.exceptions import CustomHTTPException
 from core.timing import TimingMiddleware
@@ -113,6 +113,7 @@ async def health_check() -> dict[str, str]:
 
 
 app.include_router(diner.router, prefix="/api/diner")
+app.include_router(internal.router, prefix="/api/internal")
 app.include_router(marketing.router, prefix="/api/marketing")
 app.include_router(onboarding.router, prefix="/api/onboarding")
 app.include_router(owner.router, prefix="/api/owner")

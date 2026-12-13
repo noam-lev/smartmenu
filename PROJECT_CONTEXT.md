@@ -75,6 +75,7 @@ Approved by the product owner. Full plan (Hebrew): https://claude.ai/artifact/84
 
 **Open items before launch (as of 2026-12-13):**
 - Legal pages `/terms` and `/privacy` (he/en) are drafts with placeholder operator details in `frontend/lib/legal/config.ts`. Fill in the company name, address and contact email, and have a lawyer review them, before real owners sign up.
+- **Copywriting pass (open task):** have every text we send reviewed by a professional copywriter, in Hebrew and English: the owner welcome email, the team signup notice, trial reminders (7 and 2 days), the end-of-trial and grace-week email, the offline email, and later the payment and receipt emails. Current texts live in `backend/services/signup_email.py` and `backend/services/trial_lifecycle.py` and are functional drafts.
 - Landing-page link to `/start` and the redirect of signed-in owners without a restaurant are postponed until the landing page is redesigned.
 
 ## 5. Database Schema (Deployed in Supabase)
