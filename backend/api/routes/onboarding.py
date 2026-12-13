@@ -11,7 +11,15 @@ import logging
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    File,
+    HTTPException,
+    Request,
+    UploadFile,
+)
 from pydantic import BaseModel, Field, field_validator
 from supabase import Client
 
@@ -28,6 +36,7 @@ from models.schemas import ParsedMenu
 from services.ai_service import parse_menu_images
 from services.image_service import upload_image
 from services.pdf_service import PdfConversionError, pdf_to_jpeg_pages
+from services.signup_email import notify_signup
 from services.turnstile import verify_turnstile
 
 logger = logging.getLogger(__name__)
@@ -350,8 +359,10 @@ async def _run_parse(
 @router.post("/drafts/{draft_id}/publish")
 async def publish_draft(
     draft_id: str,
+    background: BackgroundTasks,
     user_id: str = Depends(get_current_user),
     store: OnboardingStore = Depends(get_onboarding_store),
+    client: Client = Depends(get_supabase_client),
 ) -> dict[str, Any]:
     draft = await _load_draft(store, user_id, draft_id)
     if draft["status"] == "published":
@@ -384,6 +395,7 @@ async def publish_draft(
         draft_id, {"status": "published", "restaurant_id": created["restaurant_id"]}
     )
     slug = created["restaurant_slug"]
+    background.add_task(notify_signup, client, user_id, draft["restaurant_name"], slug, draft["default_locale"])
     return {
         "restaurant_slug": slug,
         "restaurant_id": created["restaurant_id"],

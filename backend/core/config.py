@@ -68,6 +68,8 @@ class Settings:
         )
         self.lead_reply_to_email = os.getenv("LEAD_REPLY_TO_EMAIL", "")
         self.lead_site_url = os.getenv("LEAD_SITE_URL", "https://tafrito.com")
+        # Sender for signup emails; must be on a domain verified in Resend.
+        self.signup_from_email = os.getenv("SIGNUP_FROM_EMAIL", "Tafrito <no-reply@tafrito.com>")
 
     @property
     def is_production(self) -> bool:
