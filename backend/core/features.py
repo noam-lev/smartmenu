@@ -14,8 +14,10 @@ DEFAULT_SUBSCRIPTION_STATUS: Final[str] = "none"
 
 # Map feature names to the minimum tier required.
 FEATURE_FLAGS: Final[dict[str, str]] = {
-    "custom_domain": "pro",
-    "advanced_analytics": "starter",
+    # Decision 14: these three are enterprise features.
+    "custom_domain": "enterprise",
+    "advanced_analytics": "enterprise",
+    "multi_menu": "enterprise",
 }
 
 
@@ -54,8 +56,14 @@ STALE_PARSE_MINUTES: Final[int] = 5
 
 # Per-restaurant limits by tier (enforcement beyond onboarding comes with billing).
 PLAN_LIMITS: Final[dict[str, dict[str, int | None]]] = {
-    "free": {"max_items": 300, "parses_per_month": None},
-    "starter": {"max_items": 300, "parses_per_month": 5},
-    "pro": {"max_items": 1000, "parses_per_month": 15},
-    "enterprise": {"max_items": None, "parses_per_month": 30},
+    "free": {"max_items": 300, "parses_per_month": None, "max_menus": 1},
+    "starter": {"max_items": 300, "parses_per_month": 5, "max_menus": 1},
+    "pro": {"max_items": 1000, "parses_per_month": 15, "max_menus": 1},
+    "enterprise": {"max_items": None, "parses_per_month": 30, "max_menus": 10},
 }
+
+
+def max_menus_for_tier(plan_tier: str) -> int:
+    """How many menus a restaurant on this tier may have (unknown tiers get the free limit)."""
+    limits = PLAN_LIMITS.get(plan_tier.strip().lower(), PLAN_LIMITS[DEFAULT_PLAN_TIER])
+    return int(limits["max_menus"] or 1)
