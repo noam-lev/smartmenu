@@ -32,7 +32,7 @@ from db.stores.onboarding import (
     SlugTaken,
     slug_problem,
 )
-from models.schemas import ParsedMenu
+from models.schemas import ParsedCategory, ParsedItem, ParsedMenu
 from services.ai_service import parse_menu_images
 from services.image_service import upload_image
 from services.pdf_service import PdfConversionError, pdf_to_jpeg_pages
@@ -78,12 +78,41 @@ class DraftCreate(BaseModel):
     _slug = field_validator("slug", mode="before")(_norm_slug)
 
 
+_IMAGE_URL_PREFIX = "https://res.cloudinary.com/"
+
+
+def _check_image_url(value: str | None) -> str | None:
+    """Menu images must be ones we uploaded (Cloudinary); anything else is dropped."""
+    if value is None or value == "":
+        return None
+    if not value.startswith(_IMAGE_URL_PREFIX) or len(value) > 500:
+        raise ValueError("image_url must be an uploaded image")
+    return value
+
+
+class DraftItem(ParsedItem):
+    image_url: str | None = None
+    _image = field_validator("image_url")(_check_image_url)
+
+
+class DraftCategory(ParsedCategory):
+    items: list[DraftItem] = Field(default_factory=list)  # type: ignore[assignment]
+
+
+class DraftMenu(ParsedMenu):
+    """The parsed menu as edited in the wizard: adds the owner's banner and item photos."""
+
+    categories: list[DraftCategory] = Field(default_factory=list)  # type: ignore[assignment]
+    banner_image_url: str | None = None
+    _banner = field_validator("banner_image_url")(_check_image_url)
+
+
 class DraftPatch(BaseModel):
     restaurant_name: str | None = Field(default=None, min_length=1, max_length=80)
     slug: str | None = None
     default_locale: str | None = None
     currency: str | None = None
-    parsed_menu: ParsedMenu | None = None
+    parsed_menu: DraftMenu | None = None
 
     _slug = field_validator("slug", mode="before")(_norm_slug)
 
@@ -307,6 +336,39 @@ async def upload_draft_images(
     return _public_draft({**draft, **fields})
 
 
+@router.post("/drafts/{draft_id}/media")
+async def upload_draft_media(
+    draft_id: str,
+    request: Request,
+    file: UploadFile = File(...),
+    user_id: str = Depends(get_current_user),
+    store: OnboardingStore = Depends(get_onboarding_store),
+) -> dict[str, str]:
+    """Upload one banner or dish photo. Returns its URL; the client saves it into the menu."""
+    draft = await _load_draft(store, user_id, draft_id)
+    if draft["status"] == "published":
+        raise _err(409, "draft_locked", "This draft cannot be changed.")
+    content_type = (file.content_type or "").lower()
+    if not content_type.startswith("image/"):
+        raise _err(400, "bad_file_type", "Upload an image.")
+    data = await file.read()
+    if not data:
+        raise _err(400, "empty_file", "The file is empty.")
+    if len(data) > q.MAX_UPLOAD_BYTES:
+        raise _err(413, "file_too_large", "Each file must be up to 10MB.")
+    if await store.usage_count("media", user_id=user_id, within=timedelta(days=1)) >= q.MEDIA_UPLOADS_PER_DAY:
+        raise _err(429, "media_limit", "You reached today's image upload limit.")
+    try:
+        url = await asyncio.to_thread(
+            upload_image, data, folder=f"smartmenu/drafts/{draft_id}/media", content_type=content_type
+        )
+    except Exception as exc:
+        logger.exception("Draft media upload failed for %s", draft_id)
+        raise _err(502, "upload_failed", "Image upload failed, please try again.") from exc
+    await store.record_usage("media", user_id, _client_ip(request))
+    return {"url": url}
+
+
 @router.post("/drafts/{draft_id}/parse", status_code=202)
 async def start_parse(
     draft_id: str,
@@ -369,13 +431,22 @@ async def publish_draft(
         raise _err(409, "already_published", "This restaurant is already published.")
     if draft["status"] != "parsed" or not draft.get("parsed_menu"):
         raise _err(409, "not_ready", "Scan and review the menu first.")
-    menu = ParsedMenu.model_validate(draft["parsed_menu"])
+    menu = DraftMenu.model_validate(draft["parsed_menu"])
+    # The SQL create function keys item photos by "<category index>-<item index>" over this list.
+    item_images = {
+        f"{ci}-{ii}": item.image_url
+        for ci, cat in enumerate(menu.categories)
+        for ii, item in enumerate(cat.items)
+        if item.image_url
+    }
     spec = {
         "restaurant_name": draft["restaurant_name"],
         "restaurant_slug": draft["slug"],
         "default_locale": draft["default_locale"],
         "currency": draft["currency"],
         "categories": [c.model_dump() for c in menu.categories],
+        "banner_image_url": menu.banner_image_url,
+        "item_images": item_images,
         "plan_tier": "free",
         "status": "trialing",
         "trial_days": q.TRIAL_DAYS,
