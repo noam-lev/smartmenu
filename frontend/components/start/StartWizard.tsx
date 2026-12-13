@@ -279,7 +279,9 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
             {!draft && (
               <label className="flex items-start gap-2 text-xs text-zinc-600">
                 <input type="checkbox" checked={terms} onChange={(e) => setTerms(e.target.checked)} className="mt-0.5" />
-                <span>קראתי ואני מאשר/ת את תנאי השימוש ומדיניות הפרטיות.</span>
+                <span>
+                  קראתי ואני מאשר/ת את <Link href="/terms" target="_blank" className="underline">תנאי השימוש</Link> ו<Link href="/privacy" target="_blank" className="underline">מדיניות הפרטיות</Link>.
+                </span>
               </label>
             )}
             <div className="flex justify-end">
