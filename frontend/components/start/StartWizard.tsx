@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useAuthUser } from "../../hooks/useAuthUser";
 import { compressImagesForUpload } from "../../lib/compressImage";
+import BannerPicker from "./BannerPicker";
 import { isImageFile, isPdfFile } from "../../lib/menuFileUtils";
 import {
   OnboardingError,
@@ -11,6 +12,7 @@ import {
   createDraft,
   errorMessage,
   getDraft,
+  uploadDraftMedia,
   getStatus,
   patchDraft,
   publishDraft,
@@ -32,6 +34,8 @@ const card = "rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm sm:p-6";
 const input = "w-full rounded-xl border border-zinc-300 px-3 py-2.5 text-sm outline-none ring-zinc-400 focus:ring-2";
 const primary = "rounded-xl bg-zinc-900 px-6 py-2.5 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60";
 const secondary = "rounded-xl border border-zinc-300 px-5 py-2.5 text-sm font-medium text-zinc-700 hover:bg-zinc-50";
+
+const CURRENCY_SYMBOLS: Record<string, string> = { ILS: "₪", USD: "$", EUR: "€", GBP: "£", HUF: "Ft" };
 
 function stepFor(d: Draft | null): number {
   if (!d) return 0;
@@ -177,12 +181,47 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
       setDraft((d) => (d ? { ...d, status: "parsed" } : d));
     });
 
+  const uploadMedia = async (file: File) => {
+    if (!draft) throw new Error("no draft");
+    const [ready] = await compressImagesForUpload([file]);
+    try {
+      return await uploadDraftMedia(draft.id, ready);
+    } catch (e) {
+      throw new Error(errorMessage(e));
+    }
+  };
+
+  // Autosave edits so closing the page never loses them.
+  const draftIdForSave = draft?.id;
+  const menuJson = draft?.status === "parsed" && draft.parsed_menu ? JSON.stringify(draft.parsed_menu) : null;
+  const lastSaved = useRef<string | null>(null);
+  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  useEffect(() => {
+    if (!draftIdForSave || menuJson === null) return;
+    if (lastSaved.current === null) {
+      lastSaved.current = menuJson;
+      return;
+    }
+    if (menuJson === lastSaved.current) return;
+    const timer = setTimeout(() => {
+      setSaveState("saving");
+      patchDraft(draftIdForSave, { parsed_menu: JSON.parse(menuJson) as ParsedMenu })
+        .then(() => {
+          lastSaved.current = menuJson;
+          setSaveState("saved");
+        })
+        .catch(() => setSaveState("error"));
+    }, 1500);
+    return () => clearTimeout(timer);
+  }, [menuJson, draftIdForSave]);
+
   const saveMenu = (menu: ParsedMenu) => setDraft((d) => (d ? { ...d, parsed_menu: menu } : d));
 
   const publish = () =>
     guarded(async () => {
       if (!draft?.parsed_menu) return;
       const clean: ParsedMenu = {
+        banner_image_url: draft.parsed_menu.banner_image_url ?? null,
         categories: draft.parsed_menu.categories
           .map((c) => ({ ...c, items: c.items.filter((i) => i.name_he.trim() || i.name_en.trim()).map((i) => ({ ...i, name_he: i.name_he.trim() || i.name_en.trim() })) }))
           .filter((c) => (c.name_he.trim() || c.name_en.trim()) && c.items.length)
@@ -342,7 +381,21 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
           <div className="space-y-4">
             <h1 className="text-lg font-semibold text-zinc-900">בדקו את התפריט</h1>
             <p className="text-sm text-zinc-600">עברו על השמות והמחירים ותקנו מה שצריך. אפשר לערוך הכל גם אחרי הפרסום.</p>
-            <ParsedMenuEditor menu={draft.parsed_menu} onChange={saveMenu} />
+            <BannerPicker
+              url={draft.parsed_menu.banner_image_url}
+              onUpload={uploadMedia}
+              onChange={(u) => saveMenu({ ...draft.parsed_menu!, banner_image_url: u })}
+            />
+            <ParsedMenuEditor
+              menu={draft.parsed_menu}
+              onChange={saveMenu}
+              onUploadImage={uploadMedia}
+              lang="he"
+              currencySymbol={CURRENCY_SYMBOLS[draft.currency] ?? draft.currency}
+            />
+            <p className="text-xs text-zinc-500" role="status">
+              {saveState === "saving" ? "שומר…" : saveState === "saved" ? "נשמר" : saveState === "error" ? "השמירה האוטומטית נכשלה, נסו שוב בעוד רגע" : ""}
+            </p>
             <div className="flex justify-end">
               <button type="button" onClick={() => void publish()} disabled={busy} className={primary}>
                 {busy ? "מפרסם…" : "פרסמו את התפריט"}

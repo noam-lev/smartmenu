@@ -194,3 +194,41 @@ def test_new_restaurant_is_noindex_until_the_window_ends(client, fake_db) -> Non
     row["noindex_until"] = (datetime.now(UTC) - timedelta(days=1)).isoformat()
     assert client.get("/api/diner/menus/new-cafe/indexing").json() == {"noindex": False}
     assert client.get("/api/diner/menus/nope/indexing").json() == {"noindex": False}
+
+
+CLOUD = "https://res.cloudinary.com/demo/image/upload/"
+
+
+def test_media_upload_returns_a_url_and_is_limited(client, fake_db, monkeypatch) -> None:
+    draft_id = _draft(client).json()["id"]
+    r = client.post(f"/api/onboarding/drafts/{draft_id}/media",
+                    files={"file": ("a.jpg", b"123", "image/jpeg")}, headers=auth(STRANGER))
+    assert r.status_code == 200 and r.json()["url"].startswith("https://img/")
+    bad = client.post(f"/api/onboarding/drafts/{draft_id}/media",
+                      files={"file": ("a.txt", b"123", "text/plain")}, headers=auth(STRANGER))
+    assert bad.status_code == 400
+    other = client.post(f"/api/onboarding/drafts/{draft_id}/media",
+                        files={"file": ("a.jpg", b"1", "image/jpeg")}, headers=auth(OWNER_A))
+    assert other.status_code == 404
+    monkeypatch.setattr(q, "MEDIA_UPLOADS_PER_DAY", 1)
+    limited = client.post(f"/api/onboarding/drafts/{draft_id}/media",
+                          files={"file": ("a.jpg", b"1", "image/jpeg")}, headers=auth(STRANGER))
+    assert limited.status_code == 429
+
+
+def test_banner_and_item_photos_are_published_and_foreign_urls_rejected(client, fake_db) -> None:
+    draft_id = _draft(client).json()["id"]
+    _upload(client, draft_id)
+    _parse_and_wait(client, draft_id)
+    menu = MENU.model_dump()
+    menu["categories"][0]["items"][0]["image_url"] = CLOUD + "schnitzel.jpg"
+    menu["banner_image_url"] = CLOUD + "banner.jpg"
+    r = client.patch(f"/api/onboarding/drafts/{draft_id}", json={"parsed_menu": menu}, headers=auth(STRANGER))
+    assert r.status_code == 200, r.text
+    evil = {**menu, "banner_image_url": "https://evil.example/x.jpg"}
+    assert client.patch(f"/api/onboarding/drafts/{draft_id}", json={"parsed_menu": evil},
+                        headers=auth(STRANGER)).status_code == 422
+    client.post(f"/api/onboarding/drafts/{draft_id}/publish", headers=auth(STRANGER))
+    spec = next(p for n, p in fake_db.rpc_calls if n == "create_restaurant_for_owner")["p_spec"]
+    assert spec["banner_image_url"] == CLOUD + "banner.jpg"
+    assert spec["item_images"] == {"0-0": CLOUD + "schnitzel.jpg"}

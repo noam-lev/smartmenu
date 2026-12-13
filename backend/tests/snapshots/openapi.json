@@ -81,6 +81,20 @@
         "title": "Body_upload_draft_images_api_onboarding_drafts__draft_id__images_post",
         "type": "object"
       },
+      "Body_upload_draft_media_api_onboarding_drafts__draft_id__media_post": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_upload_draft_media_api_onboarding_drafts__draft_id__media_post",
+        "type": "object"
+      },
       "Body_upload_image_api_owner__restaurant_slug__upload_image_post": {
         "properties": {
           "file": {
@@ -249,6 +263,31 @@
         "title": "DeleteImagePayload",
         "type": "object"
       },
+      "DraftCategory": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DraftItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "name_en": {
+            "title": "Name En",
+            "type": "string"
+          },
+          "name_he": {
+            "title": "Name He",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name_he",
+          "name_en"
+        ],
+        "title": "DraftCategory",
+        "type": "object"
+      },
       "DraftCreate": {
         "properties": {
           "accept_terms": {
@@ -284,6 +323,87 @@
         "title": "DraftCreate",
         "type": "object"
       },
+      "DraftItem": {
+        "properties": {
+          "base_price": {
+            "title": "Base Price",
+            "type": "number"
+          },
+          "description_en": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description En"
+          },
+          "description_he": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description He"
+          },
+          "image_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Url"
+          },
+          "name_en": {
+            "title": "Name En",
+            "type": "string"
+          },
+          "name_he": {
+            "title": "Name He",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name_he",
+          "name_en",
+          "base_price"
+        ],
+        "title": "DraftItem",
+        "type": "object"
+      },
+      "DraftMenu": {
+        "description": "The parsed menu as edited in the wizard: adds the owner's banner and item photos.",
+        "properties": {
+          "banner_image_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Banner Image Url"
+          },
+          "categories": {
+            "items": {
+              "$ref": "#/components/schemas/DraftCategory"
+            },
+            "title": "Categories",
+            "type": "array"
+          }
+        },
+        "title": "DraftMenu",
+        "type": "object"
+      },
       "DraftPatch": {
         "properties": {
           "currency": {
@@ -311,7 +431,7 @@
           "parsed_menu": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/ParsedMenu"
+                "$ref": "#/components/schemas/DraftMenu"
               },
               {
                 "type": "null"
@@ -2142,6 +2262,76 @@
           }
         },
         "summary": "Upload Draft Images"
+      }
+    },
+    "/api/onboarding/drafts/{draft_id}/media": {
+      "post": {
+        "description": "Upload one banner or dish photo. Returns its URL; the client saves it into the menu.",
+        "operationId": "upload_draft_media_api_onboarding_drafts__draft_id__media_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "draft_id",
+            "required": true,
+            "schema": {
+              "title": "Draft Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_draft_media_api_onboarding_drafts__draft_id__media_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Upload Draft Media Api Onboarding Drafts  Draft Id  Media Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Upload Draft Media"
       }
     },
     "/api/onboarding/drafts/{draft_id}/parse": {

@@ -92,6 +92,12 @@ export function uploadDraftImages(id: string, files: File[]) {
   for (const f of files) form.append("files", f);
   return call<Draft>(`/drafts/${id}/images`, { method: "POST", body: form });
 }
+export async function uploadDraftMedia(id: string, file: File): Promise<string> {
+  const form = new FormData();
+  form.append("file", file);
+  const res = await call<{ url: string }>(`/drafts/${id}/media`, { method: "POST", body: form });
+  return res.url;
+}
 export const startParse = (id: string, turnstileToken: string | null) =>
   call<Draft>(`/drafts/${id}/parse`, {
     method: "POST",
@@ -127,6 +133,7 @@ const MESSAGES: Record<string, string> = {
   file_too_large: "כל קובץ יכול להיות עד 10MB.",
   bad_file_type: "אפשר להעלות תמונות או קובץ PDF אחד.",
   mixed_files: "העלו קובץ PDF אחד או עד 7 תמונות, לא את שניהם.",
+  media_limit: "הגעתם למכסת העלאות התמונות היום, נסו שוב מחר.",
   upload_failed: "העלאת התמונות נכשלה, נסו שוב.",
   publish_failed: "הפרסום נכשל ושום דבר לא נשמר. נסו שוב.",
   too_many_checks: "יותר מדי בדיקות, נסו שוב בעוד דקה.",

@@ -78,6 +78,8 @@ export type ParsedItem = {
   description_he: string | null;
   description_en: string | null;
   base_price: number;
+  /** Self-serve wizard only: an uploaded dish photo. */
+  image_url?: string | null;
 };
 
 export type ParsedCategory = {
@@ -88,6 +90,8 @@ export type ParsedCategory = {
 
 export type ParsedMenu = {
   categories: ParsedCategory[];
+  /** Self-serve wizard only: an uploaded banner. */
+  banner_image_url?: string | null;
 };
 
 export type RestaurantImportPayload = {

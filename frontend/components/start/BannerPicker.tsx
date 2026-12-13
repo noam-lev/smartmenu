@@ -1,0 +1,73 @@
+"use client";
+
+import { useRef, useState } from "react";
+import { ImagePlus, X } from "lucide-react";
+
+/** Optional restaurant banner for the top of the diner menu. */
+export default function BannerPicker({
+  url,
+  onUpload,
+  onChange,
+}: {
+  url: string | null | undefined;
+  onUpload: (file: File) => Promise<string>;
+  onChange: (url: string | null) => void;
+}) {
+  const ref = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function pick(file: File) {
+    setBusy(true);
+    setError(null);
+    try {
+      onChange(await onUpload(file));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "ההעלאה נכשלה");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="space-y-2">
+      <p className="text-sm font-medium text-zinc-800">באנר המסעדה <span className="font-normal text-zinc-500">(לא חובה)</span></p>
+      <input
+        ref={ref}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          e.target.value = "";
+          if (f) void pick(f);
+        }}
+      />
+      {url ? (
+        <div className="relative overflow-hidden rounded-xl border border-zinc-200">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={url} alt="" className="h-32 w-full object-cover sm:h-44" />
+          <button
+            type="button"
+            onClick={() => onChange(null)}
+            aria-label="הסרת הבאנר"
+            className="absolute left-2 top-2 rounded-full bg-zinc-900/80 p-1.5 text-white"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      ) : (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => ref.current?.click()}
+          className="flex h-28 w-full flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-zinc-300 text-sm text-zinc-500 hover:bg-zinc-50"
+        >
+          <ImagePlus className="h-5 w-5" />
+          {busy ? "מעלה…" : "העלו תמונת באנר רחבה (מומלץ לרוחב)"}
+        </button>
+      )}
+      {error && <p className="text-sm text-red-700">{error}</p>}
+    </div>
+  );
+}
