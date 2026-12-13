@@ -147,3 +147,35 @@ def test_review_edits_are_saved_and_published(client, fake_db) -> None:
     assert r.status_code == 200, r.text
     client.post(f"/api/onboarding/drafts/{draft_id}/publish", headers=auth(STRANGER))
     assert any(i["base_price"] == 60 for i in fake_db.tables["menu_items"])
+
+
+def test_publish_sends_signup_emails_and_survives_their_failure(client, monkeypatch) -> None:
+    sent: list[tuple[Any, ...]] = []
+    monkeypatch.setattr(ob, "notify_signup", lambda *a: sent.append(a))
+    draft_id = _draft(client).json()["id"]
+    _upload(client, draft_id)
+    _parse_and_wait(client, draft_id)
+    r = client.post(f"/api/onboarding/drafts/{draft_id}/publish", headers=auth(STRANGER))
+    assert r.status_code == 200, r.text
+    assert len(sent) == 1 and sent[0][2:] == ("New Cafe", "new-cafe", "he")
+
+
+def test_signup_emails_are_best_effort(monkeypatch) -> None:
+    from core.config import Settings
+    from services import signup_email as se
+
+    calls: list[dict[str, Any]] = []
+
+    def boom(settings, payload):
+        calls.append(payload)
+        raise RuntimeError("resend down")
+
+    monkeypatch.setattr(se, "_post_resend", boom)
+    s = Settings()
+    s.resend_api_key = "k"
+    se.send_signup_emails(s, owner_email="o@x.com", restaurant_name="N", slug="n", locale="en")
+    assert len(calls) == 2  # welcome + team notice, both attempted, no exception escapes
+    calls.clear()
+    s.resend_api_key = ""
+    se.send_signup_emails(s, owner_email="o@x.com", restaurant_name="N", slug="n", locale="en")
+    assert calls == []
