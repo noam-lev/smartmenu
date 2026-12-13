@@ -73,6 +73,10 @@ Approved by the product owner. Full plan (Hebrew): https://claude.ai/artifact/84
 14. **Plans:** starter = digital menu (view-only, QR, he/en, images, modifiers, upsells); pro = starter + ordering (diner or waiter) + orders screen + basic analytics; enterprise = pro + restaurant info site with SEO + custom domain + multiple menus + advanced analytics. Waiter call and in-app payment will sit in pro and above. `FEATURE_FLAGS` in `features.py` moves `custom_domain` and `advanced_analytics` to enterprise.
 15. **Multiple menus per restaurant, with schedules:** `menus` gets `slug` (unique per restaurant), `sort_order`, `is_default` (exactly one per restaurant) and `schedule` JSONB (day/time windows, may cross midnight); restaurants get `settings.timezone` (default Asia/Jerusalem). The active menu = first by `sort_order` whose window contains "now" in the restaurant's timezone, else the default menu. URLs: `/restaurants/{slug}/menus/{menu_slug}` for a specific menu (the first menu is `main-menu`), `/restaurants/{slug}/menus` redirects to the active one and is what QR codes point to. Menu cache keys become (restaurant, menu). Items are per menu; duplicating a menu copies its items. Planned as its own stage after self-signup.
 
+**Open items before launch (as of 2026-12-13):**
+- Legal pages `/terms` and `/privacy` (he/en) are drafts with placeholder operator details in `frontend/lib/legal/config.ts`. Fill in the company name, address and contact email, and have a lawyer review them, before real owners sign up.
+- Landing-page link to `/start` and the redirect of signed-in owners without a restaurant are postponed until the landing page is redesigned.
+
 ## 5. Database Schema (Deployed in Supabase)
 
 **Core menu (unchanged intent):**
