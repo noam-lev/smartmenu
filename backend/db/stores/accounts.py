@@ -23,6 +23,22 @@ class AccountStore(Store):
         """The restaurant's active subscription row (plan_tier, status), if any."""
         return await self._run(self._active_subscription_sync, restaurant_id)
 
+    async def subscription_status(self, restaurant_id: str) -> str:
+        """Status of the restaurant's newest subscription row ('' when it has none)."""
+        return await self._run(self._subscription_status_sync, restaurant_id)
+
+    def _subscription_status_sync(self, restaurant_id: str) -> str:
+        resp = (
+            self._client.table("subscriptions")
+            .select("status")
+            .eq("restaurant_id", restaurant_id)
+            .order("created_at", desc=True)
+            .limit(1)
+            .execute()
+        )
+        row = _first(resp.data or [])
+        return str((row or {}).get("status") or "").strip().lower()
+
     async def default_locale(self, restaurant_id: str) -> str:
         """The restaurant's default locale (settings.default_locale), 'en' when unset."""
         return await self._run(self._restaurant_default_locale, restaurant_id)

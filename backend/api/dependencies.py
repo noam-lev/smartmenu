@@ -1,8 +1,8 @@
-from functools import lru_cache
 import logging
+from functools import lru_cache
 from typing import TypedDict
 
-from fastapi import Depends, Header, HTTPException, status
+from fastapi import Depends, Header, HTTPException, Request, status
 from supabase import Client, create_client
 
 from core.config import get_settings
@@ -123,8 +123,12 @@ async def get_current_user(
     return user_id
 
 
+_READ_ONLY_STATUSES = frozenset({"grace", "expired"})
+
+
 async def verify_restaurant_access(
     restaurant_slug: str,
+    request: Request,
     user_id: str = Depends(get_current_user),
     accounts: AccountStore = Depends(get_accounts),
 ) -> RestaurantAccessContext:
@@ -158,6 +162,17 @@ async def verify_restaurant_access(
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="You do not have access to this restaurant.",
+        )
+
+    if request.method not in ("GET", "HEAD", "OPTIONS") and (
+        await accounts.subscription_status(restaurant_id) in _READ_ONLY_STATUSES
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "reason": "read_only_grace",
+                "message": "The trial has ended: this restaurant is read-only. Contact us to continue.",
+            },
         )
 
     return _build_access_context(

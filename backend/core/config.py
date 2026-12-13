@@ -68,6 +68,8 @@ class Settings:
         )
         self.lead_reply_to_email = os.getenv("LEAD_REPLY_TO_EMAIL", "")
         self.lead_site_url = os.getenv("LEAD_SITE_URL", "https://tafrito.com")
+        # Shared secret for scheduler-called endpoints (/api/internal); unset disables them.
+        self.cron_secret = os.getenv("CRON_SECRET", "")
         # Sender for signup emails; must be on a domain verified in Resend.
         self.signup_from_email = os.getenv("SIGNUP_FROM_EMAIL", "Tafrito <no-reply@tafrito.com>")
 
