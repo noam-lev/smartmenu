@@ -216,3 +216,25 @@ body {
     padding-top: calc(3rem + var(--faq-tear-height));
   }
 }
+
+/* Landing: caption pop-ups + mascot */
+.feature-pop { opacity: 0; transition: opacity .35s ease, transform .75s cubic-bezier(.2,1.5,.35,1); }
+.feature-pop-l { transform: translateX(min(34vw, 16rem)) scale(.15) rotate(var(--tilt, 0deg)); }
+.feature-pop-r { transform: translateX(max(-34vw, -16rem)) scale(.15) rotate(var(--tilt, 0deg)); }
+[data-in="1"] .feature-pop { opacity: 1; transform: rotate(var(--tilt, 0deg)); }
+.feature-squiggle path { stroke-dasharray: 1; stroke-dashoffset: 1; transition: stroke-dashoffset .6s ease .6s; }
+[data-in="1"] .feature-squiggle path { stroke-dashoffset: 0; }
+.feature-note { animation: features-orbit-float 5s ease-in-out infinite; }
+.chef-wave { transform-origin: 50% 100%; animation: chef-bob 4.2s ease-in-out infinite; }
+@keyframes chef-bob { 0%,100% { transform: rotate(0deg) translateY(0); } 50% { transform: rotate(1.6deg) translateY(-6px); } }
+.camera-flash { opacity: 0; animation: cam-flash .9s ease-out forwards; }
+.camera-flash-burst { background: radial-gradient(circle, rgba(255,250,225,.95) 0%, rgba(255,226,140,.55) 22%, rgba(255,226,140,0) 62%); }
+.camera-flash-icon { animation: cam-icon .9s ease-out forwards; }
+@keyframes cam-flash { 0% { opacity: 0; transform: translate(-50%,-50%) scale(.6); } 12% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%,-50%) scale(1.15); } }
+@keyframes cam-icon { 0% { opacity: 0; transform: scale(.4) rotate(-12deg); } 25% { opacity: 1; transform: scale(1.15) rotate(0); } 100% { opacity: 0; transform: scale(1) rotate(6deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .feature-pop { transition: none; opacity: 1; transform: none; }
+  .feature-squiggle path { transition: none; stroke-dashoffset: 0; }
+  .feature-note, .chef-wave, .camera-flash, .camera-flash-icon { animation: none; }
+  .camera-flash { display: none; }
+}
