@@ -124,7 +124,7 @@ function TafritoBrandMark({
       <img
         src="/icon.svg"
         alt=""
-        className={iconClassName ?? "h-9 w-9 shrink-0 rounded-md"}
+        className={iconClassName ?? "h-10 w-10 shrink-0"}
       />
       <span className={textClassName ?? "text-lg font-bold tracking-tight text-espresso"}>
         {label}
