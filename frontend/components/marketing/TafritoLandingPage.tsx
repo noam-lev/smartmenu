@@ -39,7 +39,7 @@ const HERO_PHONE_SCENE = {
 } as const;
 
 const HERO_PHONE_SIZE_CLASSES =
-  "h-[min(44vh,14.5rem)] w-[38vw] max-w-[150px] sm:max-w-[240px] sm:h-[25.5rem] sm:w-[254px] lg:h-[31rem] lg:w-[286px]";
+  "h-[min(44vh,14.5rem)] w-[38vw] max-w-[150px] sm:max-w-[240px] sm:h-[19rem] sm:w-[180px] lg:h-[21rem] lg:w-[196px]";
 
 function isMobileViewport() {
   return typeof window !== "undefined" && window.matchMedia("(max-width: 767px)").matches;
@@ -73,7 +73,9 @@ function getFlightProgress(scrollY: number, travel: number, mobileHoldPx = 0) {
 }
 
 function flightScale(progress: number) {
-  const end = isMobileViewport() ? 0.92 : HERO_PHONE_SCENE.heroFlightScaleEnd;
+  const end = isMobileViewport()
+    ? 0.92
+    : Math.min(0.98, 0.74 + Math.max(window.innerWidth - 1024, 0) * 0.0003);
   return HERO_PHONE_SCENE.heroFlightScaleStart + (end - HERO_PHONE_SCENE.heroFlightScaleStart) * progress;
 }
 
@@ -708,7 +710,7 @@ export function TafritoLandingPage() {
                   src="/lp/chef-point.webp"
                   alt=""
                   aria-hidden
-                  className="chef-wave pointer-events-none absolute -right-3 bottom-[-0.5rem] z-[1] w-[36vw] max-w-[11rem] select-none drop-shadow-[0_18px_22px_rgba(62,39,35,0.25)] sm:right-[-3.5rem] sm:w-[12rem] sm:max-w-none lg:right-[-7rem] lg:w-[17rem]"
+                  className="chef-wave pointer-events-none absolute -right-3 bottom-[-0.5rem] z-[1] w-[36vw] max-w-[11rem] select-none drop-shadow-[0_18px_22px_rgba(62,39,35,0.25)] sm:right-[-4rem] sm:w-[11rem] sm:max-w-none lg:right-[-9.5rem] lg:w-[15rem]"
                 />
                 <div
                   ref={heroPhoneAnchorRef}
@@ -879,12 +881,6 @@ export function TafritoLandingPage() {
               ))}
               <div className="order-2" aria-hidden />
             </div>
-            <img
-              src="/lp/chef-point.webp"
-              alt=""
-              aria-hidden
-              className="pointer-events-none absolute bottom-0 right-0 z-10 hidden w-[10rem] select-none drop-shadow-[0_18px_30px_rgba(0,0,0,0.45)] md:block lg:-right-2 lg:w-[13rem]"
-            />
           </div>
         </section>
 
