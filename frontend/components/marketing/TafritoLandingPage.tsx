@@ -122,9 +122,9 @@ function TafritoBrandMark({
   return (
     <div className={`flex items-center gap-2.5 ${className ?? ""}`} aria-label={label} role="img">
       <img
-        src="/icon.svg"
+        src="/lp/tafrito-logo.svg"
         alt=""
-        className={iconClassName ?? "h-9 w-9 shrink-0 rounded-md"}
+        className={iconClassName ?? "h-10 w-10 shrink-0"}
       />
       <span className={textClassName ?? "text-lg font-bold tracking-tight text-espresso"}>
         {label}
