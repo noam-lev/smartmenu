@@ -78,8 +78,8 @@ export function HeroMagicDemo({ locale, onStart }: { locale: LandingLocale; onSt
 
       {phase === "success" && (
         <div className="absolute inset-0 z-10 flex flex-col bg-[#F9F9F9] animate-in fade-in duration-500">
-          <header className="relative bg-espresso pt-10 pb-4 max-sm:pt-8 max-sm:pb-2 ps-4 pe-4 text-center text-kraft shadow-md">
-            <h2 className="text-xl max-sm:text-sm font-bold">{t.demoRestaurant}</h2>
+          <header className="relative bg-espresso pt-7 pb-2 max-sm:pt-5 max-sm:pb-1.5 ps-4 pe-4 text-center text-kraft shadow-md">
+            <h2 className="text-lg max-sm:text-xs font-bold leading-tight">{t.demoRestaurant}</h2>
           </header>
 
           <nav className="relative z-10 flex gap-4 max-sm:gap-2 overflow-x-auto border-b border-gray-100 bg-white px-4 py-3 max-sm:px-2 max-sm:py-1.5 max-sm:text-[10px] text-sm font-bold text-gray-500 shadow-sm">
@@ -113,8 +113,8 @@ export function HeroMagicDemo({ locale, onStart }: { locale: LandingLocale; onSt
             ))}
           </div>
 
-          <div className="absolute inset-x-0 bottom-0 rounded-t-[2rem] max-sm:rounded-t-xl border-t border-gray-100 bg-white p-5 max-sm:p-2 shadow-[0_-15px_40px_rgba(0,0,0,0.1)]">
-            <div className="mb-3 flex items-center gap-1.5 text-[#F57F17]">
+          <div className="absolute inset-x-0 bottom-0 rounded-t-[2rem] max-sm:rounded-t-xl border-t border-gray-100 bg-white p-4 max-sm:p-1.5 shadow-[0_-15px_40px_rgba(0,0,0,0.1)]">
+            <div className="mb-2 flex items-center gap-1.5 text-[#F57F17]">
               <Sparkles className="h-4 w-4" />
               <p className="text-sm max-sm:text-[9px] font-bold text-gray-600">
                 {locale === "he" ? "הולך מעולה עם החומוס:" : "Pairs perfectly with Hummus:"}

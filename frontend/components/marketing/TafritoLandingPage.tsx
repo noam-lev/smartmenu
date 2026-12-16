@@ -428,7 +428,7 @@ export function TafritoLandingPage() {
 
       positionPhoneLayer(phoneLayer, x, y, scale);
 
-      const landed = landedRef.current ? progress >= 0.9 : progress >= 0.95;
+      const landed = landedRef.current ? progress >= 0.85 : progress >= 0.9;
       if (landed !== landedRef.current) {
         landedRef.current = landed;
         setCaptionsIn(landed);
@@ -708,10 +708,10 @@ export function TafritoLandingPage() {
                 />
                 <div
                   ref={heroPhoneAnchorRef}
-                  className={`relative z-[2] shrink-0 max-sm:-translate-x-[14vw] ${HERO_PHONE_SIZE_CLASSES}`}
+                  className={`relative z-[2] shrink-0 max-sm:-translate-x-[14vw] lg:-translate-x-5 ${HERO_PHONE_SIZE_CLASSES}`}
                   aria-hidden
                 >
-                  <div className="pointer-events-none absolute left-1/2 top-1/2 -z-10 h-[118%] w-[104%] -translate-x-[66%] -translate-y-[52%] rotate-[-7deg] sm:w-[110%] sm:-translate-x-[76%]">
+                  <div className="pointer-events-none absolute left-1/2 top-1/2 -z-10 h-[118%] w-[104%] -translate-x-[66%] -translate-y-[52%] rotate-[-7deg] sm:w-[110%] sm:-translate-x-[70%]">
                     <div className="relative h-full w-full rounded-[6px] bg-[#FBF5E6] px-[12%] py-[9%] shadow-[0_18px_40px_rgba(62,39,35,0.28)]">
                       <div className="mx-auto h-[7%] w-[46%] rounded-sm bg-espresso/70" />
                       <div className="mt-[8%] space-y-[7%]">
