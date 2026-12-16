@@ -75,7 +75,7 @@ body {
 @media (min-width: 768px) {
   .hero-phone-anchor-scene {
     --hero-rest-offset-x: 12px;
-    --hero-rest-offset-y: -56px;
+    --hero-rest-offset-y: 36px;
   }
 }
 
@@ -237,4 +237,8 @@ body {
   .feature-squiggle path { transition: none; stroke-dashoffset: 0; }
   .feature-note, .chef-wave, .camera-flash, .camera-flash-icon { animation: none; }
   .camera-flash { display: none; }
+}
+
+@media (min-width: 1024px) {
+  [dir="ltr"] .hero-phone-anchor-scene { --hero-rest-offset-x: -130px; }
 }

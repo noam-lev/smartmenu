@@ -562,6 +562,7 @@ export function TafritoLandingPage() {
       <header
         className="fixed inset-x-0 top-0 z-50 border-b border-transparent transition-[background-color,border-color,box-shadow,backdrop-filter] duration-700 ease-out"
         style={{
+          height: 80 - 28 * headerBlend,
           backgroundColor: `rgba(245, 242, 235, ${headerBlend * 0.94})`,
           borderBottomColor: `rgba(62, 39, 35, ${headerBlend * 0.12})`,
           boxShadow: `0 10px 30px rgba(62, 39, 35, ${headerBlend * 0.06})`,
@@ -569,7 +570,7 @@ export function TafritoLandingPage() {
           WebkitBackdropFilter: headerBlend > 0.02 ? `blur(${headerBlend * 14}px)` : "none",
         }}
       >
-        <div className="mx-auto flex h-20 max-w-[1400px] items-center justify-between gap-4 ps-6 pe-6 md:ps-10 md:pe-10">
+        <div className="mx-auto flex h-full max-w-[1400px] items-center justify-between gap-4 ps-6 pe-6 md:ps-10 md:pe-10">
           <TafritoBrandMark label={t.brand} className="shrink-0" />
           <div className="flex items-center gap-2 md:gap-3">
             <button
@@ -710,7 +711,7 @@ export function TafritoLandingPage() {
                   src="/lp/chef-point.webp"
                   alt=""
                   aria-hidden
-                  className="chef-wave pointer-events-none absolute -right-3 bottom-[-0.5rem] z-[1] w-[36vw] max-w-[11rem] select-none drop-shadow-[0_18px_22px_rgba(62,39,35,0.25)] sm:right-[-4rem] sm:w-[11rem] sm:max-w-none lg:right-[-9.5rem] lg:w-[15rem]"
+                  className="chef-wave pointer-events-none absolute -right-3 bottom-[-0.5rem] z-[1] w-[36vw] max-w-[11rem] select-none drop-shadow-[0_18px_22px_rgba(62,39,35,0.25)] sm:right-[-4rem] sm:w-[11rem] sm:max-w-none lg:right-[-9.5rem] lg:w-[min(15rem,18vw)]"
                 />
                 <div
                   ref={heroPhoneAnchorRef}
