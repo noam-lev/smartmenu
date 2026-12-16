@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useLayoutEffect, useRef } from "react";
 import { Miriam_Libre } from "next/font/google";
-import { Camera, Languages, Menu, Palette, Play, SlidersHorizontal, Smartphone, TrendingUp, Zap } from "lucide-react";
+import { Languages, Menu, Palette, Play, SlidersHorizontal, Smartphone, TrendingUp, Zap } from "lucide-react";
 import type { LandingLocale } from "./landingDictionary";
 import { landingCopy } from "./landingDictionary";
 import { getUiMessage, localeFlagSrc, otherLocale } from "../../utils/i18n";
@@ -338,8 +338,7 @@ export function TafritoLandingPage() {
   const featuresCenterRef = useRef<HTMLDivElement>(null);
   const captionsRef = useRef<HTMLDivElement>(null);
   const [captionsIn, setCaptionsIn] = useState(false);
-  const [flashKey, setFlashKey] = useState(0);
-  const flashShownRef = useRef(false);
+  const [shootKey, setShootKey] = useState(0);
   const landedRef = useRef(false);
   const featuresOrbitRef = useRef<HTMLDivElement>(null);
   const phoneLayerRef = useRef<HTMLDivElement>(null);
@@ -429,12 +428,6 @@ export function TafritoLandingPage() {
 
       positionPhoneLayer(phoneLayer, x, y, scale);
 
-      if (scrollY > 12 && !flashShownRef.current) {
-        flashShownRef.current = true;
-        setFlashKey((k) => k + 1);
-      } else if (scrollY < 4) {
-        flashShownRef.current = false;
-      }
       const landed = landedRef.current ? progress >= 0.9 : progress >= 0.95;
       if (landed !== landedRef.current) {
         landedRef.current = landed;
@@ -718,12 +711,6 @@ export function TafritoLandingPage() {
                   className={`relative z-[2] shrink-0 max-sm:-translate-x-[14vw] ${HERO_PHONE_SIZE_CLASSES}`}
                   aria-hidden
                 >
-                  {flashKey > 0 ? (
-                    <div key={flashKey} className="camera-flash pointer-events-none absolute left-1/2 top-1/2 -z-10 h-[170%] w-[260%] -translate-x-1/2 -translate-y-1/2">
-                      <div className="camera-flash-burst absolute inset-0 rounded-full" />
-                      <Camera className="camera-flash-icon absolute left-[10%] top-[16%] h-8 w-8 text-warm-gold sm:h-10 sm:w-10" strokeWidth={2.2} />
-                    </div>
-                  ) : null}
                   <div className="pointer-events-none absolute left-1/2 top-1/2 -z-10 h-[118%] w-[104%] -translate-x-[66%] -translate-y-[52%] rotate-[-7deg] sm:w-[110%] sm:-translate-x-[76%]">
                     <div className="relative h-full w-full rounded-[6px] bg-[#FBF5E6] px-[12%] py-[9%] shadow-[0_18px_40px_rgba(62,39,35,0.28)]">
                       <div className="mx-auto h-[7%] w-[46%] rounded-sm bg-espresso/70" />
@@ -735,13 +722,22 @@ export function TafritoLandingPage() {
                           </div>
                         ))}
                       </div>
-                      <div className="absolute inset-[5%]">
+                      <div key={`br${shootKey}`} className={`absolute inset-[5%] ${shootKey > 0 ? "shoot-focus" : ""}`}>
                         <span className="absolute left-0 top-0 h-4 w-4 rounded-tl-md border-l-[3px] border-t-[3px] border-fresh-green" />
                         <span className="absolute right-0 top-0 h-4 w-4 rounded-tr-md border-r-[3px] border-t-[3px] border-fresh-green" />
                         <span className="absolute bottom-0 left-0 h-4 w-4 rounded-bl-md border-b-[3px] border-l-[3px] border-fresh-green" />
                         <span className="absolute bottom-0 right-0 h-4 w-4 rounded-br-md border-b-[3px] border-r-[3px] border-fresh-green" />
                       </div>
+                      {shootKey > 0 ? (
+                        <div key={`fl${shootKey}`} className="shoot-flash absolute inset-0 rounded-[6px] bg-white" />
+                      ) : null}
                     </div>
+                    {shootKey > 0 ? (
+                      <div key={`bm${shootKey}`} className="shoot-beam absolute left-[8%] top-[66%] h-[70%] w-[120%]" />
+                    ) : null}
+                    {shootKey > 0 ? (
+                      <div key={`gl${shootKey}`} className="shoot-glow absolute left-1/2 top-1/2 h-[190%] w-[230%] -translate-x-1/2 -translate-y-1/2 rounded-full" />
+                    ) : null}
                   </div>
                 </div>
               </div>
@@ -755,7 +751,7 @@ export function TafritoLandingPage() {
         >
           <div
             ref={phoneShellRef}
-            className={`hero-phone-shell-3d pointer-events-auto relative z-10 rounded-[3rem] bg-[#1a1a1a] p-3 shadow-[0_40px_80px_-15px_rgba(0,0,0,0.45)] hero-phone-float ${HERO_PHONE_SIZE_CLASSES}`}
+            className={`hero-phone-shell-3d pointer-events-auto relative z-10 rounded-[2.1rem] bg-[#1a1a1a] p-[0.7rem] sm:p-3 shadow-[0_40px_80px_-15px_rgba(0,0,0,0.45)] hero-phone-float ${HERO_PHONE_SIZE_CLASSES}`}
             style={
               {
                 "--hero-phone-tilt": `${HERO_PHONE_SCENE.phoneTiltDeg}deg`,
@@ -767,9 +763,11 @@ export function TafritoLandingPage() {
           >
             <div className="hero-phone-flip-body">
               <div className="hero-phone-side-edge" aria-hidden />
-              <div className="hero-phone-front-face relative h-full w-full overflow-hidden rounded-[2.25rem] bg-kraft shadow-inner">
-                <div className="absolute inset-x-0 top-0 z-50 mx-auto h-6 w-32 rounded-b-2xl bg-[#1a1a1a]" />
-                <HeroMagicDemo locale={locale} />
+              <div className="hero-phone-front-face relative h-full w-full overflow-hidden rounded-[1.5rem] bg-kraft shadow-inner">
+                <div className="absolute inset-x-0 top-1.5 z-50 mx-auto flex h-[15px] w-[68px] items-center justify-end rounded-full bg-[#101214] pe-[5px] max-sm:top-1 max-sm:h-3 max-sm:w-[52px] max-sm:pe-1">
+                  <span className="block h-[8px] w-[8px] rounded-full bg-[radial-gradient(circle_at_35%_30%,#5d6b7d_0%,#232a33_55%,#0a0d11_100%)] ring-1 ring-[#2a2f36] max-sm:h-[6px] max-sm:w-[6px]" />
+                </div>
+                <HeroMagicDemo locale={locale} onStart={() => setShootKey((k) => k + 1)} />
               </div>
             </div>
           </div>

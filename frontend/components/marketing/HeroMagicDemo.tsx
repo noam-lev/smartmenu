@@ -9,7 +9,7 @@ type DemoPhase = "idle" | "processing" | "success";
 
 const LOADING_STEP_MS = 1400;
 
-export function HeroMagicDemo({ locale }: { locale: LandingLocale }) {
+export function HeroMagicDemo({ locale, onStart }: { locale: LandingLocale; onStart?: () => void }) {
   const t = landingCopy[locale];
   const [phase, setPhase] = useState<DemoPhase>("idle");
   const [loadingStep, setLoadingStep] = useState(0);
@@ -36,6 +36,7 @@ export function HeroMagicDemo({ locale }: { locale: LandingLocale }) {
   function startDemo() {
     setLoadingStep(0);
     setPhase("processing");
+    onStart?.();
   }
 
   const loadingMessage =
