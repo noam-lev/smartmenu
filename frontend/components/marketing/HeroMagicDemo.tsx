@@ -88,25 +88,25 @@ export function HeroMagicDemo({ locale, onStart }: { locale: LandingLocale; onSt
             <span>{t.demoCat3}</span>
           </nav>
 
-          <div className="flex-1 space-y-4 max-[3000px]:space-y-2 overflow-y-auto bg-[#F5F2EB]/30 p-4 max-[3000px]:p-2 pb-32 max-[3000px]:pb-20">
+          <div className="flex-1 space-y-2 overflow-y-auto bg-[#F5F2EB]/30 p-4 max-[3000px]:p-2 pb-32 max-[3000px]:pb-20">
             {[
               { title: t.demoItem1, desc: "גרגירים חמים, פטרוזיליה ושמן זית", price: locale === "he" ? "₪32" : "$10" },
               { title: t.demoItem2, desc: "מוגש עם טחינה הר ברכה", price: locale === "he" ? "₪28" : "$8" },
             ].map((item, i) => (
               <div
                 key={i}
-                className="flex items-center justify-between rounded-2xl border border-[#D7CCC8]/40 bg-white p-4 max-[3000px]:p-2 shadow-[0_2px_12px_rgba(0,0,0,0.04)]"
+                className="flex items-center gap-2 rounded-xl border border-[#D7CCC8]/40 bg-white p-2 shadow-[0_2px_10px_rgba(0,0,0,0.04)]"
               >
-                <div className="text-start">
-                  <h4 className="text-base max-[3000px]:text-[11px] font-bold text-gray-900">{item.title}</h4>
-                  <p className="mt-1 max-w-[130px] text-xs max-[3000px]:text-[9px] leading-tight text-gray-500">
+                <div className="min-w-0 flex-1 text-start">
+                  <h4 className="text-[11px] font-bold leading-tight text-gray-900">{item.title}</h4>
+                  <p className="mt-0.5 line-clamp-2 text-[9px] leading-tight text-gray-500">
                     {locale === "he" ? item.desc : "Fresh ingredients & herbs"}
                   </p>
-                  <span className="mt-3 max-[3000px]:mt-1 block text-base max-[3000px]:text-[11px] font-black text-gray-900">{item.price}</span>
+                  <span className="mt-1 block text-[11px] font-black leading-none text-gray-900">{item.price}</span>
                 </div>
-                <div className="relative flex h-16 w-16 max-[3000px]:h-9 max-[3000px]:w-9 items-center justify-center rounded-xl border border-[#D7CCC8]/30 bg-[#F5F2EB]">
-                  <div className="absolute -bottom-2 -right-2 rounded-full bg-[#2E7D32] p-1.5 text-white shadow-lg">
-                    <Plus className="h-4 w-4" strokeWidth={3} />
+                <div className="relative h-8 w-8 sm:h-11 sm:w-11 shrink-0 rounded-lg border border-[#D7CCC8]/30 bg-gradient-to-br from-[#F5F2EB] to-[#E8DFCB]">
+                  <div className="absolute -bottom-1 -end-1 rounded-full bg-[#2E7D32] p-0.5 text-white shadow-md">
+                    <Plus className="h-3 w-3" strokeWidth={3} />
                   </div>
                 </div>
               </div>
