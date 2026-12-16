@@ -82,7 +82,7 @@ export function HeroMagicDemo({ locale, onStart }: { locale: LandingLocale; onSt
             <h2 className="text-lg max-[3000px]:text-xs font-bold leading-tight">{t.demoRestaurant}</h2>
           </header>
 
-          <nav className="relative z-10 flex gap-4 max-[3000px]:gap-2 overflow-x-auto border-b border-gray-100 bg-white px-4 py-3 max-[3000px]:px-2 max-[3000px]:py-1.5 max-[3000px]:text-[10px] text-sm font-bold text-gray-500 shadow-sm">
+          <nav className="relative z-10 flex gap-4 max-[3000px]:gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden border-b border-gray-100 bg-white px-4 py-3 max-[3000px]:px-2 max-[3000px]:py-1.5 max-[3000px]:text-[10px] text-sm font-bold text-gray-500 shadow-sm">
             <span className="border-b-[3px] border-espresso pb-1 text-espresso">{t.demoCat1}</span>
             <span>{t.demoCat2}</span>
             <span>{t.demoCat3}</span>
