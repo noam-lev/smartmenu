@@ -33,7 +33,7 @@ from db.stores.onboarding import (
     slug_problem,
 )
 from models.schemas import ParsedCategory, ParsedItem, ParsedMenu
-from services.ai_service import parse_menu_images
+from services.ai_service import fill_missing_language, parse_menu_images
 from services.image_service import upload_image
 from services.pdf_service import PdfConversionError, pdf_to_jpeg_pages
 from services.signup_email import notify_signup
@@ -283,6 +283,47 @@ async def patch_draft(
         fields["parsed_menu"] = payload.parsed_menu.model_dump()
     if fields:
         await store.update_draft(draft_id, fields)
+    return _public_draft({**draft, **fields})
+
+
+def _merge_translation(menu: DraftMenu, translated: ParsedMenu, target_locale: str) -> bool:
+    """Copy only the target-language text onto the user's menu; their other fields and photos stay as they are."""
+    if len(translated.categories) != len(menu.categories):
+        return False
+    for mine, theirs in zip(menu.categories, translated.categories, strict=True):
+        if len(mine.items) != len(theirs.items):
+            return False
+    suffix = target_locale
+    for mine, theirs in zip(menu.categories, translated.categories, strict=True):
+        setattr(mine, f"name_{suffix}", getattr(theirs, f"name_{suffix}") or getattr(mine, f"name_{suffix}"))
+        for mi, ti in zip(mine.items, theirs.items, strict=True):
+            setattr(mi, f"name_{suffix}", getattr(ti, f"name_{suffix}") or getattr(mi, f"name_{suffix}"))
+            setattr(mi, f"description_{suffix}", getattr(ti, f"description_{suffix}"))
+    return True
+
+
+@router.post("/drafts/{draft_id}/translate")
+async def translate_draft(
+    draft_id: str,
+    user_id: str = Depends(get_current_user),
+    store: OnboardingStore = Depends(get_onboarding_store),
+) -> dict[str, Any]:
+    """Add the second language to a reviewed menu. Not counted as a scan."""
+    draft = await _load_draft(store, user_id, draft_id)
+    if draft["status"] != "parsed" or not draft.get("parsed_menu"):
+        raise _err(409, "not_ready", "Scan and review the menu first.")
+    source = draft["default_locale"]
+    target = "en" if source == "he" else "he"
+    menu = DraftMenu.model_validate(draft["parsed_menu"])
+    try:
+        translated = await fill_missing_language(ParsedMenu.model_validate(menu.model_dump()), source)
+    except Exception:
+        logger.exception("Translation failed for draft %s", draft_id)
+        raise _err(502, "translate_failed", "Translation failed, please try again.") from None
+    if not _merge_translation(menu, translated, target):
+        raise _err(502, "translate_failed", "Translation failed, please try again.")
+    fields = {"parsed_menu": menu.model_dump()}
+    await store.update_draft(draft_id, fields)
     return _public_draft({**draft, **fields})
 
 

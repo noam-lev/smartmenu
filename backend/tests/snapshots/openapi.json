@@ -2748,6 +2748,64 @@
         "summary": "Publish Draft"
       }
     },
+    "/api/onboarding/drafts/{draft_id}/translate": {
+      "post": {
+        "description": "Add the second language to a reviewed menu. Not counted as a scan.",
+        "operationId": "translate_draft_api_onboarding_drafts__draft_id__translate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "draft_id",
+            "required": true,
+            "schema": {
+              "title": "Draft Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Translate Draft Api Onboarding Drafts  Draft Id  Translate Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Translate Draft"
+      }
+    },
     "/api/onboarding/slug-available/{slug}": {
       "get": {
         "operationId": "slug_available_api_onboarding_slug_available__slug__get",

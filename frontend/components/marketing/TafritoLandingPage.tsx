@@ -608,6 +608,11 @@ export function TafritoLandingPage({ initialLocale }: { initialLocale: LandingLo
                   ▾
                 </span>
               </button>
+              {/* Both flags are fetched with the page so the menu opens instantly. */}
+              <span className="sr-only" aria-hidden>
+                <img src={localeFlagSrc.he} alt="" width={22} height={16} loading="eager" />
+                <img src={localeFlagSrc.en} alt="" width={22} height={16} loading="eager" />
+              </span>
               {langMenuOpen ? (
                 <div
                   role="menu"

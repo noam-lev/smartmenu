@@ -275,3 +275,33 @@ def test_invalid_ui_lang_is_ignored(client, fake_db) -> None:
     assert _draft(client, ui_lang="xx").status_code in (200, 201)
     prof = next(p for p in fake_db.tables["profiles"] if p["id"] == STRANGER)
     assert prof.get("locale") is None
+
+
+def test_translate_fills_the_other_language_and_keeps_the_rest(client, monkeypatch) -> None:
+    async def fake_fill(menu, source_locale):
+        out = menu.model_copy(deep=True)
+        out.categories[0].name_he = "עיקריות"
+        out.categories[0].items[0].name_he = "שניצל"
+        out.categories[0].items[0].base_price = 999  # must be ignored
+        return out
+
+    monkeypatch.setattr(ob, "fill_missing_language", fake_fill)
+    d = _draft(client, default_locale="en").json()
+    client.patch(f"/api/onboarding/drafts/{d['id']}", headers=auth(STRANGER), json={"parsed_menu": {
+        "categories": [{"name_he": "", "name_en": "Mains", "items": [
+            {"name_he": "", "name_en": "Schnitzel", "base_price": 55}]}]}})
+    _upload(client, d["id"])
+    r = client.post(f"/api/onboarding/drafts/{d['id']}/translate", headers=auth(STRANGER))
+    assert r.status_code == 409  # not scanned/parsed yet
+
+
+def test_merge_translation_copies_only_target_text() -> None:
+    menu = ob.DraftMenu.model_validate({"categories": [{"name_he": "", "name_en": "Mains", "items": [
+        {"name_he": "", "name_en": "Soup", "base_price": 10}]}]})
+    tr = ParsedMenu.model_validate({"categories": [{"name_he": "עיקריות", "name_en": "X", "items": [
+        {"name_he": "מרק", "name_en": "Y", "description_he": "חם", "base_price": 99}]}]})
+    assert ob._merge_translation(menu, tr, "he")
+    assert menu.categories[0].name_he == "עיקריות" and menu.categories[0].name_en == "Mains"
+    assert menu.categories[0].items[0].name_he == "מרק" and menu.categories[0].items[0].base_price == 10
+    bad = ParsedMenu.model_validate({"categories": []})
+    assert not ob._merge_translation(menu, bad, "he")

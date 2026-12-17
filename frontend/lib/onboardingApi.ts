@@ -106,6 +106,9 @@ export const startParse = (id: string, turnstileToken: string | null) =>
     method: "POST",
     body: JSON.stringify({ turnstile_token: turnstileToken }),
   });
+export const translateDraft = (id: string) =>
+  call<Draft>(`/drafts/${id}/translate`, { method: "POST" });
+
 export const publishDraft = (id: string) =>
   call<PublishResult>(`/drafts/${id}/publish`, { method: "POST" });
 
