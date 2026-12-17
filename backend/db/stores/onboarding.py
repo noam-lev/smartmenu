@@ -138,13 +138,25 @@ class OnboardingStore(Store):
         row = _first(prof.data or []) or {}
         return len(owned.data or []), int(row.get("max_restaurants") or 2)
 
-    async def accept_terms(self, user_id: str) -> None:
-        await self._run(self._accept_terms_sync, user_id)
+    async def accept_terms(self, user_id: str, locale: str | None = None) -> None:
+        await self._run(self._accept_terms_sync, user_id, locale)
 
-    def _accept_terms_sync(self, user_id: str) -> None:
-        self._client.table("profiles").update(
-            {"terms_accepted_at": _now().isoformat(), "signup_source": "self_serve"}
-        ).eq("id", user_id).execute()
+    def _accept_terms_sync(self, user_id: str, locale: str | None = None) -> None:
+        fields: dict[str, Any] = {"terms_accepted_at": _now().isoformat(), "signup_source": "self_serve"}
+        if locale:
+            fields["locale"] = locale
+        self._client.table("profiles").update(fields).eq("id", user_id).execute()
+
+    async def profile_locale(self, user_id: str) -> str | None:
+        return await self._run(self._profile_locale_sync, user_id)
+
+    def _profile_locale_sync(self, user_id: str) -> str | None:
+        try:
+            resp = self._client.table("profiles").select("locale").eq("id", user_id).limit(1).execute()
+        except Exception:
+            return None
+        row = _first(resp.data or []) or {}
+        return row.get("locale") or None
 
     # -- drafts ----------------------------------------------------------------------
 

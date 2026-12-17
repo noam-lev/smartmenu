@@ -313,6 +313,17 @@
           "slug": {
             "title": "Slug",
             "type": "string"
+          },
+          "ui_lang": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ui Lang"
           }
         },
         "required": [
