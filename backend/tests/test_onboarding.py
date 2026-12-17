@@ -241,3 +241,37 @@ def test_fill_base_language_copies_english_when_hebrew_empty() -> None:
     assert out[0]["name_he"] == "Starters"
     assert out[0]["items"][0]["name_he"] == "Soup"
     assert out[0]["items"][0]["description_he"] == "Hot"
+
+
+def test_signup_language_is_saved_and_used_for_the_welcome_email(client, fake_db, monkeypatch) -> None:
+    fake_db.add("profiles", id=STRANGER, email="s@x.com")
+    d = _draft(client, ui_lang="en", default_locale="he").json()
+    prof = next(p for p in fake_db.tables["profiles"] if p["id"] == STRANGER)
+    assert prof["locale"] == "en"
+    calls: list[str] = []
+    monkeypatch.setattr(ob, "notify_signup", lambda c, u, n, s, locale: calls.append(locale))
+    _upload(client, d["id"])
+    _parse_and_wait(client, d["id"])
+    assert client.post(f"/api/onboarding/drafts/{d['id']}/publish", headers=auth(STRANGER)).status_code == 200
+    assert calls == ["en"]  # the sign-up language wins over the menu language ("he")
+
+
+def test_parse_receives_the_menu_language(client, monkeypatch) -> None:
+    seen: list[str | None] = []
+
+    async def fake_parse(urls, target_locale=None):
+        seen.append(target_locale)
+        return MENU
+
+    monkeypatch.setattr(ob, "parse_menu_images", fake_parse)
+    d = _draft(client, default_locale="en").json()
+    _upload(client, d["id"])
+    _parse_and_wait(client, d["id"])
+    assert seen == ["en"]
+
+
+def test_invalid_ui_lang_is_ignored(client, fake_db) -> None:
+    fake_db.add("profiles", id=STRANGER, email="s@x.com")
+    assert _draft(client, ui_lang="xx").status_code in (200, 201)
+    prof = next(p for p in fake_db.tables["profiles"] if p["id"] == STRANGER)
+    assert prof.get("locale") is None
