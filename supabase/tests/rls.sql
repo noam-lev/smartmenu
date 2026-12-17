@@ -295,4 +295,107 @@ do $$ begin
   end if;
 end $$;
 reset role;
+-- multi-menu: defaults, kinds, schedule shape ----------------------------------------
+do $$
+declare
+  rid uuid := '10000000-0000-0000-0000-00000000000a';
+  mid uuid := '20000000-0000-0000-0000-00000000000a';
+  m2 uuid;
+  m3 uuid;
+  n int;
+begin
+  -- the fixture menu became the default through the insert trigger
+  if not (select is_default from menus where id = mid) then
+    raise exception 'first menu is not default';
+  end if;
+
+  insert into menus (restaurant_id, name, slug, sort_order) values (rid, 'Lunch', 'lunch', 1)
+    returning id into m2;
+  if (select is_default from menus where id = m2) then
+    raise exception 'second menu must not become default';
+  end if;
+  insert into menus (restaurant_id, name, slug, kind, schedule)
+    values (rid, 'Drinks', 'drinks', 'parallel', '{"version":1,"windows":[]}')
+    returning id into m3;
+
+  -- only one default per restaurant
+  begin
+    update menus set is_default = true where id = m2;
+    raise exception 'two defaults allowed';
+  exception when unique_violation then null;
+  end;
+
+  -- default must be visible rotation
+  begin
+    update menus set is_active = false where id = mid;
+    raise exception 'hidden default allowed';
+  exception when check_violation then null;
+  end;
+  begin
+    update menus set kind = 'parallel' where id = mid;
+    raise exception 'parallel default allowed';
+  exception when check_violation then null;
+  end;
+
+  -- schedule shape and kind values
+  begin
+    update menus set schedule = '{"version":2,"windows":[]}' where id = m2;
+    raise exception 'bad schedule version allowed';
+  exception when check_violation then null;
+  end;
+  begin
+    update menus set kind = 'weird' where id = m2;
+    raise exception 'bad kind allowed';
+  exception when check_violation then null;
+  end;
+
+  -- default cannot be deleted
+  begin
+    delete from menus where id = mid;
+    raise exception 'default menu deleted';
+  exception when raise_exception then
+    if sqlerrm <> 'cannot_delete_default_menu' then raise; end if;
+  end;
+
+  -- set_default_menu: rejects parallel, swaps for rotation
+  begin
+    perform public.set_default_menu(rid, m3);
+    raise exception 'parallel menu set as default';
+  exception when raise_exception then
+    if sqlerrm <> 'invalid_default' then raise; end if;
+  end;
+  begin
+    perform public.set_default_menu(rid, '20000000-0000-0000-0000-00000000000b');
+    raise exception 'foreign menu set as default';
+  exception when raise_exception then
+    if sqlerrm <> 'menu_not_found' then raise; end if;
+  end;
+  perform public.set_default_menu(rid, m2);
+  select count(*) into n from menus where restaurant_id = rid and is_default;
+  if n <> 1 or not (select is_default from menus where id = m2) then
+    raise exception 'default swap failed';
+  end if;
+  delete from menus where id = mid;  -- no longer the default: deletable
+
+  -- a change to an item moves only its own menu's stamp
+  insert into menus (restaurant_id, name, slug, sort_order) values (rid, 'Other', 'other', 5)
+    returning id into mid;
+  alter table menus disable trigger menus_set_updated_at;
+  update menus set updated_at = '2020-01-01' where restaurant_id = rid;
+  alter table menus enable trigger menus_set_updated_at;
+  insert into categories (menu_id, name) values (m2, 'c2');
+  if (select updated_at from menus where id = mid) <> '2020-01-01' then
+    raise exception 'untouched menu stamp moved';
+  end if;
+  if (select updated_at from menus where id = m2) = '2020-01-01' then
+    raise exception 'touched menu stamp did not move';
+  end if;
+
+  -- deleting the restaurant removes its default menu through the cascade
+  delete from restaurants where id = rid;
+  if exists (select 1 from menus where restaurant_id = rid) then
+    raise exception 'menus left after restaurant delete';
+  end if;
+end $$;
+select 'multi-menu tests passed' as result;
 select 'self-signup tests passed' as result;
