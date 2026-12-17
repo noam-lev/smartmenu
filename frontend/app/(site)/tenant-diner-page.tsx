@@ -1,0 +1,569 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useShallow } from "zustand/react/shallow";
+import { CircleUser, LogOut } from "lucide-react";
+import CartSummarySheet from "../../components/CartSummarySheet";
+import { CategorySectionHeader } from "../../components/CategorySectionHeader";
+import LanguageMenu from "../../components/LanguageMenu";
+import OwnerDrawer from "../../components/diner/OwnerDrawer";
+import OwnerMenuButton from "../../components/diner/OwnerMenuButton";
+import ItemBottomSheet from "../../components/ItemBottomSheet";
+import MenuItemCard from "../../components/MenuItemCard";
+import SocialLinksFooter from "../../components/SocialLinksFooter";
+import { parseSocialLinksForDisplay } from "../../lib/socialLinks";
+import { useAuthUser } from "../../hooks/useAuthUser";
+import { useTenantLocale } from "../../context/TenantLocaleContext";
+import { useMenuData } from "../../hooks/useMenuData";
+import { useOwnerDrawerQueryParam } from "../../hooks/useOwnerDrawerQueryParam";
+import { useOwnerRestaurants } from "../../hooks/useOwnerRestaurants";
+import { mergeRestaurantSettingsIntoPayload } from "../../lib/mergeRestaurantSettings";
+import { tenantHref } from "../../lib/tenantLocale";
+import { useCartStore } from "../../store/cartStore";
+import { createClient as createSupabaseBrowserClient } from "../../utils/supabase/client";
+import type { SelectedModifier } from "../../lib/cart";
+import { resolveVariantPrice } from "../../lib/itemPricing";
+import type { MenuCategory, MenuItem, SlimMenuPayload, UpsellRule } from "../../types/menu";
+import { formatCurrency } from "../../utils/currency";
+import { getClientOrigin } from "@/lib/siteUrl";
+import {
+  getLocalizedText,
+  getUiMessage,
+  isRtlLocale,
+} from "../../utils/i18n";
+import { menuPath } from "@/lib/menuPath";
+
+type DinerPageProps = {
+  restaurantSlug?: string;
+  /** Menu segment from the URL; replaced in place when the menu's real slug differs. */
+  menuSlug?: string;
+  initialUserId?: string | null;
+};
+
+export function TenantDinerPage({
+  restaurantSlug = "yossis-hummus",
+  menuSlug,
+  initialUserId = null,
+}: DinerPageProps) {
+  const [activeCategoryId, setActiveCategoryId] = useState("");
+  const { locale, setLocale, isRtl, supportedLocales } = useTenantLocale();
+  const handleMenuLoaded = useCallback((data: SlimMenuPayload) => {
+    const sortedCategories = [...data.menu.categories].sort(
+      (a, b) => a.sort_order - b.sort_order,
+    );
+    setActiveCategoryId(sortedCategories[0]?.id ?? "");
+  }, []);
+  const { menuPayload, isMenuLoading, menuError } = useMenuData(restaurantSlug, {
+    onMenuLoaded: handleMenuLoaded,
+  });
+  const actualMenuSlug = menuPayload?.menu.slug;
+  useEffect(() => {
+    // Old links (/<restaurant>, main-menu, a renamed menu) land on the active menu, then
+    // the address bar is corrected to its current slug without reloading.
+    if (!menuSlug || !actualMenuSlug || actualMenuSlug === menuSlug) return;
+    window.history.replaceState(
+      null,
+      "",
+      `${menuPath(restaurantSlug, actualMenuSlug)}${window.location.search}`,
+    );
+  }, [menuSlug, actualMenuSlug, restaurantSlug]);
+  const categories = useMemo(
+    () =>
+      menuPayload
+        ? [...menuPayload.menu.categories].sort((a, b) => a.sort_order - b.sort_order)
+        : [],
+    [menuPayload],
+  );
+  const itemAvailabilityById = useMemo(() => {
+    const map = new Map<string, boolean>();
+    for (const category of categories) {
+      for (const item of category.items) {
+        map.set(item.id, item.is_available);
+      }
+    }
+    return map;
+  }, [categories]);
+
+  const sectionRefs = useRef<Record<string, HTMLElement | null>>({});
+  const [selectedItem, setSelectedItem] = useState<MenuItem | null>(null);
+  const [quantity, setQuantity] = useState(1);
+  const [isUpsellStep, setIsUpsellStep] = useState(false);
+  const [activeUpsellRule, setActiveUpsellRule] = useState<UpsellRule | null>(null);
+  const [isCartSheetOpen, setIsCartSheetOpen] = useState(false);
+  const [cartSheetSession, setCartSheetSession] = useState(0);
+  const [isOwnerDrawerOpen, setIsOwnerDrawerOpen] = useState(false);
+  const [menuPayloadState, setMenuPayloadState] = useState(menuPayload);
+
+  useEffect(() => {
+    setMenuPayloadState(menuPayload);
+  }, [menuPayload]);
+
+  const { userId } = useAuthUser(initialUserId);
+  const { restaurants, isLoading: isOwnerLoading } = useOwnerRestaurants(userId, restaurantSlug);
+  const hasRestaurants = restaurants.length > 0;
+  useOwnerDrawerQueryParam(setIsOwnerDrawerOpen, Boolean(userId && hasRestaurants));
+  const hasMounted = useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false,
+  );
+
+  const { addOrMergeLine, addSelection, cartBucket, setLineQuantity, removeLine, clearCart, syncCartLifecycle } =
+    useCartStore(
+      useShallow((state) => ({
+        addOrMergeLine: state.addOrMergeLine,
+        addSelection: state.addSelection,
+        cartBucket: state.cartsByRestaurant[restaurantSlug],
+        setLineQuantity: state.setLineQuantity,
+        removeLine: state.removeLine,
+        clearCart: state.clearCart,
+        syncCartLifecycle: state.syncCartLifecycle,
+      })),
+    );
+  const menuLastUpdated = menuPayload?.menu.last_updated;
+  const cartLines = cartBucket?.lines ?? [];
+  const totalItems = cartBucket?.totalItems ?? 0;
+  const totalPrice = cartBucket?.totalPrice ?? 0;
+
+  useEffect(() => {
+    syncCartLifecycle(restaurantSlug, menuLastUpdated);
+  }, [restaurantSlug, menuLastUpdated, syncCartLifecycle, totalItems]);
+
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      if (document.visibilityState !== "visible") {
+        return;
+      }
+      syncCartLifecycle(restaurantSlug, menuLastUpdated);
+    };
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => document.removeEventListener("visibilitychange", handleVisibilityChange);
+  }, [restaurantSlug, menuLastUpdated, syncCartLifecycle, totalItems]);
+  const cartItems = useMemo(() => cartLines, [cartLines]);
+  const socialLinks = useMemo(
+    () => parseSocialLinksForDisplay(menuPayload?.restaurant.settings),
+    [menuPayload?.restaurant.settings],
+  );
+  const hasSocialFooter = socialLinks.length > 0;
+  const mainBottomPaddingClass =
+    hasSocialFooter && totalItems > 0
+      ? "pb-40"
+      : hasSocialFooter
+        ? "pb-20"
+        : totalItems > 0
+          ? "pb-24"
+          : "pb-4";
+  const cartBottomClass = hasSocialFooter
+    ? "bottom-[calc(3.5rem+0.75rem+env(safe-area-inset-bottom,0px))]"
+    : "bottom-4";
+
+  const handleOwnerLogin = async () => {
+    const supabase = createSupabaseBrowserClient();
+    const redirectUrl = new URL("/auth/callback", getClientOrigin());
+    redirectUrl.searchParams.set(
+      "next",
+      tenantHref(menuPath(restaurantSlug, actualMenuSlug), locale),
+    );
+    await supabase.auth.signInWithOAuth({
+      provider: "google",
+      options: { redirectTo: redirectUrl.toString() },
+    });
+  };
+
+  const handleSignOut = async () => {
+    const supabase = createSupabaseBrowserClient();
+    await supabase.auth.signOut();
+    setIsOwnerDrawerOpen(false);
+    window.location.reload();
+  };
+
+  const handleOwnerSettingsSaved = (settings: Record<string, unknown>) => {
+    setMenuPayloadState((prev) =>
+      prev ? mergeRestaurantSettingsIntoPayload(prev, settings) : prev,
+    );
+  };
+
+  const upsellRule = isUpsellStep ? activeUpsellRule ?? undefined : undefined;
+  const currency = menuPayload?.restaurant?.currency || "ILS";
+  const restaurantName = menuPayload
+    ? getLocalizedText(menuPayload.restaurant, "name", locale)
+    : "";
+  const menuName = menuPayload
+    ? getLocalizedText(menuPayload.menu, "name", locale)
+    : "";
+
+  const closeSheet = () => {
+    setSelectedItem(null);
+    setIsUpsellStep(false);
+    setActiveUpsellRule(null);
+    setQuantity(1);
+  };
+
+  const openItemSheet = (item: MenuItem) => {
+    if (!item.is_available) {
+      return;
+    }
+
+    setSelectedItem(item);
+    setIsUpsellStep(false);
+    setActiveUpsellRule(null);
+    setQuantity(1);
+  };
+
+  useEffect(() => {
+    const sections = categories
+      .map((category) => sectionRefs.current[category.id])
+      .filter((element): element is HTMLElement => Boolean(element));
+
+    if (!sections.length) {
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const activeEntry = entries
+          .filter((entry) => entry.isIntersecting)
+          .sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0];
+
+        if (!activeEntry) {
+          return;
+        }
+
+        const nextCategoryId =
+          activeEntry.target.getAttribute("data-category-id") ?? "";
+        if (nextCategoryId) {
+          setActiveCategoryId(nextCategoryId);
+        }
+      },
+      {
+        root: null,
+        rootMargin: "-30% 0px -55% 0px",
+        threshold: [0.1, 0.25, 0.5, 0.75],
+      },
+    );
+
+    sections.forEach((section) => observer.observe(section));
+
+    return () => observer.disconnect();
+  }, [categories]);
+
+  const handlePrimaryAdd = (selections: SelectedModifier[]) => {
+    if (!selectedItem) {
+      return;
+    }
+
+    const primaryVariant = selectedItem.variants[0];
+    addOrMergeLine({
+      restaurantSlug,
+      menuItemId: selectedItem.id,
+      variantId: primaryVariant?.id ?? "",
+      quantity,
+      name: selectedItem.name,
+      translations: selectedItem.translations,
+      variantPrice: resolveVariantPrice(selectedItem),
+      selections,
+    });
+
+    const rules = selectedItem.upsell_rules ?? [];
+    if (!rules.length) {
+      closeSheet();
+      return;
+    }
+
+    const { hasItemInCart } = useCartStore.getState();
+    const nextRule = rules.find(
+      (rule) =>
+        itemAvailabilityById.get(rule.offer_item_snapshot.id) === true &&
+        !hasItemInCart(restaurantSlug, rule.offer_item_snapshot.id),
+    );
+
+    if (nextRule) {
+      setActiveUpsellRule(nextRule);
+      setIsUpsellStep(true);
+      return;
+    }
+
+    closeSheet();
+  };
+
+  const handleUpsellDecision = (accept: boolean) => {
+    if (accept && activeUpsellRule) {
+      const offerItemId = activeUpsellRule.offer_item_snapshot.id;
+      if (itemAvailabilityById.get(offerItemId) === true) {
+        addSelection({
+          restaurantSlug,
+          itemId: offerItemId,
+          quantity: 1,
+          name: activeUpsellRule.offer_item_snapshot.name,
+          translations: activeUpsellRule.offer_item_snapshot.translations,
+          displayUnitPrice:
+            activeUpsellRule.discount_price ?? activeUpsellRule.offer_item_snapshot.price,
+        });
+      }
+    }
+
+    closeSheet();
+  };
+
+  const scrollToCategory = (category: MenuCategory) => {
+    setActiveCategoryId(category.id);
+    const sectionElement = sectionRefs.current[category.id];
+    if (!sectionElement) {
+      return;
+    }
+
+    const stickyNavOffset = 56;
+    const targetTop =
+      sectionElement.getBoundingClientRect().top + window.scrollY - stickyNavOffset;
+
+    window.scrollTo({
+      top: targetTop,
+      behavior: "smooth",
+    });
+  };
+
+  const openCartSheet = () => {
+    setCartSheetSession((prev) => prev + 1);
+    setIsCartSheetOpen(true);
+  };
+
+  const closeCartSheet = () => {
+    setIsCartSheetOpen(false);
+  };
+
+  const handleStartOver = () => {
+    clearCart(restaurantSlug);
+    closeCartSheet();
+  };
+
+  if (isMenuLoading) {
+    return (
+      <div className="flex min-h-[100dvh] items-center justify-center bg-zinc-50 px-6">
+        <div className="w-full max-w-xs rounded-3xl bg-white p-6 text-center shadow-sm">
+          <div className="mx-auto mb-4 h-10 w-10 animate-spin rounded-full border-4 border-zinc-200 border-t-zinc-900" />
+          <p className="text-sm font-semibold text-zinc-900">
+            {getUiMessage("loadingMenu", locale)}
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (menuError || !menuPayload) {
+    return (
+      <div className="flex min-h-[100dvh] items-center justify-center bg-zinc-50 px-6">
+        <div className="w-full max-w-sm rounded-3xl bg-white p-6 text-center shadow-sm">
+          <h1 className="text-lg font-bold text-zinc-900">
+            {getUiMessage("menuUnavailable", locale)}
+          </h1>
+          <p className="mt-2 text-sm text-zinc-500">
+            {menuError ?? getUiMessage("menuLoadFallback", locale)}
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-[100dvh] bg-zinc-50">
+      <main className={`mx-auto max-w-md bg-white ${mainBottomPaddingClass}`}>
+        <header className="border-b border-zinc-200">
+          <div className="h-44 w-full overflow-hidden bg-zinc-100">
+            {menuPayload.restaurant.banner_url ? (
+              <img
+                src={menuPayload.restaurant.banner_url}
+                alt={`${restaurantName} banner`}
+                className="h-full w-full object-cover"
+              />
+            ) : null}
+          </div>
+          <div className="px-4 pb-3 pt-4">
+            <div className="flex items-center justify-between gap-3">
+              <h1 className="min-w-0 flex-1 text-2xl font-bold text-zinc-900">
+                {restaurantName}
+              </h1>
+              <div className="flex shrink-0 items-center gap-2">
+              <LanguageMenu
+                locale={locale}
+                supportedLocales={supportedLocales}
+                onLocaleChange={setLocale}
+              />
+              {hasMounted ? (
+                userId ? (
+                  hasRestaurants ? (
+                    <OwnerMenuButton
+                      locale={locale}
+                      onClick={() => setIsOwnerDrawerOpen(true)}
+                    />
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => void handleSignOut()}
+                      className="inline-flex items-center justify-center rounded-full border border-zinc-300 bg-white p-2 text-zinc-700 shadow-sm transition-colors hover:border-red-200 hover:bg-red-50 hover:text-red-600"
+                    >
+                      <LogOut className="h-5 w-5" aria-hidden />
+                    </button>
+                  )
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => void handleOwnerLogin()}
+                    className="inline-flex items-center justify-center rounded-full border border-zinc-300 bg-white p-2 text-zinc-700 shadow-sm"
+                  >
+                    <CircleUser className="h-5 w-5" aria-hidden />
+                  </button>
+                )
+              ) : null}
+              </div>
+            </div>
+            <p className="mt-1 text-sm text-zinc-500">{menuName}</p>
+          </div>
+        </header>
+
+        <nav className="sticky top-0 z-20 border-b border-zinc-200 bg-white/95 px-3 py-2 backdrop-blur">
+          <div className="flex gap-2 overflow-x-auto pb-1">
+            {categories.map((category) => {
+              const isActive = activeCategoryId === category.id;
+              return (
+                <button
+                  key={category.id}
+                  type="button"
+                  onClick={() => scrollToCategory(category)}
+                  className={`shrink-0 rounded-full px-3 py-1.5 text-sm font-medium transition ${
+                    isActive
+                      ? "bg-zinc-900 text-white"
+                      : "bg-zinc-100 text-zinc-700 active:scale-[0.98]"
+                  }`}
+                >
+                  {getLocalizedText(category, "name", locale)}
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+
+        <section>
+          {categories.map((category) => (
+            <div
+              key={category.id}
+              ref={(el) => {
+                sectionRefs.current[category.id] = el;
+              }}
+              data-category-id={category.id}
+            >
+              <CategorySectionHeader headerColor={category.header_color}>
+                {getLocalizedText(category, "name", locale)}
+              </CategorySectionHeader>
+              {category.items.map((item) => (
+                <MenuItemCard
+                  key={item.id}
+                  item={item}
+                  locale={locale}
+                  currency={currency}
+                  unavailableLabel={getUiMessage("unavailable", locale)}
+                  onClick={() => openItemSheet(item)}
+                />
+              ))}
+            </div>
+          ))}
+        </section>
+      </main>
+
+      <ItemBottomSheet
+        key={
+          selectedItem
+            ? `${selectedItem.id}-${isUpsellStep ? `upsell-${activeUpsellRule?.offer_item_snapshot.id ?? "x"}` : "item"}`
+            : "closed"
+        }
+        selectedItem={selectedItem}
+        isUpsellStep={isUpsellStep}
+        quantity={quantity}
+        locale={locale}
+        currency={currency}
+        upsellRule={upsellRule}
+        labels={{
+          quantity: getUiMessage("quantity", locale),
+          addToOrder: getUiMessage("addToOrder", locale),
+          suggestedAddon: getUiMessage("suggestedAddon", locale),
+          noThanks: getUiMessage("noThanks", locale),
+          add: getUiMessage("add", locale),
+        }}
+        onClose={closeSheet}
+        onQuantityChange={setQuantity}
+        onPrimaryAdd={handlePrimaryAdd}
+        onUpsellDecision={handleUpsellDecision}
+      />
+
+      <CartSummarySheet
+        key={`cart-sheet-${cartSheetSession}`}
+        isOpen={isCartSheetOpen}
+        locale={locale}
+        currency={currency}
+        items={cartItems}
+        subtotal={totalPrice}
+        labels={{
+          yourOrder: getUiMessage("yourOrder", locale),
+          close: getUiMessage("close", locale),
+          emptyCart: getUiMessage("emptyCart", locale),
+          each: getUiMessage("each", locale),
+          remove: getUiMessage("remove", locale),
+          subtotal: getUiMessage("subtotal", locale),
+          startOver: getUiMessage("startOver", locale),
+        }}
+        onClose={closeCartSheet}
+        onStartOver={handleStartOver}
+        onIncrease={(lineId) => {
+          const line = cartLines.find((entry) => entry.lineId === lineId);
+          if (!line) {
+            return;
+          }
+          setLineQuantity(restaurantSlug, lineId, line.quantity + 1);
+        }}
+        onDecrease={(lineId) => {
+          const line = cartLines.find((entry) => entry.lineId === lineId);
+          if (!line) {
+            return;
+          }
+          setLineQuantity(restaurantSlug, lineId, line.quantity - 1);
+        }}
+        onRemove={(lineId) => removeLine(restaurantSlug, lineId)}
+      />
+
+      {hasSocialFooter ? <SocialLinksFooter locale={locale} links={socialLinks} /> : null}
+
+      {hasMounted && totalItems > 0 ? (
+        <button
+          type="button"
+          onClick={openCartSheet}
+          className={`fixed left-1/2 z-50 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 rounded-2xl bg-zinc-900 px-4 py-3 text-start text-white shadow-lg active:scale-[0.995] ${cartBottomClass}`}
+        >
+          <p className="text-xs font-medium text-zinc-300">
+            {getUiMessage("softOrdering", locale)}
+          </p>
+          <p className="text-sm font-semibold">
+            {getUiMessage("viewOrder", locale)} ({totalItems}{" "}
+            {totalItems === 1
+              ? getUiMessage("itemSingular", locale)
+              : getUiMessage("itemPlural", locale)}) -{" "}
+            {formatCurrency(totalPrice, currency)}
+          </p>
+        </button>
+      ) : null}
+
+      {hasRestaurants ? (
+        <OwnerDrawer
+          locale={locale}
+          open={isOwnerDrawerOpen}
+          onClose={() => setIsOwnerDrawerOpen(false)}
+          restaurants={restaurants}
+          currentSlug={restaurantSlug}
+          menuPayload={menuPayloadState ?? menuPayload}
+          onSettingsSaved={handleOwnerSettingsSaved}
+          onSignOut={() => void handleSignOut()}
+        />
+      ) : null}
+    </div>
+  );
+}
+

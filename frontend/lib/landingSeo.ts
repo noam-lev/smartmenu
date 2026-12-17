@@ -29,6 +29,7 @@ export function landingMetadata(locale: LandingLocale): Metadata {
   const m = META[locale];
   const site = getSiteUrl();
   return {
+    metadataBase: new URL(site),
     title: m.title,
     description: m.description,
     alternates: {
