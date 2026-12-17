@@ -315,6 +315,11 @@ export function TafritoLandingPage({ initialLocale }: { initialLocale: LandingLo
   const router = useRouter();
   const switchLocale = (next: LandingLocale) => {
     document.cookie = `tf_lang=${next}; path=/; max-age=31536000; samesite=lax`;
+    try {
+      window.localStorage.setItem("tafrito_lang", next);
+    } catch {
+      /* storage unavailable */
+    }
     router.push(`/${next}`);
   };
   const [leadOpen, setLeadOpen] = useState(false);
