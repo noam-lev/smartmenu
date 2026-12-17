@@ -1,15 +1,31 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import { resolveWizardLang } from "./lib/resolveLang";
 import { createServerClientWithRequest } from "./utils/supabase/server";
 
 function isProtectedAdminRoute(pathname: string): boolean {
   return /^\/[^/]+\/admin(?:\/.*)?$/.test(pathname);
 }
 
+function isWizardRoute(pathname: string): boolean {
+  return pathname === "/start" || pathname.startsWith("/start/") || pathname === "/auth/reset";
+}
+
 export async function middleware(request: NextRequest) {
+  const requestHeaders = new Headers(request.headers);
+  if (isWizardRoute(request.nextUrl.pathname)) {
+    requestHeaders.set(
+      "x-tf-lang",
+      resolveWizardLang(
+        request.nextUrl.searchParams.get("lang"),
+        request.cookies.get("tf_lang")?.value,
+        request.headers.get("accept-language"),
+      ),
+    );
+  }
   const response = NextResponse.next({
     request: {
-      headers: request.headers,
+      headers: requestHeaders,
     },
   });
 
