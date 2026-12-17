@@ -1,0 +1,548 @@
+"use client";
+
+import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowUp,
+  Lock,
+  MoreHorizontal,
+  Plus,
+} from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { useTenantLocale } from "../../../context/TenantLocaleContext";
+import { useDialogs } from "../../../context/DialogProvider";
+import {
+  OwnerMenuError,
+  adminMenuHref,
+  createOwnerMenu,
+  deleteOwnerMenu,
+  duplicateOwnerMenu,
+  listOwnerMenus,
+  patchOwnerMenu,
+  reorderOwnerMenus,
+  setDefaultOwnerMenu,
+  type OwnerMenuRow,
+  type OwnerMenusList,
+} from "../../../lib/ownerMenusApi";
+import { tenantHref } from "../../../lib/tenantLocale";
+import type { Locale } from "../../../types/menu";
+import {
+  getLocalizedText,
+  getUiMessage,
+  getUiTemplate,
+  isRtlLocale,
+  type UiMessageKey,
+} from "../../../utils/i18n";
+import Modal from "../../ui/Modal";
+
+type Names = { he: string; en: string };
+type Dialog =
+  | { type: "add" }
+  | { type: "locked" }
+  | { type: "rename"; menu: OwnerMenuRow }
+  | { type: "duplicate"; menu: OwnerMenuRow };
+
+const EMPTY_NAMES: Names = { he: "", en: "" };
+
+function errorMessage(error: unknown, locale: Locale): string {
+  if (error instanceof OwnerMenuError) {
+    const map: Partial<Record<string, UiMessageKey>> = {
+      menu_limit: "ownerMenusErrorLimit",
+      menu_has_orders: "ownerMenusErrorOrders",
+      default_menu_rules: "ownerMenusErrorDefault",
+      invalid_default: "ownerMenusErrorDefault",
+      invalid_spec: "ownerMenusErrorNameRequired",
+      forbidden_plan: "ownerMenusLockedBody",
+    };
+    const key = map[error.code];
+    if (key) return getUiMessage(key, locale);
+  }
+  return getUiMessage("ownerMenusErrorGeneric", locale);
+}
+
+function namesPayload(names: Names): Partial<Record<Locale, string>> {
+  const out: Partial<Record<Locale, string>> = {};
+  if (names.he.trim()) out.he = names.he.trim();
+  if (names.en.trim()) out.en = names.en.trim();
+  return out;
+}
+
+export default function MenuManagementPage({ restaurantSlug }: { restaurantSlug: string }) {
+  const { locale } = useTenantLocale();
+  const { confirm, alert } = useDialogs();
+  const isRtl = isRtlLocale(locale);
+  const t = useCallback((key: UiMessageKey) => getUiMessage(key, locale), [locale]);
+
+  const [data, setData] = useState<OwnerMenusList | null>(null);
+  const [loadError, setLoadError] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [openActions, setOpenActions] = useState<string | null>(null);
+  const [dialog, setDialog] = useState<Dialog | null>(null);
+  const [names, setNames] = useState<Names>(EMPTY_NAMES);
+  const [kind, setKind] = useState<"rotation" | "parallel">("parallel");
+
+  const load = useCallback(async () => {
+    try {
+      setData(await listOwnerMenus(restaurantSlug));
+      setLoadError(false);
+    } catch {
+      setLoadError(true);
+    }
+  }, [restaurantSlug]);
+
+  // First load. The drawer's "+ Add menu" links here with ?add=1 to open the add dialog.
+  useEffect(() => {
+    let cancelled = false;
+    listOwnerMenus(restaurantSlug)
+      .then((list) => {
+        if (cancelled) return;
+        setData(list);
+        setLoadError(false);
+        const url = new URL(window.location.href);
+        if (url.searchParams.get("add") === "1") {
+          url.searchParams.delete("add");
+          window.history.replaceState(window.history.state, "", url);
+          setNames(EMPTY_NAMES);
+          setKind("parallel");
+          setDialog({ type: list.multi_menu ? "add" : "locked" });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setLoadError(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [restaurantSlug]);
+
+  const showError = useCallback(
+    (error: unknown) =>
+      alert({ title: getUiMessage("dialogErrorTitle", locale), message: errorMessage(error, locale) }),
+    [alert, locale],
+  );
+
+  const run = async (action: () => Promise<void>) => {
+    setBusy(true);
+    try {
+      await action();
+      await load();
+    } catch (error) {
+      await showError(error);
+      await load();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const menus = data?.menus ?? [];
+  const unlocked = data?.multi_menu === true;
+  const nameOf = (menu: OwnerMenuRow) =>
+    getLocalizedText({ ...menu, translations: menu.translations ?? undefined }, "name", locale);
+
+  const move = (index: number, delta: -1 | 1) => {
+    const next = [...menus];
+    const target = index + delta;
+    if (target < 0 || target >= next.length) return;
+    [next[index], next[target]] = [next[target], next[index]];
+    setData((prev) => (prev ? { ...prev, menus: next } : prev));
+    void run(() => reorderOwnerMenus(restaurantSlug, next.map((m) => m.slug)));
+  };
+
+  const openRename = (menu: OwnerMenuRow) => {
+    setNames({
+      he: (menu.translations?.he as { name?: string } | undefined)?.name ?? "",
+      en: (menu.translations?.en as { name?: string } | undefined)?.name ?? "",
+    });
+    setDialog({ type: "rename", menu });
+    setOpenActions(null);
+  };
+
+  const submitDialog = () => {
+    if (!dialog || dialog.type === "locked") return;
+    const payload = namesPayload(names);
+    if (dialog.type !== "duplicate" && Object.keys(payload).length === 0) {
+      void alert({
+        title: getUiMessage("dialogErrorTitle", locale),
+        message: t("ownerMenusErrorNameRequired"),
+      });
+      return;
+    }
+    const current = dialog;
+    setDialog(null);
+    void run(async () => {
+      if (current.type === "add") {
+        const created = await createOwnerMenu(restaurantSlug, { names: payload, kind });
+        window.location.href = tenantHref(adminMenuHref(restaurantSlug, created), locale);
+      } else if (current.type === "rename") {
+        await patchOwnerMenu(restaurantSlug, current.menu.slug, { names: payload });
+      } else {
+        await duplicateOwnerMenu(restaurantSlug, current.menu.slug, payload);
+      }
+    });
+  };
+
+  const toggleVisible = (menu: OwnerMenuRow) => {
+    setOpenActions(null);
+    void run(async () => {
+      await patchOwnerMenu(restaurantSlug, menu.slug, { isActive: !menu.is_active });
+    });
+  };
+
+  const makeDefault = (menu: OwnerMenuRow) => {
+    setOpenActions(null);
+    void run(async () => {
+      await setDefaultOwnerMenu(restaurantSlug, menu.slug);
+    });
+  };
+
+  const remove = async (menu: OwnerMenuRow) => {
+    setOpenActions(null);
+    const ok = await confirm({
+      title: t("ownerMenusDeleteTitle"),
+      message: getUiTemplate("ownerMenusDeleteBody", locale, { name: nameOf(menu) }),
+      variant: "danger",
+      confirmLabel: t("ownerMenusDelete"),
+      cancelLabel: t("ownerMenusCancel"),
+    });
+    if (!ok) return;
+    void run(() => deleteOwnerMenu(restaurantSlug, menu.slug));
+  };
+
+  const adminHref = tenantHref(`/${encodeURIComponent(restaurantSlug)}/admin`, locale);
+
+  return (
+    <main
+      dir={isRtl ? "rtl" : "ltr"}
+      lang={locale}
+      className="mx-auto min-h-[100dvh] max-w-2xl bg-white px-4 pb-16 pt-4"
+    >
+      <a
+        href={adminHref}
+        className="inline-flex min-h-[44px] items-center gap-1.5 text-sm font-semibold text-zinc-600 hover:text-zinc-900"
+      >
+        <ArrowLeft className={`h-4 w-4 ${isRtl ? "rotate-180" : ""}`} aria-hidden />
+        {t("ownerMenusBack")}
+      </a>
+
+      <div className="mt-2 flex items-center justify-between gap-3">
+        <h1 className="text-xl font-bold text-zinc-900">{t("ownerMenusPageTitle")}</h1>
+        <button
+          type="button"
+          disabled={!data || busy}
+          onClick={() => {
+            setNames(EMPTY_NAMES);
+            setKind("parallel");
+            setDialog({ type: unlocked ? "add" : "locked" });
+          }}
+          className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-xl px-3 text-sm font-semibold disabled:opacity-60 ${
+            unlocked
+              ? "bg-zinc-900 text-white hover:bg-zinc-800"
+              : "border border-zinc-200 bg-zinc-50 text-zinc-500 hover:bg-zinc-100"
+          }`}
+        >
+          {unlocked ? <Plus className="h-4 w-4" aria-hidden /> : <Lock className="h-4 w-4" aria-hidden />}
+          {t("ownerMenusAdd")}
+        </button>
+      </div>
+      <p className="mt-1 text-sm text-zinc-500">{t("ownerMenusPageHint")}</p>
+      {data && !unlocked && menus.length > 1 ? (
+        <p className="mt-3 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800">
+          {t("ownerMenusLockedPlanNote")}
+        </p>
+      ) : null}
+
+      {loadError ? (
+        <p className="mt-6 rounded-xl bg-red-50 px-3 py-3 text-sm text-red-700">
+          {t("ownerMenusLoadError")}
+        </p>
+      ) : null}
+
+      <ul className="mt-4 flex flex-col gap-2">
+        {menus.map((menu, index) => {
+          const readOnly = !unlocked && !menu.is_default;
+          const actionsOpen = openActions === menu.id;
+          return (
+            <li
+              key={menu.id}
+              className={`rounded-2xl border px-3 py-2 ${
+                menu.is_active ? "border-zinc-200 bg-white" : "border-zinc-200 bg-zinc-50"
+              }`}
+            >
+              <div className="flex items-center gap-2">
+                {unlocked && menus.length > 1 ? (
+                  <div className="flex shrink-0 flex-col">
+                    <button
+                      type="button"
+                      aria-label={t("ownerMenusMoveUp")}
+                      disabled={index === 0 || busy}
+                      onClick={() => move(index, -1)}
+                      className="flex h-6 w-8 items-center justify-center rounded text-zinc-500 hover:bg-zinc-100 disabled:opacity-30"
+                    >
+                      <ArrowUp className="h-4 w-4" aria-hidden />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={t("ownerMenusMoveDown")}
+                      disabled={index === menus.length - 1 || busy}
+                      onClick={() => move(index, 1)}
+                      className="flex h-6 w-8 items-center justify-center rounded text-zinc-500 hover:bg-zinc-100 disabled:opacity-30"
+                    >
+                      <ArrowDown className="h-4 w-4" aria-hidden />
+                    </button>
+                  </div>
+                ) : null}
+                <a
+                  href={tenantHref(adminMenuHref(restaurantSlug, menu), locale)}
+                  className={`min-w-0 flex-1 py-2 ${menu.is_active ? "text-zinc-900" : "text-zinc-500"}`}
+                >
+                  <span className="block truncate text-sm font-semibold">{nameOf(menu)}</span>
+                  <span className="mt-1 flex flex-wrap gap-1">
+                    {menu.is_default ? (
+                      <span className="rounded-full bg-zinc-900 px-2 py-0.5 text-[10px] font-semibold text-white">
+                        {t("ownerMenusDefaultBadge")}
+                      </span>
+                    ) : null}
+                    <span className="rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-semibold text-sky-700">
+                      {menu.kind === "parallel" ? t("ownerMenusKindExtra") : t("ownerMenusKindMain")}
+                    </span>
+                    {!menu.is_active ? (
+                      <span className="rounded-full bg-zinc-200 px-2 py-0.5 text-[10px] font-semibold text-zinc-600">
+                        {t("ownerMenusHiddenBadge")}
+                      </span>
+                    ) : null}
+                    {readOnly ? (
+                      <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                        <Lock className="h-3 w-3" aria-hidden />
+                        {t("ownerMenusLockedBadge")}
+                      </span>
+                    ) : null}
+                  </span>
+                </a>
+                <button
+                  type="button"
+                  aria-label={t("ownerMenusActions")}
+                  aria-expanded={actionsOpen}
+                  onClick={() => setOpenActions(actionsOpen ? null : menu.id)}
+                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-zinc-600 hover:bg-zinc-100"
+                >
+                  <MoreHorizontal className="h-5 w-5" aria-hidden />
+                </button>
+              </div>
+
+              {actionsOpen ? (
+                <div className="mt-1 flex flex-col border-t border-zinc-100 pt-1 text-sm">
+                  <ActionLink href={tenantHref(adminMenuHref(restaurantSlug, menu), locale)}>
+                    {t("ownerMenusEdit")}
+                  </ActionLink>
+                  <ActionButton disabled={busy || readOnly} onClick={() => openRename(menu)}>
+                    {t("ownerMenusRename")}
+                  </ActionButton>
+                  <ActionButton
+                    disabled={busy || readOnly || (menu.is_default && menu.is_active)}
+                    onClick={() => toggleVisible(menu)}
+                    hint={menu.is_default && menu.is_active ? t("ownerMenusHideDefaultHint") : undefined}
+                  >
+                    {menu.is_active ? t("ownerMenusHide") : t("ownerMenusShow")}
+                  </ActionButton>
+                  {unlocked ? (
+                    <>
+                      <ActionButton
+                        disabled={busy || (data?.can_add ?? false) === false}
+                        onClick={() => {
+                          setNames(EMPTY_NAMES);
+                          setDialog({ type: "duplicate", menu });
+                          setOpenActions(null);
+                        }}
+                        hint={t("ownerMenusDuplicateHint")}
+                      >
+                        {t("ownerMenusDuplicate")}
+                      </ActionButton>
+                      <ActionButton
+                        disabled={busy || menu.is_default || !menu.is_active || menu.kind === "parallel"}
+                        onClick={() => makeDefault(menu)}
+                      >
+                        {t("ownerMenusMakeDefault")}
+                      </ActionButton>
+                      <ActionButton
+                        danger
+                        disabled={busy || menu.is_default}
+                        onClick={() => void remove(menu)}
+                        hint={menu.is_default ? t("ownerMenusDeleteDefaultHint") : undefined}
+                      >
+                        {t("ownerMenusDelete")}
+                      </ActionButton>
+                    </>
+                  ) : null}
+                </div>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+
+      <Modal open={dialog !== null} onBackdropPointerDown={() => setDialog(null)} ariaLabel={t("ownerMenusAddTitle")}>
+        <div dir={isRtl ? "rtl" : "ltr"} lang={locale} className="text-start">
+          {dialog?.type === "locked" ? (
+            <>
+              <h2 className="flex items-center gap-2 text-lg font-bold text-zinc-900">
+                <Lock className="h-5 w-5" aria-hidden />
+                {t("ownerMenusLockedTitle")}
+              </h2>
+              <p className="mt-2 text-sm leading-5 text-zinc-600">{t("ownerMenusLockedBody")}</p>
+              <button
+                type="button"
+                onClick={() => setDialog(null)}
+                className="mt-5 min-h-[44px] w-full rounded-full bg-zinc-900 text-sm font-semibold text-white"
+              >
+                {t("ownerMenusLockedClose")}
+              </button>
+            </>
+          ) : dialog ? (
+            <>
+              <h2 className="text-lg font-bold text-zinc-900">
+                {dialog.type === "add"
+                  ? t("ownerMenusAddTitle")
+                  : dialog.type === "rename"
+                    ? t("ownerMenusRenameTitle")
+                    : t("ownerMenusDuplicateTitle")}
+              </h2>
+              {dialog.type === "duplicate" ? (
+                <p className="mt-1 text-sm text-zinc-500">{t("ownerMenusDuplicateHint")}</p>
+              ) : null}
+              <label className="mt-4 block text-sm font-medium text-zinc-700">
+                {t("ownerMenusNameHe")}
+                <input
+                  value={names.he}
+                  onChange={(event) => setNames({ ...names, he: event.target.value })}
+                  dir="rtl"
+                  maxLength={80}
+                  className="mt-1 block min-h-[44px] w-full rounded-xl border border-zinc-300 px-3 text-base"
+                />
+              </label>
+              <label className="mt-3 block text-sm font-medium text-zinc-700">
+                {t("ownerMenusNameEn")}
+                <input
+                  value={names.en}
+                  onChange={(event) => setNames({ ...names, en: event.target.value })}
+                  dir="ltr"
+                  maxLength={80}
+                  className="mt-1 block min-h-[44px] w-full rounded-xl border border-zinc-300 px-3 text-base"
+                />
+              </label>
+
+              {dialog.type === "add" ? (
+                <fieldset className="mt-4">
+                  <legend className="text-sm font-medium text-zinc-700">{t("ownerMenusAddKindLabel")}</legend>
+                  <div className="mt-2 grid gap-2">
+                    <KindCard
+                      selected={kind === "rotation"}
+                      onSelect={() => setKind("rotation")}
+                      title={t("ownerMenusKindRotationTitle")}
+                      body={t("ownerMenusKindRotationBody")}
+                      note={kind === "rotation" ? t("ownerMenusKindRotationNote") : undefined}
+                    />
+                    <KindCard
+                      selected={kind === "parallel"}
+                      onSelect={() => setKind("parallel")}
+                      title={t("ownerMenusKindParallelTitle")}
+                      body={t("ownerMenusKindParallelBody")}
+                    />
+                  </div>
+                </fieldset>
+              ) : null}
+
+              <div className={`mt-5 flex gap-2 ${isRtl ? "flex-row-reverse" : ""}`}>
+                <button
+                  type="button"
+                  onClick={() => setDialog(null)}
+                  className="min-h-[44px] flex-1 rounded-full border border-zinc-300 bg-white text-sm font-semibold text-zinc-800"
+                >
+                  {t("ownerMenusCancel")}
+                </button>
+                <button
+                  type="button"
+                  onClick={submitDialog}
+                  className="min-h-[44px] flex-1 rounded-full bg-zinc-900 text-sm font-semibold text-white"
+                >
+                  {dialog.type === "add"
+                    ? t("ownerMenusAddCreate")
+                    : dialog.type === "rename"
+                      ? t("ownerMenusSave")
+                      : t("ownerMenusDuplicate")}
+                </button>
+              </div>
+            </>
+          ) : null}
+        </div>
+      </Modal>
+    </main>
+  );
+}
+
+function ActionLink({ href, children }: { href: string; children: React.ReactNode }) {
+  return (
+    <a href={href} className="min-h-[44px] rounded-lg px-2 py-3 text-start font-medium text-zinc-800 hover:bg-zinc-100">
+      {children}
+    </a>
+  );
+}
+
+function ActionButton({
+  children,
+  onClick,
+  disabled,
+  danger,
+  hint,
+}: {
+  children: React.ReactNode;
+  onClick: () => void;
+  disabled?: boolean;
+  danger?: boolean;
+  hint?: string;
+}) {
+  return (
+    <div>
+      <button
+        type="button"
+        onClick={onClick}
+        disabled={disabled}
+        className={`min-h-[44px] w-full rounded-lg px-2 py-3 text-start font-medium hover:bg-zinc-100 disabled:opacity-40 disabled:hover:bg-transparent ${
+          danger ? "text-red-600" : "text-zinc-800"
+        }`}
+      >
+        {children}
+      </button>
+      {hint && disabled ? <p className="px-2 pb-2 text-xs text-zinc-500">{hint}</p> : null}
+    </div>
+  );
+}
+
+function KindCard({
+  selected,
+  onSelect,
+  title,
+  body,
+  note,
+}: {
+  selected: boolean;
+  onSelect: () => void;
+  title: string;
+  body: string;
+  note?: string;
+}) {
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={selected}
+      onClick={onSelect}
+      className={`rounded-2xl border-2 px-3 py-3 text-start ${
+        selected ? "border-zinc-900 bg-zinc-50" : "border-zinc-200 bg-white"
+      }`}
+    >
+      <span className="block text-sm font-bold text-zinc-900">{title}</span>
+      <span className="mt-1 block text-xs leading-5 text-zinc-600">{body}</span>
+      {note ? <span className="mt-2 block rounded-lg bg-amber-50 px-2 py-1 text-xs text-amber-800">{note}</span> : null}
+    </button>
+  );
+}

@@ -11,6 +11,9 @@ const TEXT = {
     summary: (c: number, i: number) => `${c} categories, ${i} items`,
     addCategory: "Category",
     addItem: "Add item",
+    catOne: "Category name",
+    itemOne: "Dish name",
+    descOne: "Description (optional)",
     catEn: "Category (EN)",
     catHe: "(HE) קטגוריה",
     itemEn: "Item (EN)",
@@ -32,6 +35,9 @@ const TEXT = {
     summary: (c: number, i: number) => `${c} קטגוריות, ${i} מנות`,
     addCategory: "קטגוריה",
     addItem: "הוספת מנה",
+    catOne: "שם הקטגוריה",
+    itemOne: "שם המנה",
+    descOne: "תיאור (לא חובה)",
     catEn: "שם הקטגוריה באנגלית",
     catHe: "שם הקטגוריה בעברית",
     itemEn: "שם המנה באנגלית",
@@ -135,15 +141,21 @@ export default function ParsedMenuEditor({
   onChange,
   onUploadImage,
   lang = "en",
+  fields = "both",
   currencySymbol,
 }: {
   menu: ParsedMenu;
   onChange: (menu: ParsedMenu) => void;
   onUploadImage?: (file: File) => Promise<string>;
   lang?: Lang;
+  /** Which menu language(s) to edit. Single-language menus hide the other language's inputs. */
+  fields?: "both" | Lang;
   currencySymbol?: string;
 }) {
   const t = TEXT[lang];
+  const showEn = fields !== "he";
+  const showHe = fields !== "en";
+  const single = fields !== "both";
   const [collapsed, setCollapsed] = useState<Record<number, boolean>>({});
   const [uploading, setUploading] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -198,21 +210,21 @@ export default function ParsedMenuEditor({
                 >
                   {closed ? <ChevronDown className="h-4 w-4" /> : <ChevronUp className="h-4 w-4" />}
                 </button>
-                <div className="grid flex-1 gap-2 sm:grid-cols-2">
-                  <input
+                <div className={`grid flex-1 gap-2 ${single ? "" : "sm:grid-cols-2"}`}>
+                  {showEn && <input
                     value={cat.name_en}
                     onChange={(e) => updateCategory(ci, (c) => ({ ...c, name_en: e.target.value }))}
-                    placeholder={t.catEn}
+                    placeholder={single ? t.catOne : t.catEn}
                     dir="ltr"
                     className={`${input} font-medium`}
-                  />
-                  <input
+                  />}
+                  {showHe && <input
                     dir="rtl"
                     value={cat.name_he}
                     onChange={(e) => updateCategory(ci, (c) => ({ ...c, name_he: e.target.value }))}
-                    placeholder={t.catHe}
+                    placeholder={single ? t.catOne : t.catHe}
                     className={`${input} font-medium`}
-                  />
+                  />}
                 </div>
                 <div className="flex shrink-0 flex-col sm:flex-row">
                   <button type="button" disabled={ci === 0} onClick={() => setCategories(move(menu.categories, ci, ci - 1))} className={iconBtn} aria-label={t.up}>
@@ -246,15 +258,15 @@ export default function ParsedMenuEditor({
                             onClear={() => updateItem(ci, ii, (it) => ({ ...it, image_url: null }))}
                           />
                         )}
-                        <div className="grid min-w-0 flex-1 gap-2 sm:grid-cols-[1fr_1fr_6rem]">
-                          <div className="space-y-1.5">
-                            <input value={item.name_en} dir="ltr" onChange={(e) => updateItem(ci, ii, (it) => ({ ...it, name_en: e.target.value }))} placeholder={t.itemEn} className={`${input} font-semibold`} />
-                            <input value={item.description_en ?? ""} dir="ltr" onChange={(e) => updateItem(ci, ii, (it) => ({ ...it, description_en: e.target.value || null }))} placeholder={t.descEn} className={`${input} py-1.5 text-xs text-zinc-600`} />
-                          </div>
-                          <div className="space-y-1.5">
-                            <input dir="rtl" value={item.name_he} onChange={(e) => updateItem(ci, ii, (it) => ({ ...it, name_he: e.target.value }))} placeholder={t.itemHe} className={`${input} font-semibold`} />
-                            <input dir="rtl" value={item.description_he ?? ""} onChange={(e) => updateItem(ci, ii, (it) => ({ ...it, description_he: e.target.value || null }))} placeholder={t.descHe} className={`${input} py-1.5 text-xs text-zinc-600`} />
-                          </div>
+                        <div className={`grid min-w-0 flex-1 gap-2 ${single ? "sm:grid-cols-[1fr_6rem]" : "sm:grid-cols-[1fr_1fr_6rem]"}`}>
+                          {showEn && <div className="space-y-1.5">
+                            <input value={item.name_en} dir="ltr" onChange={(e) => updateItem(ci, ii, (it) => ({ ...it, name_en: e.target.value }))} placeholder={single ? t.itemOne : t.itemEn} className={`${input} font-semibold`} />
+                            <input value={item.description_en ?? ""} dir="ltr" onChange={(e) => updateItem(ci, ii, (it) => ({ ...it, description_en: e.target.value || null }))} placeholder={single ? t.descOne : t.descEn} className={`${input} py-1.5 text-xs text-zinc-600`} />
+                          </div>}
+                          {showHe && <div className="space-y-1.5">
+                            <input dir="rtl" value={item.name_he} onChange={(e) => updateItem(ci, ii, (it) => ({ ...it, name_he: e.target.value }))} placeholder={single ? t.itemOne : t.itemHe} className={`${input} font-semibold`} />
+                            <input dir="rtl" value={item.description_he ?? ""} onChange={(e) => updateItem(ci, ii, (it) => ({ ...it, description_he: e.target.value || null }))} placeholder={single ? t.descOne : t.descHe} className={`${input} py-1.5 text-xs text-zinc-600`} />
+                          </div>}
                           <label className="flex items-center gap-1 sm:self-start">
                             <span className="sr-only">{t.price}</span>
                             <input

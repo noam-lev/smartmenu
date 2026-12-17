@@ -76,6 +76,8 @@ import { menuPath } from "@/lib/menuPath";
 
 type AdminMenuPageProps = {
   restaurantSlug?: string;
+  /** Menu being edited (`?menu=`); omitted = the restaurant's default menu. */
+  menuSlug?: string | null;
 };
 
 type SortableCategorySectionProps = {
@@ -106,7 +108,15 @@ function SortableCategorySection({ categoryId, children }: SortableCategorySecti
   );
 }
 
-export function TenantAdminPage({ restaurantSlug = "yossis-hummus" }: AdminMenuPageProps) {
+export function TenantAdminPage({
+  restaurantSlug = "yossis-hummus",
+  menuSlug = null,
+}: AdminMenuPageProps) {
+  // Renaming a menu can change its URL slug; keep calls pointed at the new one.
+  const menuSlugRef = useRef<string | null>(menuSlug);
+  useEffect(() => {
+    menuSlugRef.current = menuSlug;
+  }, [menuSlug]);
   const [menuPayload, setMenuPayload] = useState<FatMenuPayload | null>(null);
   const [isMenuLoading, setIsMenuLoading] = useState(true);
   const [menuError, setMenuError] = useState<string | null>(null);
@@ -223,7 +233,12 @@ export function TenantAdminPage({ restaurantSlug = "yossis-hummus" }: AdminMenuP
     setIsMenuNameSaving(true);
 
     try {
-      const updated = await updateMenu(restaurantSlug, locale, { translations: changes });
+      const updated = await updateMenu(
+        restaurantSlug,
+        locale,
+        { translations: changes },
+        menuSlugRef.current,
+      );
       setMenuPayload((prev) =>
         prev
           ? {
@@ -241,7 +256,15 @@ export function TenantAdminPage({ restaurantSlug = "yossis-hummus" }: AdminMenuP
       patchMenuInList(updated.id, {
         name: updated.name,
         translations: updated.translations,
+        slug: updated.slug,
       });
+      if (menuSlugRef.current && updated.slug && updated.slug !== menuSlugRef.current) {
+        // The URL slug follows the name: keep ?menu= valid for reloads and later calls.
+        menuSlugRef.current = updated.slug;
+        const url = new URL(window.location.href);
+        url.searchParams.set("menu", updated.slug);
+        window.history.replaceState(window.history.state, "", url);
+      }
       setIsMenuNameEditorOpen(false);
     } catch (error) {
       setMenuPayload(previousPayload);
@@ -260,7 +283,7 @@ export function TenantAdminPage({ restaurantSlug = "yossis-hummus" }: AdminMenuP
   };
 
   const refreshMenuForDrawer = useCallback(async () => {
-    const data = await fetchOwnerMenu(restaurantSlug);
+    const data = await fetchOwnerMenu(restaurantSlug, menuSlugRef.current);
     setMenuPayload(data);
     setEditingItem((prev) => {
       if (!prev) {
@@ -296,7 +319,7 @@ export function TenantAdminPage({ restaurantSlug = "yossis-hummus" }: AdminMenuP
         setIsMenuLoading(true);
         setMenuError(null);
 
-        const data = await fetchOwnerMenu(restaurantSlug);
+        const data = await fetchOwnerMenu(restaurantSlug, menuSlug);
 
         if (!isMounted) {
           return;
@@ -326,7 +349,7 @@ export function TenantAdminPage({ restaurantSlug = "yossis-hummus" }: AdminMenuP
     return () => {
       isMounted = false;
     };
-  }, [restaurantSlug, applyServerDefaultLocale]);
+  }, [restaurantSlug, menuSlug, applyServerDefaultLocale]);
 
   useEffect(() => {
     const sections = categories
@@ -495,6 +518,7 @@ export function TenantAdminPage({ restaurantSlug = "yossis-hummus" }: AdminMenuP
           name: payload.name,
           locale: payload.locale,
           header_color: payload.header_color,
+          menuSlug: menuSlugRef.current,
         });
         setMenuPayload((prev) => {
           if (!prev) {
@@ -923,6 +947,7 @@ export function TenantAdminPage({ restaurantSlug = "yossis-hummus" }: AdminMenuP
       await reorderCategories(
         restaurantSlug,
         normalizedNext.map((category) => category.id),
+        menuSlugRef.current,
       );
     } catch (error) {
       setMenuPayload(previousPayload);

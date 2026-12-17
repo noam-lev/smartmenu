@@ -130,3 +130,22 @@ def test_paying_restaurants_are_never_touched(client, fake_db, monkeypatch) -> N
     sub["status"] = "grace"
     r = client.patch("/api/owner/alpha/categories/x", json={}, headers=auth(OWNER_A))
     assert r.status_code != 403
+
+
+def test_lifecycle_email_uses_owner_profile_locale(fake_db, monkeypatch) -> None:
+    _add_trial(fake_db, "alpha", NOW - timedelta(hours=1))
+    sent: list[str] = []
+
+    async def send(to, subject, text):
+        sent.append(subject)
+
+    async def emails(self, restaurant_id):
+        return ["owner@x.com"]
+
+    async def locale(self, restaurant_id):
+        return "en"
+
+    monkeypatch.setattr(LifecycleStore, "owner_emails", emails)
+    monkeypatch.setattr(LifecycleStore, "owner_locale", locale)
+    asyncio.run(run_lifecycle(LifecycleStore(fake_db), send, NOW))
+    assert sent and "trial ended" in sent[0]

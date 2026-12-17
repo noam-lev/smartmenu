@@ -190,3 +190,14 @@ def test_timezone_setting_is_validated(client, fake_db) -> None:
     reset = client.patch("/api/owner/alpha/restaurant", json={"timezone": None}, headers=H)
     assert reset.status_code == 200
     assert "timezone" not in next(r for r in fake_db.tables["restaurants"] if r["id"] == "rest-A")["settings"]
+
+
+def test_my_restaurants_reports_menu_plan_flags(client, fake_db) -> None:
+    # The fake client does not model PostgREST embeds, so put the embedded rows in by hand.
+    restaurant = next(r for r in fake_db.tables["restaurants"] if r["id"] == "rest-A")
+    restaurant["subscriptions"] = [{"plan_tier": "pro", "created_at": "2026-01-01"}]
+    row = client.get("/api/owner/me/restaurants", headers=H).json()["restaurants"][0]
+    assert row["multi_menu"] is False and row["max_menus"] == 1
+    restaurant["subscriptions"].append({"plan_tier": "enterprise", "created_at": "2026-06-01"})
+    row = client.get("/api/owner/me/restaurants", headers=H).json()["restaurants"][0]
+    assert row["multi_menu"] is True and row["max_menus"] == 10

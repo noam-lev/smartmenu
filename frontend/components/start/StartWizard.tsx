@@ -3,8 +3,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useAuthUser } from "../../hooks/useAuthUser";
+import { START_TEXT } from "../../lib/startI18n";
+import { setStartLang, useStartLang } from "../../lib/startLang";
 import { compressImagesForUpload } from "../../lib/compressImage";
 import BannerPicker from "./BannerPicker";
+import ChefLoader from "./ChefLoader";
 import { isImageFile, isPdfFile } from "../../lib/menuFileUtils";
 import {
   OnboardingError,
@@ -28,7 +31,6 @@ import ParsedMenuEditor from "../ParsedMenuEditor";
 import AuthPanel from "./AuthPanel";
 import Turnstile, { TURNSTILE_SITE_KEY } from "./Turnstile";
 
-const STEPS = ["פרטים", "צילום", "סריקה", "בדיקה", "מוכן"] as const;
 const MAX_FILES = 7;
 const card = "rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm sm:p-6";
 const input = "w-full rounded-xl border border-zinc-300 px-3 py-2.5 text-sm outline-none ring-zinc-400 focus:ring-2";
@@ -51,6 +53,9 @@ function stepFor(d: Draft | null): number {
 
 export default function StartWizard({ draftId }: { draftId?: string }) {
   const { userId, isLoading } = useAuthUser();
+  const lang = useStartLang();
+  const t = START_TEXT[lang];
+  const rtl = lang === "he";
   const [status, setStatus] = useState<OnboardingStatus | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [loaded, setLoaded] = useState(!draftId);
@@ -60,16 +65,27 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
 
   // details
   const [name, setName] = useState("");
-  const [slug, setSlug] = useState("");
-  const [slugTouched, setSlugTouched] = useState(false);
+  const [slugOverride, setSlugOverride] = useState<string | null>(null);
+  const [slugEditing, setSlugEditing] = useState(false);
   const [slugHint, setSlugHint] = useState<string | null>(null);
-  const [locale, setLocale] = useState<"he" | "en">("he");
-  const [currency, setCurrency] = useState("ILS");
+  const [fallbackSlug] = useState(() => `menu-${Math.random().toString(36).slice(2, 6)}`);
+  const [localeChoice, setLocaleChoice] = useState<"he" | "en" | null>(null);
+  const [currencyChoice, setCurrencyChoice] = useState<string | null>(null);
+  // Defaults follow the visitor's language until they choose otherwise.
+  const locale = localeChoice ?? lang;
+  const currency = currencyChoice ?? (lang === "he" ? "ILS" : "USD");
+  const slug = slugOverride ?? (slugFromName(name) || fallbackSlug);
   const [terms, setTerms] = useState(false);
   // photos
   const [files, setFiles] = useState<File[]>([]);
   const [captcha, setCaptcha] = useState<string | null>(null);
   const [captchaReset, setCaptchaReset] = useState(0);
+
+  // The landing page passes ?plan=starter|pro|enterprise; keep it for the payments stage.
+  useEffect(() => {
+    const plan = new URLSearchParams(window.location.search).get("plan");
+    if (plan && ["starter", "pro", "enterprise"].includes(plan)) localStorage.setItem("tafrito_plan", plan);
+  }, []);
 
   const nextPath = draftId ? `/start/${draftId}` : "/start";
   const step = published ? 4 : stepFor(draft);
@@ -77,10 +93,9 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
   const applyDraft = useCallback((d: Draft) => {
     setDraft(d);
     setName(d.restaurant_name);
-    setSlug(d.slug);
-    setSlugTouched(true);
-    setLocale(d.default_locale);
-    setCurrency(d.currency);
+    setSlugOverride(d.slug);
+    setLocaleChoice(d.default_locale);
+    setCurrencyChoice(d.currency);
   }, []);
 
   // Load status (and the draft when resuming) once signed in.
@@ -94,12 +109,13 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
         setStatus(s);
         if (d) applyDraft(d);
       } catch (e) {
-        if (!cancelled) setError(e instanceof OnboardingError && e.reason === "draft_not_found" ? "הטיוטה לא נמצאה." : errorMessage(e));
+        if (!cancelled) setError(e instanceof OnboardingError && e.reason === "draft_not_found" ? t.draftNotFound : errorMessage(e, lang));
       } finally {
         if (!cancelled) setLoaded(true);
       }
     })();
     return () => { cancelled = true; };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userId, draftId, applyDraft]);
 
   // Poll while a parse runs in the background.
@@ -116,23 +132,18 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
   // Slug check, debounced.
   useEffect(() => {
     if (draft || !userId || slug.length < 3) return;
-    const t = setTimeout(() => {
+    const timer = setTimeout(() => {
       checkSlug(slug)
         .then((r) => setSlugHint(r.available ? "ok" : r.suggestions.length ? `taken:${r.suggestions.join(",")}` : r.reason ?? "taken"))
         .catch(() => setSlugHint(null));
     }, 500);
-    return () => clearTimeout(t);
+    return () => clearTimeout(timer);
   }, [slug, userId, draft]);
-
-  const onName = (v: string) => {
-    setName(v);
-    if (!slugTouched) setSlug(slugFromName(v));
-  };
 
   async function guarded(fn: () => Promise<void>) {
     setError(null);
     setBusy(true);
-    try { await fn(); } catch (e) { setError(errorMessage(e)); } finally { setBusy(false); }
+    try { await fn(); } catch (e) { setError(errorMessage(e, lang)); } finally { setBusy(false); }
   }
 
   const submitDetails = () =>
@@ -141,7 +152,7 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
         applyDraft(await patchDraft(draft.id, { restaurant_name: name, slug, default_locale: locale, currency }));
         return;
       }
-      const d = await createDraft({ restaurant_name: name, slug, default_locale: locale, currency, accept_terms: terms });
+      const d = await createDraft({ restaurant_name: name, slug, default_locale: locale, currency, accept_terms: terms, ui_lang: lang });
       applyDraft(d);
       window.history.replaceState(null, "", `/start/${d.id}`);
     });
@@ -150,9 +161,9 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
     const next = Array.from(list ?? []);
     const pdf = next.filter(isPdfFile);
     const imgs = next.filter(isImageFile);
-    if (pdf.length + imgs.length !== next.length) return setError("אפשר להעלות תמונות או קובץ PDF אחד.");
-    if (pdf.length > 1 || (pdf.length && imgs.length)) return setError("העלו קובץ PDF אחד או עד 7 תמונות, לא את שניהם.");
-    if (imgs.length > MAX_FILES) return setError("אפשר להעלות עד 7 תמונות.");
+    if (pdf.length + imgs.length !== next.length) return setError(t.badFileType);
+    if (pdf.length > 1 || (pdf.length && imgs.length)) return setError(t.mixedFiles);
+    if (imgs.length > MAX_FILES) return setError(t.tooManyImages);
     setError(null);
     setFiles(next);
   };
@@ -187,7 +198,7 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
     try {
       return await uploadDraftMedia(draft.id, ready);
     } catch (e) {
-      throw new Error(errorMessage(e));
+      throw new Error(errorMessage(e, lang));
     }
   };
 
@@ -227,7 +238,7 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
           .filter((c) => (c.name_he.trim() || c.name_en.trim()) && c.items.length)
           .map((c) => ({ ...c, name_he: c.name_he.trim() || c.name_en.trim() })),
       };
-      if (!clean.categories.length) throw new Error("הוסיפו לפחות קטגוריה אחת עם מנה אחת.");
+      if (!clean.categories.length) throw new Error(t.addCategoryFirst);
       await patchDraft(draft.id, { parsed_menu: clean });
       setPublished(await publishDraft(draft.id));
     });
@@ -237,33 +248,34 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
   const slugBad = checkable && slugHint !== null && slugHint !== "ok";
   const detailsOk = name.trim() && slug.length >= 3 && !slugBad && (draft || terms);
 
+  const linkOpen = slugEditing || slugBad;
+  const qs = `?lang=${lang}`;
+
   // ------------------------------------------------------------------- render
   let body: React.ReactNode;
   if (isLoading || (userId && !loaded)) {
-    body = <p className="text-center text-sm text-zinc-500">טוען…</p>;
+    body = <p className="text-center text-sm text-zinc-500">{t.loading}</p>;
   } else if (!userId) {
     body = (
       <div className={card}>
-        <h1 className="text-xl font-bold text-zinc-900">פותחים תפריט דיגיטלי בחינם</h1>
-        <p className="mt-1 mb-5 text-sm text-zinc-600">צלמו את התפריט, ובכמה דקות הוא באוויר. 30 יום ניסיון, בלי כרטיס אשראי.</p>
-        <AuthPanel nextPath={nextPath} />
+        <h1 className="text-xl font-bold text-zinc-900">{t.authTitle}</h1>
+        <p className="mt-1 mb-5 text-sm text-zinc-600">{t.authSubtitle}</p>
+        <AuthPanel nextPath={nextPath} lang={lang} />
       </div>
     );
   } else if (status && !status.can_create && !draft) {
     body = (
       <div className={card}>
-        <p className="text-sm text-zinc-700">הגעתם למספר המסעדות המותר בחשבון ({status.max_restaurants}). לפתיחת מסעדה נוספת צרו קשר.</p>
-        <Link href="/" className="mt-3 inline-block text-sm underline">חזרה לאתר</Link>
+        <p className="text-sm text-zinc-700">{t.limitReached(status.max_restaurants)}</p>
+        <Link href="/" className="mt-3 inline-block text-sm underline">{t.backToSite}</Link>
       </div>
     );
-  } else if (step === 0 || step === 1 && !draft) {
-    body = null;
   }
 
   const content = body ?? (
     <>
-      <nav aria-label="התקדמות" className="mb-4 flex flex-wrap gap-x-3 gap-y-1 text-xs">
-        {STEPS.map((label, i) => (
+      <nav aria-label={t.progress} className="mb-4 flex flex-wrap gap-x-3 gap-y-1 text-xs">
+        {t.steps.map((label, i) => (
           <span key={label} className={i === step ? "font-bold text-zinc-900" : i < step ? "text-zinc-600" : "text-zinc-400"}>
             {i + 1}. {label}
           </span>
@@ -272,60 +284,70 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
       <div className={card}>
         {step <= 0 && (
           <div className="space-y-4">
-            <h1 className="text-lg font-semibold text-zinc-900">פרטי המסעדה</h1>
+            <h1 className="text-lg font-semibold text-zinc-900">{t.detailsTitle}</h1>
             <label className="block text-sm font-medium text-zinc-700">
-              שם המסעדה
-              <input value={name} onChange={(e) => onName(e.target.value)} maxLength={80} className={`${input} mt-1`} />
+              {t.restaurantName}
+              <input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} className={`${input} mt-1`} />
             </label>
-            <label className="block text-sm font-medium text-zinc-700">
-              כתובת התפריט
-              <div dir="ltr" className="mt-1 flex items-center gap-1 text-sm text-zinc-500">
-                <span>tafrito.com/restaurants/</span>
-                <input
-                  value={slug}
-                  onChange={(e) => { setSlugTouched(true); setSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "")); }}
-                  maxLength={40}
-                  placeholder="my-restaurant"
-                  className={input}
-                />
+            <div className="text-sm font-medium text-zinc-700">
+              {t.linkLabel}
+              <div dir="ltr" className="mt-1 flex items-center gap-2 text-sm text-zinc-500">
+                <span className="shrink-0">tafrito.com/restaurants/</span>
+                {linkOpen ? (
+                  <input
+                    value={slug}
+                    onChange={(e) => setSlugOverride(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ""))}
+                    maxLength={40}
+                    className={input}
+                  />
+                ) : (
+                  <span className="truncate font-semibold text-zinc-900">{slug}</span>
+                )}
+                {!draft && !slugBad && (
+                  <button type="button" onClick={() => setSlugEditing((v) => !v)} className="shrink-0 text-xs text-zinc-700 underline">
+                    {slugEditing ? t.linkDone : t.linkChange}
+                  </button>
+                )}
               </div>
-            </label>
-            {checkable && slugHint === "ok" && <p className="text-xs text-emerald-700">הכתובת פנויה.</p>}
+              <p className="mt-1 text-xs font-normal text-zinc-500">{t.linkHelp}</p>
+            </div>
+            {checkable && slugHint === "ok" && <p className="text-xs text-emerald-700">{t.linkAvailable}</p>}
             {slugBad && (
               <p className="text-xs text-red-600">
                 {slugHint?.startsWith("taken:")
-                  ? <>הכתובת תפוסה. נסו: {slugHint.slice(6).split(",").map((s) => (
-                      <button key={s} type="button" dir="ltr" onClick={() => setSlug(s)} className="mx-1 underline">{s}</button>
+                  ? <>{t.linkTaken} {slugHint.slice(6).split(",").map((s) => (
+                      <button key={s} type="button" dir="ltr" onClick={() => setSlugOverride(s)} className="mx-1 underline">{s}</button>
                     ))}</>
-                  : slugHint === "reserved" ? "הכתובת הזו שמורה למערכת." : slugHint === "invalid" ? "3 עד 40 תווים: אותיות באנגלית, ספרות ומקפים." : "הכתובת תפוסה."}
+                  : slugHint === "reserved" ? t.linkReserved : slugHint === "invalid" ? t.linkInvalid : t.linkTakenPlain}
               </p>
             )}
             <div className="grid grid-cols-2 gap-3">
               <label className="block text-sm font-medium text-zinc-700">
-                שפת התפריט
-                <select value={locale} onChange={(e) => setLocale(e.target.value as "he" | "en")} className={`${input} mt-1`}>
-                  <option value="he">עברית</option>
+                {t.menuLanguage}
+                <select value={locale} onChange={(e) => setLocaleChoice(e.target.value as "he" | "en")} className={`${input} mt-1`}>
                   <option value="en">English</option>
+                  <option value="he">עברית (Hebrew)</option>
                 </select>
               </label>
               <label className="block text-sm font-medium text-zinc-700">
-                מטבע
-                <select value={currency} onChange={(e) => setCurrency(e.target.value)} className={`${input} mt-1`}>
-                  {["ILS", "USD", "EUR", "GBP"].map((c) => <option key={c}>{c}</option>)}
+                {t.currency}
+                <select value={currency} onChange={(e) => setCurrencyChoice(e.target.value)} className={`${input} mt-1`}>
+                  {["USD", "EUR", "GBP", "ILS"].map((c) => <option key={c}>{c}</option>)}
                 </select>
               </label>
             </div>
+            <p className="-mt-2 text-xs text-zinc-500">{t.menuLanguageHelp}</p>
             {!draft && (
               <label className="flex items-start gap-2 text-xs text-zinc-600">
                 <input type="checkbox" checked={terms} onChange={(e) => setTerms(e.target.checked)} className="mt-0.5" />
                 <span>
-                  קראתי ואני מאשר/ת את <Link href="/terms" target="_blank" className="underline">תנאי השימוש</Link> ו<Link href="/privacy" target="_blank" className="underline">מדיניות הפרטיות</Link>.
+                  {t.termsPrefix}<Link href={`/terms${qs}`} target="_blank" className="underline">{t.terms}</Link>{t.and}<Link href={`/privacy${qs}`} target="_blank" className="underline">{t.privacy}</Link>.
                 </span>
               </label>
             )}
             <div className="flex justify-end">
               <button type="button" onClick={() => void submitDetails()} disabled={busy || !detailsOk} className={primary}>
-                {busy ? "שומר…" : "המשך"}
+                {busy ? t.saving : t.continue}
               </button>
             </div>
           </div>
@@ -333,23 +355,23 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
 
         {step === 1 && (
           <div className="space-y-4">
-            <h1 className="text-lg font-semibold text-zinc-900">צלמו את התפריט</h1>
-            <p className="text-sm text-zinc-600">צלמו כל עמוד בתאורה טובה, או העלו PDF אחד. עד 7 עמודים.</p>
+            <h1 className="text-lg font-semibold text-zinc-900">{t.photosTitle}</h1>
+            <p className="text-sm text-zinc-600">{t.photosHelp}</p>
             <input
               type="file"
               accept="image/*,application/pdf"
               capture="environment"
               multiple
               onChange={(e) => pickFiles(e.target.files)}
-              className="block w-full cursor-pointer rounded-xl border border-zinc-300 bg-zinc-50 px-3 py-2.5 text-sm file:ml-3 file:rounded-lg file:border-0 file:bg-zinc-900 file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-white"
+              className="block w-full cursor-pointer rounded-xl border border-zinc-300 bg-zinc-50 px-3 py-2.5 text-sm file:me-3 file:rounded-lg file:border-0 file:bg-zinc-900 file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-white"
             />
-            {files.length > 0 && <p className="text-xs text-zinc-500">נבחרו {files.length} קבצים.</p>}
+            {files.length > 0 && <p className="text-xs text-zinc-500">{t.filesSelected(files.length)}</p>}
             <Turnstile onToken={setCaptcha} resetKey={captchaReset} />
-            {status && <p className="text-xs text-zinc-500">נותרו {Math.max(status.parse_limit - status.parses_used, 0)} סריקות {status.parse_limit_period === "total" ? "בתקופת הניסיון" : "להיום"}.</p>}
+            {status && <p className="text-xs text-zinc-500">{t.scansLeft(Math.max(status.parse_limit - status.parses_used, 0), status.parse_limit_period === "total")}</p>}
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <button type="button" onClick={() => void manualMenu()} disabled={busy} className={secondary}>אעדיף להקליד ידנית</button>
+              <button type="button" onClick={() => void manualMenu()} disabled={busy} className={secondary}>{t.typeManually}</button>
               <button type="button" onClick={() => void uploadAndScan()} disabled={busy || files.length === 0 || (needsCaptcha && !captcha)} className={primary}>
-                {busy ? "מעלה…" : "סרקו את התפריט"}
+                {busy ? t.uploading : t.scanMenu}
               </button>
             </div>
           </div>
@@ -357,19 +379,17 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
 
         {step === 2 && (
           <div className="space-y-4">
-            <h1 className="text-lg font-semibold text-zinc-900">סורקים את התפריט</h1>
             {parsing || draft?.status === "uploaded" ? (
-              <p className="text-sm text-zinc-600" role="status">ה־AI קורא את התפריט ומתרגם אותו, זה לוקח עד דקה. אפשר לסגור את הדף ולחזור, הסריקה ממשיכה ברקע.</p>
+              <ChefLoader messages={t.scanMessages} />
             ) : (
               <>
-                <p className="text-sm text-red-700">
-                  {draft?.error === "parse_timeout" ? "הסריקה נתקעה. נסו שוב, זה לא נספר במכסה." : "הסריקה נכשלה. נסו שוב, זה לא נספר במכסה."}
-                </p>
+                <h1 className="text-lg font-semibold text-zinc-900">{t.scanTitle}</h1>
+                <p className="text-sm text-red-700">{draft?.error === "parse_timeout" ? t.scanTimeout : t.scanFailed}</p>
                 <Turnstile onToken={setCaptcha} resetKey={captchaReset} />
                 <div className="flex flex-wrap justify-between gap-3">
-                  <button type="button" onClick={() => void manualMenu()} disabled={busy} className={secondary}>להקליד ידנית</button>
+                  <button type="button" onClick={() => void manualMenu()} disabled={busy} className={secondary}>{t.typeManuallyShort}</button>
                   <button type="button" onClick={() => void guarded(async () => { if (draft) { try { setDraft(await startParse(draft.id, captcha)); } finally { setCaptchaReset((n) => n + 1); } } })} disabled={busy || (needsCaptcha && !captcha)} className={primary}>
-                    נסו שוב
+                    {t.tryAgain}
                   </button>
                 </div>
               </>
@@ -379,9 +399,10 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
 
         {step === 3 && draft?.parsed_menu && (
           <div className="space-y-4">
-            <h1 className="text-lg font-semibold text-zinc-900">בדקו את התפריט</h1>
-            <p className="text-sm text-zinc-600">עברו על השמות והמחירים ותקנו מה שצריך. אפשר לערוך הכל גם אחרי הפרסום.</p>
+            <h1 className="text-lg font-semibold text-zinc-900">{t.reviewTitle}</h1>
+            <p className="text-sm text-zinc-600">{t.reviewHelp}</p>
             <BannerPicker
+              t={t}
               url={draft.parsed_menu.banner_image_url}
               onUpload={uploadMedia}
               onChange={(u) => saveMenu({ ...draft.parsed_menu!, banner_image_url: u })}
@@ -390,15 +411,16 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
               menu={draft.parsed_menu}
               onChange={saveMenu}
               onUploadImage={uploadMedia}
-              lang="he"
+              lang={lang}
+              fields={draft.default_locale}
               currencySymbol={CURRENCY_SYMBOLS[draft.currency] ?? draft.currency}
             />
             <p className="text-xs text-zinc-500" role="status">
-              {saveState === "saving" ? "שומר…" : saveState === "saved" ? "נשמר" : saveState === "error" ? "השמירה האוטומטית נכשלה, נסו שוב בעוד רגע" : ""}
+              {saveState === "saving" ? t.autosaving : saveState === "saved" ? t.autosaved : saveState === "error" ? t.autosaveFailed : ""}
             </p>
             <div className="flex justify-end">
               <button type="button" onClick={() => void publish()} disabled={busy} className={primary}>
-                {busy ? "מפרסם…" : "פרסמו את התפריט"}
+                {busy ? t.publishing : t.publish}
               </button>
             </div>
           </div>
@@ -406,18 +428,18 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
 
         {step === 4 && (
           <div className="space-y-4 text-center">
-            <h1 className="text-xl font-bold text-zinc-900">התפריט באוויר 🎉</h1>
+            <h1 className="text-xl font-bold text-zinc-900">{t.doneTitle}</h1>
             {published ? (
               <>
                 <p dir="ltr" className="text-sm text-zinc-600">tafrito.com{published.menu_path}</p>
                 <div className="flex flex-wrap justify-center gap-3">
-                  <Link href={published.menu_path} className={primary}>לצפייה בתפריט</Link>
-                  <Link href={`${published.admin_path}/qr-codes`} className={secondary}>קוד QR להדפסה</Link>
-                  <Link href={published.admin_path} className={secondary}>לניהול התפריט</Link>
+                  <Link href={published.menu_path} className={primary}>{t.viewMenu}</Link>
+                  <Link href={`${published.admin_path}/qr-codes`} className={secondary}>{t.printQr}</Link>
+                  <Link href={published.admin_path} className={secondary}>{t.manage}</Link>
                 </div>
               </>
             ) : (
-              <Link href="/" className={secondary}>חזרה לאתר</Link>
+              <Link href="/" className={secondary}>{t.backToSite}</Link>
             )}
           </div>
         )}
@@ -427,9 +449,16 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
   );
 
   return (
-    <main dir="rtl" className="min-h-[100dvh] bg-zinc-50 px-4 py-6 sm:py-10">
+    <main dir={rtl ? "rtl" : "ltr"} lang={lang} className="min-h-[100dvh] bg-zinc-50 px-4 py-6 sm:py-10">
       <div className={`mx-auto w-full ${step === 3 ? "max-w-3xl" : "max-w-lg"}`}>
-        <div className="mb-4 text-center text-sm font-bold tracking-wide text-zinc-900">Tafrito</div>
+        <div className="mb-4 flex items-center justify-between text-sm">
+          <span className="font-bold tracking-wide text-zinc-900">{t.brand}</span>
+          <span className="flex gap-2 text-xs text-zinc-500">
+            <button type="button" onClick={() => setStartLang("en")} className={lang === "en" ? "font-bold text-zinc-900" : "underline"}>English</button>
+            <span>|</span>
+            <button type="button" onClick={() => setStartLang("he")} className={lang === "he" ? "font-bold text-zinc-900" : "underline"}>עברית</button>
+          </span>
+        </div>
         {content}
         {body && error && <p role="alert" className="mt-3 text-center text-sm text-red-600">{error}</p>}
       </div>
