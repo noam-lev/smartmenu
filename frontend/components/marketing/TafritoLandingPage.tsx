@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useLayoutEffect, useRef } from "react";
+import { useRouter } from "next/navigation";
 import { Miriam_Libre } from "next/font/google";
 import { Languages, Menu, Palette, Play, SlidersHorizontal, Smartphone, TrendingUp, Zap } from "lucide-react";
 import type { LandingLocale } from "./landingDictionary";
@@ -309,8 +310,18 @@ const TESTIMONIAL_TICKETS = [
   },
 ] as const;
 
-export function TafritoLandingPage() {
-  const [locale, setLocale] = useState<LandingLocale>("he");
+export function TafritoLandingPage({ initialLocale }: { initialLocale: LandingLocale }) {
+  const locale = initialLocale;
+  const router = useRouter();
+  const switchLocale = (next: LandingLocale) => {
+    document.cookie = `tf_lang=${next}; path=/; max-age=31536000; samesite=lax`;
+    try {
+      window.localStorage.setItem("tafrito_lang", next);
+    } catch {
+      /* storage unavailable */
+    }
+    router.push(`/${next}`);
+  };
   const [leadOpen, setLeadOpen] = useState(false);
   const [loginOpen, setLoginOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
@@ -371,9 +382,10 @@ export function TafritoLandingPage() {
   const authNavButtonClass =
     "cursor-pointer rounded-sm border border-espresso/20 bg-transparent px-3 py-2 text-xs font-bold tracking-tight text-espresso transition hover:bg-espresso/5 active:translate-y-px disabled:cursor-not-allowed disabled:opacity-60 md:py-2.5 md:text-sm";
 
-  useEffect(() => {
-    document.title = t.brand + " — " + (locale === "he" ? "תפריט דיגיטלי חכם" : "Smart Digital Menu");
-  }, [locale, t.brand]);
+  useLayoutEffect(() => {
+    document.documentElement.lang = locale;
+    document.documentElement.dir = dir;
+  }, [locale, dir]);
 
   useEffect(() => {
     let frame = 0;
@@ -609,7 +621,7 @@ export function TafritoLandingPage() {
                       locale,
                     )}
                     onClick={() => {
-                      setLocale(otherLocale(locale));
+                      switchLocale(otherLocale(locale));
                       setLangMenuOpen(false);
                     }}
                     className="flex cursor-pointer justify-center rounded-sm px-3 py-2 hover:bg-espresso/5"
@@ -656,7 +668,7 @@ export function TafritoLandingPage() {
                 locale,
               )}
               onClick={() => {
-                setLocale(otherLocale(locale));
+                switchLocale(otherLocale(locale));
                 setMobileOpen(false);
               }}
               className="inline-flex cursor-pointer rounded-sm border border-espresso/15 p-1.5"

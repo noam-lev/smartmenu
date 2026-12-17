@@ -20,7 +20,7 @@ RESERVED_SLUGS = frozenset(
     {
         "restaurants", "login", "auth", "superadmin", "admin", "api", "menus", "_next",
         "start", "signup", "dashboard", "pricing", "terms", "privacy", "help", "support",
-        "about", "blog", "www", "app", "static", "tafrito", "official",
+        "about", "blog", "www", "app", "static", "tafrito", "official", "en", "he", "sitemap", "robots", "llms",
     }
 )
 
