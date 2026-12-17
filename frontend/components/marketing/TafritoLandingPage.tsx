@@ -574,13 +574,9 @@ export function TafritoLandingPage() {
             >
               {authNavLabel}
             </button>
-            <button
-              type="button"
-              onClick={() => setLeadOpen(true)}
-              className="cursor-pointer rounded-sm bg-fresh-green py-2.5 ps-5 pe-5 text-sm font-bold tracking-tight text-kraft transition hover:bg-fresh-green/90 active:translate-y-px md:py-3 md:ps-6 md:pe-6"
-            >
+            <a href="/start" className="cursor-pointer rounded-sm bg-fresh-green py-2.5 ps-5 pe-5 text-sm font-bold tracking-tight text-kraft transition hover:bg-fresh-green/90 active:translate-y-px md:py-3 md:ps-6 md:pe-6 inline-block text-center">
               {t.navCta}
-            </button>
+            </a>
             <div className="relative hidden md:block" ref={langMenuRef}>
               <button
                 type="button"
@@ -685,13 +681,9 @@ export function TafritoLandingPage() {
               <div className="mt-8 max-w-md border-s-4 border-espresso/20 ps-6">
                 <p className="text-lg font-medium leading-snug text-warm-brown">{t.heroSubtitle}</p>
               </div>
-              <button
-                type="button"
-                onClick={() => setLeadOpen(true)}
-                className="mt-12 cursor-pointer rounded-sm bg-fresh-green py-4 ps-10 pe-10 text-sm font-bold uppercase tracking-tight text-kraft transition hover:bg-fresh-green/90 active:translate-y-px"
-              >
+              <a href="/start" className="mt-12 cursor-pointer rounded-sm bg-fresh-green py-4 ps-10 pe-10 text-sm font-bold uppercase tracking-tight text-kraft transition hover:bg-fresh-green/90 active:translate-y-px inline-block text-center">
                 {t.heroCta}
-              </button>
+              </a>
             </div>
 
             <div className="flex w-full items-center justify-center pb-16 pt-10 sm:pb-20 sm:pt-8 lg:w-[45%] lg:pb-24 lg:pt-16">
@@ -786,20 +778,16 @@ export function TafritoLandingPage() {
                 {t.howItWorksBody}
               </p>
               <a
-                href="/yossis-hummus"
+                href="/restaurants/yossis-hummus/menus/main-menu"
                 target="_blank"
                 rel="noopener noreferrer"
                 className="mt-8 inline-flex max-w-full cursor-pointer items-center justify-center self-start rounded-sm border border-espresso/20 bg-transparent px-6 py-3 text-center text-sm font-bold tracking-tight text-espresso transition hover:bg-espresso/5 active:translate-y-px sm:justify-start"
               >
                 {t.howItWorksSampleMenu}
               </a>
-              <button
-                type="button"
-                onClick={() => setLeadOpen(true)}
-                className="mt-6 cursor-pointer rounded-sm border-b-4 border-fresh-green/80 bg-fresh-green py-4 ps-10 pe-10 text-sm font-bold uppercase tracking-tight text-kraft transition hover:bg-fresh-green/90 active:translate-y-1"
-              >
+              <a href="/start" className="mt-6 cursor-pointer rounded-sm border-b-4 border-fresh-green/80 bg-fresh-green py-4 ps-10 pe-10 text-sm font-bold uppercase tracking-tight text-kraft transition hover:bg-fresh-green/90 active:translate-y-1 inline-block text-center">
                 {t.howItWorksCta}
-              </button>
+              </a>
             </div>
 
             <div className="relative">
@@ -1019,25 +1007,30 @@ export function TafritoLandingPage() {
                       </li>
                     ))}
                   </ul>
-                  <button
-                    type="button"
-                    onClick={() => setLeadOpen(true)}
-                    className="w-full cursor-pointer rounded-sm bg-fresh-green py-3 text-xs font-bold uppercase tracking-tight text-kraft transition hover:bg-fresh-green/90 active:translate-y-px"
-                  >
+                  <a href={`/start?plan=${plan.key === "studio" ? "enterprise" : plan.key}`} className="w-full cursor-pointer rounded-sm bg-fresh-green py-3 text-xs font-bold uppercase tracking-tight text-kraft transition hover:bg-fresh-green/90 active:translate-y-px inline-block text-center">
                     {t.planCta}
-                  </button>
+                  </a>
                 </div>
               ))}
                 </div>
               </div>
             </div>
-          </section>
+          <p className="mt-10 text-center text-sm font-medium text-warm-brown">
+            <button type="button" onClick={() => setLeadOpen(true)} className="cursor-pointer underline underline-offset-4 hover:text-espresso">
+              {t.plansTalk}
+            </button>
+          </p>
+        </section>
         </div>
       </main>
 
       <footer className="bg-espresso py-12 text-center text-kraft/60">
         <div className="mx-auto flex max-w-[1400px] flex-col items-center justify-between gap-6 ps-10 pe-10 md:flex-row">
           <span className="text-xl font-bold text-kraft">{t.brand}</span>
+          <nav className="flex gap-6 text-xs font-medium tracking-tight">
+            <a href="/terms" className="hover:text-kraft">{t.footerTerms}</a>
+            <a href="/privacy" className="hover:text-kraft">{t.footerPrivacy}</a>
+          </nav>
           <p className="text-xs font-medium tracking-tight">
             © {new Date().getFullYear()} — בנוי למסעדנים שאוהבים לארח.
           </p>
