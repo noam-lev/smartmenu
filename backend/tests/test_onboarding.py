@@ -23,7 +23,7 @@ def stubs(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     state: dict[str, Any] = {"fail": False, "parses": 0}
     monkeypatch.setattr(ob, "upload_image", lambda data, folder, content_type: f"https://img/{folder}/{len(data)}")
 
-    async def fake_parse(urls: list[str]) -> ParsedMenu:
+    async def fake_parse(urls: list[str], target_locale: str | None = None) -> ParsedMenu:
         state["parses"] += 1
         if state["fail"]:
             raise RuntimeError("gpt down")
@@ -232,3 +232,12 @@ def test_banner_and_item_photos_are_published_and_foreign_urls_rejected(client, 
     spec = next(p for n, p in fake_db.rpc_calls if n == "create_restaurant_for_owner")["p_spec"]
     assert spec["banner_image_url"] == CLOUD + "banner.jpg"
     assert spec["item_images"] == {"0-0": CLOUD + "schnitzel.jpg"}
+
+
+def test_fill_base_language_copies_english_when_hebrew_empty() -> None:
+    cats = [{"name_he": "", "name_en": "Starters", "items": [
+        {"name_he": "", "name_en": "Soup", "description_he": None, "description_en": "Hot"}]}]
+    out = ob._fill_base_language(cats)
+    assert out[0]["name_he"] == "Starters"
+    assert out[0]["items"][0]["name_he"] == "Soup"
+    assert out[0]["items"][0]["description_he"] == "Hot"

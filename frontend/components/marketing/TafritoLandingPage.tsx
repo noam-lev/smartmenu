@@ -574,7 +574,7 @@ export function TafritoLandingPage() {
             >
               {authNavLabel}
             </button>
-            <a href="/start" className="cursor-pointer rounded-sm bg-fresh-green py-2.5 ps-5 pe-5 text-sm font-bold tracking-tight text-kraft transition hover:bg-fresh-green/90 active:translate-y-px md:py-3 md:ps-6 md:pe-6 inline-block text-center">
+            <a href={`/start?lang=${locale}`} className="cursor-pointer rounded-sm bg-fresh-green py-2.5 ps-5 pe-5 text-sm font-bold tracking-tight text-kraft transition hover:bg-fresh-green/90 active:translate-y-px md:py-3 md:ps-6 md:pe-6 inline-block text-center">
               {t.navCta}
             </a>
             <div className="relative hidden md:block" ref={langMenuRef}>
@@ -681,7 +681,7 @@ export function TafritoLandingPage() {
               <div className="mt-8 max-w-md border-s-4 border-espresso/20 ps-6">
                 <p className="text-lg font-medium leading-snug text-warm-brown">{t.heroSubtitle}</p>
               </div>
-              <a href="/start" className="mt-12 cursor-pointer rounded-sm bg-fresh-green py-4 ps-10 pe-10 text-sm font-bold uppercase tracking-tight text-kraft transition hover:bg-fresh-green/90 active:translate-y-px inline-block text-center">
+              <a href={`/start?lang=${locale}`} className="mt-12 cursor-pointer rounded-sm bg-fresh-green py-4 ps-10 pe-10 text-sm font-bold uppercase tracking-tight text-kraft transition hover:bg-fresh-green/90 active:translate-y-px inline-block text-center">
                 {t.heroCta}
               </a>
             </div>
@@ -785,7 +785,7 @@ export function TafritoLandingPage() {
               >
                 {t.howItWorksSampleMenu}
               </a>
-              <a href="/start" className="mt-6 cursor-pointer rounded-sm border-b-4 border-fresh-green/80 bg-fresh-green py-4 ps-10 pe-10 text-sm font-bold uppercase tracking-tight text-kraft transition hover:bg-fresh-green/90 active:translate-y-1 inline-block text-center">
+              <a href={`/start?lang=${locale}`} className="mt-6 cursor-pointer rounded-sm border-b-4 border-fresh-green/80 bg-fresh-green py-4 ps-10 pe-10 text-sm font-bold uppercase tracking-tight text-kraft transition hover:bg-fresh-green/90 active:translate-y-1 inline-block text-center">
                 {t.howItWorksCta}
               </a>
             </div>
@@ -1007,7 +1007,7 @@ export function TafritoLandingPage() {
                       </li>
                     ))}
                   </ul>
-                  <a href={`/start?plan=${plan.key === "studio" ? "enterprise" : plan.key}`} className="w-full cursor-pointer rounded-sm bg-fresh-green py-3 text-xs font-bold uppercase tracking-tight text-kraft transition hover:bg-fresh-green/90 active:translate-y-px inline-block text-center">
+                  <a href={`/start?lang=${locale}&plan=${plan.key === "studio" ? "enterprise" : plan.key}`} className="w-full cursor-pointer rounded-sm bg-fresh-green py-3 text-xs font-bold uppercase tracking-tight text-kraft transition hover:bg-fresh-green/90 active:translate-y-px inline-block text-center">
                     {t.planCta}
                   </a>
                 </div>

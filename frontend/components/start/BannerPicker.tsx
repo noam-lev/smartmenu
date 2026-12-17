@@ -2,16 +2,19 @@
 
 import { useRef, useState } from "react";
 import { ImagePlus, X } from "lucide-react";
+import type { StartText } from "../../lib/startI18n";
 
 /** Optional restaurant banner for the top of the diner menu. */
 export default function BannerPicker({
   url,
   onUpload,
   onChange,
+  t,
 }: {
   url: string | null | undefined;
   onUpload: (file: File) => Promise<string>;
   onChange: (url: string | null) => void;
+  t: StartText;
 }) {
   const ref = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
@@ -23,7 +26,7 @@ export default function BannerPicker({
     try {
       onChange(await onUpload(file));
     } catch (e) {
-      setError(e instanceof Error ? e.message : "ההעלאה נכשלה");
+      setError(e instanceof Error ? e.message : t.uploadFailed);
     } finally {
       setBusy(false);
     }
@@ -31,7 +34,9 @@ export default function BannerPicker({
 
   return (
     <div className="space-y-2">
-      <p className="text-sm font-medium text-zinc-800">באנר המסעדה <span className="font-normal text-zinc-500">(לא חובה)</span></p>
+      <p className="text-sm font-medium text-zinc-800">
+        {t.bannerTitle} <span className="font-normal text-zinc-500">({t.optional})</span>
+      </p>
       <input
         ref={ref}
         type="file"
@@ -50,8 +55,8 @@ export default function BannerPicker({
           <button
             type="button"
             onClick={() => onChange(null)}
-            aria-label="הסרת הבאנר"
-            className="absolute left-2 top-2 rounded-full bg-zinc-900/80 p-1.5 text-white"
+            aria-label={t.bannerRemove}
+            className="absolute end-2 top-2 rounded-full bg-zinc-900/80 p-1.5 text-white"
           >
             <X className="h-4 w-4" />
           </button>
@@ -64,7 +69,7 @@ export default function BannerPicker({
           className="flex h-28 w-full flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-zinc-300 text-sm text-zinc-500 hover:bg-zinc-50"
         >
           <ImagePlus className="h-5 w-5" />
-          {busy ? "מעלה…" : "העלו תמונת באנר רחבה (מומלץ לרוחב)"}
+          {busy ? t.bannerUploading : t.bannerPick}
         </button>
       )}
       {error && <p className="text-sm text-red-700">{error}</p>}

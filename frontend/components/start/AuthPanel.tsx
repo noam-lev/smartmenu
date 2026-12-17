@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { createClient } from "../../utils/supabase/client";
 import { getAuthCallbackUrl, signInWithGoogle } from "../auth/googleSignIn";
+import { START_TEXT, type StartText } from "../../lib/startI18n";
+import type { StartLang } from "../../lib/startLang";
 import Turnstile, { TURNSTILE_SITE_KEY } from "./Turnstile";
 
 type Mode = "link" | "password";
@@ -12,19 +14,20 @@ const input =
 const primary =
   "w-full rounded-xl bg-zinc-900 px-4 py-2.5 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60";
 
-function authMessage(err: { message?: string } | null): string {
+function authMessage(err: { message?: string } | null, t: StartText): string {
   const m = (err?.message ?? "").toLowerCase();
-  if (m.includes("invalid login")) return "אימייל או סיסמה שגויים.";
-  if (m.includes("email not confirmed")) return "יש לאשר את האימייל קודם, בדקו את תיבת הדואר.";
-  if (m.includes("rate limit") || m.includes("too many")) return "יותר מדי ניסיונות, נסו שוב בעוד כמה דקות.";
-  if (m.includes("captcha")) return "האימות נכשל, נסו שוב.";
-  if (m.includes("token has expired") || m.includes("invalid")) return "הקוד שגוי או שפג תוקפו.";
-  if (m.includes("at least")) return "הסיסמה קצרה מדי (לפחות 8 תווים).";
-  return err?.message || "משהו השתבש, נסו שוב.";
+  if (m.includes("invalid login")) return t.authInvalidLogin;
+  if (m.includes("email not confirmed")) return t.authNotConfirmed;
+  if (m.includes("rate limit") || m.includes("too many")) return t.authRateLimit;
+  if (m.includes("captcha")) return t.authCaptcha;
+  if (m.includes("token has expired") || m.includes("invalid")) return t.authBadCode;
+  if (m.includes("at least")) return t.authShortPassword;
+  return err?.message || t.genericError;
 }
 
 /** Sign-in / sign-up for owners: Google, email link + 6-digit code, or email + password. */
-export default function AuthPanel({ nextPath }: { nextPath: string }) {
+export default function AuthPanel({ nextPath, lang }: { nextPath: string; lang: StartLang }) {
+  const t = START_TEXT[lang];
   const supabase = createClient();
   const [mode, setMode] = useState<Mode>("link");
   const [email, setEmail] = useState("");
@@ -46,7 +49,7 @@ export default function AuthPanel({ nextPath }: { nextPath: string }) {
     const { error: err } = await fn();
     setBusy(false);
     if (needsCaptcha) setCaptchaReset((n) => n + 1);
-    if (err) setError(authMessage(err));
+    if (err) setError(authMessage(err, t));
     else after?.();
   }
 
@@ -58,7 +61,7 @@ export default function AuthPanel({ nextPath }: { nextPath: string }) {
     try {
       await signInWithGoogle(nextPath);
     } catch (e) {
-      setError(authMessage(e as Error));
+      setError(authMessage(e as Error, t));
     }
   };
 
@@ -100,7 +103,7 @@ export default function AuthPanel({ nextPath }: { nextPath: string }) {
   };
 
   const forgot = () => {
-    if (!email) return setError("הכניסו את האימייל קודם.");
+    if (!email) return setError(t.enterEmailFirst);
     void run(
       () =>
         supabase.auth.resetPasswordForEmail(email, {
@@ -115,14 +118,14 @@ export default function AuthPanel({ nextPath }: { nextPath: string }) {
     return (
       <div className="space-y-4 text-center">
         <p className="text-sm text-zinc-700">
-          {sent === "link" && "שלחנו קישור כניסה וקוד בן 6 ספרות אל "}
-          {sent === "signup" && "שלחנו קישור לאישור החשבון אל "}
-          {sent === "reset" && "שלחנו קישור לאיפוס סיסמה אל "}
+          {sent === "link" && t.sentLink}
+          {sent === "signup" && t.sentSignup}
+          {sent === "reset" && t.sentReset}
           <b dir="ltr">{email}</b>.
         </p>
         {sent === "link" && (
           <form onSubmit={verifyCode} className="space-y-3">
-            <p className="text-xs text-zinc-500">הקישור עובד רק באותו דפדפן. אם הוא נפתח במקום אחר, הקלידו את הקוד:</p>
+            <p className="text-xs text-zinc-500">{t.codeHelp}</p>
             <input
               dir="ltr"
               inputMode="numeric"
@@ -134,13 +137,13 @@ export default function AuthPanel({ nextPath }: { nextPath: string }) {
               className={`${input} text-center tracking-widest`}
             />
             <button type="submit" disabled={busy || code.length !== 6} className={primary}>
-              {busy ? "בודק…" : "כניסה עם קוד"}
+              {busy ? t.checking : t.signInWithCode}
             </button>
           </form>
         )}
         {error && <p className="text-xs text-red-600">{error}</p>}
         <button type="button" onClick={() => { setSent(null); setError(null); }} className="text-xs text-zinc-500 underline">
-          חזרה
+          {t.back}
         </button>
       </div>
     );
@@ -149,10 +152,10 @@ export default function AuthPanel({ nextPath }: { nextPath: string }) {
   return (
     <div className="space-y-4">
       <button type="button" onClick={() => void google()} className={primary}>
-        המשך עם Google
+        {t.google}
       </button>
       <div className="flex items-center gap-3 text-xs text-zinc-400">
-        <span className="h-px flex-1 bg-zinc-200" /> או באימייל <span className="h-px flex-1 bg-zinc-200" />
+        <span className="h-px flex-1 bg-zinc-200" /> {t.orEmail} <span className="h-px flex-1 bg-zinc-200" />
       </div>
 
       <div className="grid grid-cols-2 gap-1 rounded-xl bg-zinc-100 p-1 text-xs font-medium">
@@ -163,7 +166,7 @@ export default function AuthPanel({ nextPath }: { nextPath: string }) {
             onClick={() => { setMode(m); setError(null); }}
             className={`rounded-lg py-2 ${mode === m ? "bg-white text-zinc-900 shadow-sm" : "text-zinc-500"}`}
           >
-            {m === "link" ? "קישור וקוד במייל" : "אימייל וסיסמה"}
+            {m === "link" ? t.tabLink : t.tabPassword}
           </button>
         ))}
       </div>
@@ -176,7 +179,7 @@ export default function AuthPanel({ nextPath }: { nextPath: string }) {
           autoComplete="email"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
-          placeholder="you@restaurant.com"
+          placeholder={t.emailPlaceholder}
           className={input}
         />
         {mode === "password" && (
@@ -188,22 +191,22 @@ export default function AuthPanel({ nextPath }: { nextPath: string }) {
             autoComplete={isSignup ? "new-password" : "current-password"}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            placeholder="סיסמה (לפחות 8 תווים)"
+            placeholder={t.passwordPlaceholder}
             className={input}
           />
         )}
         <Turnstile onToken={setCaptcha} resetKey={captchaReset} />
         <button type="submit" disabled={blocked} className={primary}>
-          {busy ? "רגע…" : mode === "link" ? "שלחו לי קישור" : isSignup ? "יצירת חשבון" : "כניסה"}
+          {busy ? t.oneMoment : mode === "link" ? t.sendLink : isSignup ? t.createAccount : t.signIn}
         </button>
         {mode === "password" && (
           <div className="flex justify-between text-xs text-zinc-500">
             <button type="button" onClick={() => { setIsSignup(!isSignup); setError(null); }} className="underline">
-              {isSignup ? "כבר יש לי חשבון" : "חשבון חדש"}
+              {isSignup ? t.haveAccount : t.newAccount}
             </button>
             {!isSignup && (
               <button type="button" onClick={forgot} className="underline">
-                שכחתי סיסמה
+                {t.forgot}
               </button>
             )}
           </div>

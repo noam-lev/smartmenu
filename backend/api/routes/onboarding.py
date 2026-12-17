@@ -395,17 +395,31 @@ async def start_parse(
         "parse_usage_id": usage_id,
     }
     await store.update_draft(draft_id, fields)
-    task = asyncio.create_task(_run_parse(store, draft_id, list(draft["image_urls"]), usage_id))
+    task = asyncio.create_task(_run_parse(store, draft_id, list(draft["image_urls"]), usage_id, draft.get("default_locale")))
     _PARSE_TASKS.add(task)
     task.add_done_callback(_PARSE_TASKS.discard)
     return _public_draft({**draft, **fields})
 
 
+def _fill_base_language(categories: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Single-language menus may leave the Hebrew fields empty; the base row needs them filled."""
+    for cat in categories:
+        if not (cat.get("name_he") or "").strip():
+            cat["name_he"] = cat.get("name_en") or ""
+        for item in cat.get("items", []):
+            if not (item.get("name_he") or "").strip():
+                item["name_he"] = item.get("name_en") or ""
+            if not item.get("description_he") and item.get("description_en"):
+                item["description_he"] = item["description_en"]
+    return categories
+
+
 async def _run_parse(
-    store: OnboardingStore, draft_id: str, image_urls: list[str], usage_id: Any
+    store: OnboardingStore, draft_id: str, image_urls: list[str], usage_id: Any,
+    target_locale: str | None = None,
 ) -> None:
     try:
-        menu = await parse_menu_images(image_urls)
+        menu = await parse_menu_images(image_urls, target_locale)
         await store.update_draft(
             draft_id, {"status": "parsed", "parsed_menu": menu.model_dump(), "parse_usage_id": None}
         )
@@ -444,7 +458,7 @@ async def publish_draft(
         "restaurant_slug": draft["slug"],
         "default_locale": draft["default_locale"],
         "currency": draft["currency"],
-        "categories": [c.model_dump() for c in menu.categories],
+        "categories": _fill_base_language([c.model_dump() for c in menu.categories]),
         "banner_image_url": menu.banner_image_url,
         "item_images": item_images,
         "plan_tier": "free",

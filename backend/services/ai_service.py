@@ -111,7 +111,15 @@ def _image_content_block(data_url: str) -> dict[str, object]:
     }
 
 
-async def parse_menu_images(image_data_urls: list[str]) -> ParsedMenu:
+_LOCALE_ONLY_NOTE = {
+    "he": "Menu language mode: HEBREW ONLY. Fill every name_he / description_he field in Hebrew (translate from the menu's language if it is not Hebrew). Leave every name_en and description_en field as an empty string (null for descriptions).",
+    "en": "Menu language mode: ENGLISH ONLY. Fill every name_en / description_en field in English (translate from the menu's language if it is not English). Leave every name_he and description_he field as an empty string (null for descriptions).",
+}
+
+
+async def parse_menu_images(
+    image_data_urls: list[str], target_locale: str | None = None
+) -> ParsedMenu:
     if not image_data_urls:
         raise ValueError("At least one image is required.")
 
@@ -133,7 +141,9 @@ async def parse_menu_images(image_data_urls: list[str]) -> ParsedMenu:
     completion = await client.beta.chat.completions.parse(
         model="gpt-4o",
         messages=[
-            {"role": "system", "content": _SYSTEM_PROMPT},
+            {"role": "system", "content": _SYSTEM_PROMPT + (
+                "\n\n" + _LOCALE_ONLY_NOTE[target_locale] if target_locale in _LOCALE_ONLY_NOTE else ""
+            )},
             {"role": "user", "content": content},
         ],
         response_format=ParsedMenu,
