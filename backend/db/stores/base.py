@@ -68,15 +68,34 @@ class Store:
         return "en"
 
     def _get_active_menu_id_for_restaurant(self, restaurant_id: str) -> str | None:
-        response = (
-            self._client.table("menus")
-            .select("id")
-            .eq("restaurant_id", restaurant_id)
-            .eq("is_active", True)
-            .limit(1)
-            .execute()
-        )
-        row = _first(response.data or [])
+        """The menu owners edit when they do not name one: the restaurant's default menu.
+
+        Never the schedule-selected menu: an editor must not switch menus under the
+        owner's hands at a time boundary. Falls back to the first visible menu for
+        restaurants without a default (all menus hidden when the migration ran).
+        """
+        return self._resolve_menu_id(restaurant_id, None)
+
+    def _resolve_menu_id(self, restaurant_id: str, menu_slug: str | None) -> str | None:
+        """Menu id of `menu_slug` within this restaurant, or the default menu when no slug
+        is given. A slug that does not exist returns None (callers answer 404)."""
+        query = self._client.table("menus").select("id").eq("restaurant_id", restaurant_id)
+        if menu_slug:
+            row = _first(query.eq("slug", menu_slug.strip().lower()).limit(1).execute().data or [])
+        else:
+            row = _first(query.eq("is_default", True).limit(1).execute().data or [])
+            if row is None:
+                row = _first(
+                    self._client.table("menus")
+                    .select("id")
+                    .eq("restaurant_id", restaurant_id)
+                    .eq("is_active", True)
+                    .order("sort_order")
+                    .limit(1)
+                    .execute()
+                    .data
+                    or []
+                )
         if row is None:
             return None
         mid = row.get("id")

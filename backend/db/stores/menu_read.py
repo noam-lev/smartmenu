@@ -2,9 +2,20 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import Any
 
 from supabase import Client
+
+from core.features import DEFAULT_PLAN_TIER, plan_meets_feature
+from core.menu_schedule import (
+    MenuInfo,
+    available_parallel_menus,
+    default_menu,
+    is_served_now,
+    resolve_active_menu,
+)
 
 from core.menu_lookup import (
     MENU_NOT_PUBLISHABLE,
@@ -13,6 +24,7 @@ from core.menu_lookup import (
     RESTAURANT_NOT_FOUND,
 )
 from db.mappers import (
+    _as_dict,
     _as_list,
     _build_menu_payload,
     _collect_menu_item_ids_from_restaurant,
@@ -22,7 +34,7 @@ from db.mappers import (
 from db.menu_cache import MenuCache, MenuVersion, menu_cache
 from db.stores.base import Store
 from db.stores.modifiers import ModifierStore
-from models.schemas import MenuPayload
+from models.schemas import MenuPayload, MenuSummary
 
 _MENU_SELECT = """
                 id,
@@ -71,6 +83,44 @@ _MENU_SELECT = """
                 """
 
 
+_SELECTION_SELECT = (
+    "id,updated_at,settings,"
+    "subscriptions(plan_tier,created_at),"
+    "menus(id,slug,name,translations,kind,sort_order,is_default,is_active,schedule,updated_at)"
+)
+
+
+@dataclass(frozen=True)
+class _Selection:
+    """What the light per-request query tells us before any heavy menu read."""
+
+    restaurant_updated_at: str
+    timezone: str | None
+    plan_tier: str
+    menus: tuple[dict[str, Any], ...]  # raw rows, for names and stamps
+
+    def infos(self) -> list[MenuInfo]:
+        return [
+            MenuInfo(
+                id=str(m["id"]),
+                slug=str(m.get("slug") or ""),
+                kind=str(m.get("kind") or "rotation"),
+                sort_order=int(m.get("sort_order") or 0),
+                is_default=bool(m.get("is_default")),
+                is_active=m.get("is_active") is True,
+                schedule=m.get("schedule") if isinstance(m.get("schedule"), dict) else None,
+            )
+            for m in self.menus
+        ]
+
+    def row(self, menu_id: str) -> dict[str, Any]:
+        return next(m for m in self.menus if str(m["id"]) == menu_id)
+
+
+def _item_count(payload: MenuPayload) -> int:
+    return sum(len(category.items) for category in payload.menu.categories)
+
+
 class MenuReadStore(Store):
     def __init__(
         self,
@@ -82,28 +132,112 @@ class MenuReadStore(Store):
         self._modifiers = modifiers
         self._cache = cache if cache is not None else menu_cache
 
-    async def get_fat_menu_by_slug(self, slug: str) -> MenuPayload | None:
+    async def get_fat_menu_by_slug(
+        self,
+        slug: str,
+        menu_slug: str | None = None,
+        *,
+        scheduled: bool = False,
+        now: datetime | None = None,
+    ) -> MenuPayload | None:
+        """The menu tree of a restaurant.
+
+        scheduled=True (diner): the menu `menu_slug` names when it is visible, otherwise the
+        menu the schedule picks right now; plus the parallel menus on offer. An unknown or
+        hidden menu slug shows the scheduled menu instead of a 404.
+        scheduled=False (owner editors): exactly `menu_slug` (hidden menus included), or the
+        default menu; an unknown slug returns None. Never changes with the clock.
+        """
         cache = self._cache
         if cache.needs_enablement_check():
             cache.set_enabled(await self._run(self._triggers_installed_sync))
 
+        selection = await self._run(self._fetch_selection_sync, slug, scheduled)
+        if selection is None:
+            return None
+        now_utc = now or datetime.now(timezone.utc)
+
+        if not scheduled:
+            infos = selection.infos()
+            wanted = next((m for m in infos if m.slug == (menu_slug or "").strip().lower()), None) \
+                if menu_slug else default_menu(infos)
+            if wanted is None:
+                return None
+            return await self._menu_payload(slug, selection, wanted.id)
+
+        infos = selection.infos()
+        if not plan_meets_feature(selection.plan_tier, "multi_menu"):
+            # Downgraded (or never upgraded): extra menus stay hidden; only the default shows.
+            default = default_menu(infos)
+            infos = [m for m in infos if default is not None and m.id == default.id]
+        active = resolve_active_menu(infos, now_utc, selection.timezone)
+        if active is None:
+            return None
+
+        explicit = None
+        if menu_slug:
+            explicit = next(
+                (m for m in infos if m.slug == menu_slug.strip().lower() and m.is_active), None
+            )
+        chosen = explicit or active
+        payload = await self._menu_payload(slug, selection, chosen.id)
+        if payload is None:
+            return None
+        if explicit is None and _item_count(payload) == 0:
+            # Policy: a scheduled menu with nothing to show falls back to the default.
+            default = default_menu(infos)
+            if default is not None and default.id != chosen.id:
+                fallback = await self._menu_payload(slug, selection, default.id)
+                if fallback is not None:
+                    payload, chosen = fallback, default
+
+        return payload.model_copy(
+            update={
+                "parallel_menus": [
+                    self._summary(selection, m.id)
+                    for m in available_parallel_menus(infos, now_utc, selection.timezone)
+                    if m.id != chosen.id
+                ],
+                "scheduled_menu_slug": active.slug,
+                "served_now": is_served_now(chosen, infos, now_utc, selection.timezone),
+            }
+        )
+
+    @staticmethod
+    def _summary(selection: _Selection, menu_id: str) -> MenuSummary:
+        row = selection.row(menu_id)
+        return MenuSummary(
+            id=menu_id,
+            slug=str(row.get("slug") or ""),
+            name=str(row.get("name") or ""),
+            kind=str(row.get("kind") or "rotation"),
+            translations=row.get("translations") if isinstance(row.get("translations"), dict) else None,
+        )
+
+    async def _menu_payload(
+        self, slug: str, selection: _Selection, menu_id: str
+    ) -> MenuPayload | None:
+        cache = self._cache
+        key = f"{slug.lower()}:{menu_id}"
         version: MenuVersion | None = None
         if cache.enabled:
-            # Read the stamp before the menu: an edit landing in between leaves a
+            # The stamps were read before the menu: an edit landing in between leaves a
             # newer stamp in the DB, so the next request refetches.
-            version = await self._run(self._fetch_menu_version_sync, slug)
-            if version is not None:
-                cached = cache.get(slug, version)
-                if cached is not None:
-                    return cached
+            version = (
+                selection.restaurant_updated_at,
+                f"{menu_id}@{selection.row(menu_id).get('updated_at')}",
+            )
+            cached = cache.get(key, version)
+            if cached is not None:
+                return cached
 
-        payload = await self._fetch_fat_menu(slug)
+        payload = await self._fetch_fat_menu(slug, menu_id)
         if payload is not None and version is not None:
-            cache.put(slug, version, payload)
+            cache.put(key, version, payload)
         return payload
 
-    async def _fetch_fat_menu(self, slug: str) -> MenuPayload | None:
-        response_data = await self._run(self._fetch_restaurant_menu, slug)
+    async def _fetch_fat_menu(self, slug: str, menu_id: str) -> MenuPayload | None:
+        response_data = await self._run(self._fetch_restaurant_menu, slug, menu_id)
         restaurant = _first(response_data)
 
         if restaurant is None:
@@ -115,11 +249,11 @@ class MenuReadStore(Store):
             if by_item_id:
                 _inject_modifier_groups_into_restaurant(restaurant, by_item_id)
 
-        active_menu = _first(_as_list(restaurant.get("menus")))
-        if active_menu is None:
+        menu = _first(_as_list(restaurant.get("menus")))
+        if menu is None:
             return None
 
-        return _build_menu_payload(restaurant=restaurant, menu=active_menu)
+        return _build_menu_payload(restaurant=restaurant, menu=menu)
 
     def _triggers_installed_sync(self) -> bool:
         try:
@@ -128,25 +262,34 @@ class MenuReadStore(Store):
             return False
         return response.data is True
 
-    def _fetch_menu_version_sync(self, slug: str) -> MenuVersion | None:
-        response = (
+    def _fetch_selection_sync(self, slug: str, diner: bool) -> _Selection | None:
+        query = (
             self._client.table("restaurants")
-            .select("updated_at,menus(id,updated_at)")
+            .select(_SELECTION_SELECT)
             .eq("slug", slug.lower())
             .eq("is_active", True)
-            .eq("menus.is_active", True)
-            .limit(1)
-            .execute()
         )
-        restaurant = _first(response.data or [])
+        if diner:
+            query = query.eq("menus.is_active", True)
+        restaurant = _first(query.limit(1).execute().data or [])
         if restaurant is None:
             return None
-        menus = _as_list(restaurant.get("menus"))
+        menus = tuple(m for m in _as_list(restaurant.get("menus")) if m.get("id"))
         if not menus or not restaurant.get("updated_at"):
             return None
-        # Every active menu counts: which one the menu query picks is not ordered.
-        stamps = sorted(f"{m.get('id')}@{m.get('updated_at')}" for m in menus)
-        return (str(restaurant["updated_at"]), *stamps)
+        subs = sorted(
+            _as_list(restaurant.get("subscriptions")),
+            key=lambda r: str(r.get("created_at") or ""),
+            reverse=True,
+        )
+        plan = str((subs[0] if subs else {}).get("plan_tier") or DEFAULT_PLAN_TIER).strip().lower()
+        tz = _as_dict(restaurant.get("settings")).get("timezone")
+        return _Selection(
+            restaurant_updated_at=str(restaurant["updated_at"]),
+            timezone=str(tz) if isinstance(tz, str) and tz.strip() else None,
+            plan_tier=plan,
+            menus=menus,
+        )
 
     async def diagnose_not_found_reason(self, slug: str) -> str:
         return await self._run(self._diagnose_menu_not_found_reason_sync, slug)
@@ -205,13 +348,14 @@ class MenuReadStore(Store):
         self,
         slug: str,
         select_graph: str,
+        menu_id: str,
     ) -> list[dict[str, Any]]:
         response = (
             self._client.table("restaurants")
             .select(select_graph)
             .eq("slug", slug.lower())
             .eq("is_active", True)
-            .eq("menus.is_active", True)
+            .eq("menus.id", menu_id)
             .eq("menus.categories.is_visible", True)
             .eq("menus.categories.menu_items.is_visible", True)
             .limit(1)
@@ -219,5 +363,5 @@ class MenuReadStore(Store):
         )
         return response.data or []
 
-    def _fetch_restaurant_menu(self, slug: str) -> list[dict[str, Any]]:
-        return self._execute_restaurant_menu_query(slug, _MENU_SELECT)
+    def _fetch_restaurant_menu(self, slug: str, menu_id: str) -> list[dict[str, Any]]:
+        return self._execute_restaurant_menu_query(slug, _MENU_SELECT, menu_id)

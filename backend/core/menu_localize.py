@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from models.schemas import (
+    MenuSummary,
     CategoryResponse,
     MenuItemResponse,
     MenuPayload,
@@ -102,6 +103,18 @@ def slim_menu_payload(payload: MenuPayload, locale: str) -> MenuPayload:
                 _slim_category(category, loc) for category in menu.categories
             ],
         ),
+        parallel_menus=[
+            MenuSummary(
+                id=m.id,
+                slug=m.slug,
+                name=_localized_string(m.name, m.translations, loc, "name"),
+                kind=m.kind,
+                translations=None,
+            )
+            for m in payload.parallel_menus
+        ],
+        scheduled_menu_slug=payload.scheduled_menu_slug,
+        served_now=payload.served_now,
     )
 
 

@@ -6,7 +6,7 @@ import asyncio
 from typing import Any
 
 from db.menu_cache import MenuCache
-from db.stores.menu_read import MenuReadStore
+from db.stores.menu_read import MenuReadStore, _Selection
 from db.stores.modifiers import ModifierStore
 from tests.fakes import FakeSupabase
 
@@ -19,21 +19,40 @@ class _Clock:
         return self.now
 
 
+class _Payload:
+    """Stand-in for MenuPayload: one item so the empty-menu fallback stays out of the way."""
+
+    def __init__(self, n: int) -> None:
+        self.n = n
+        self.menu = type("M", (), {"categories": [type("C", (), {"items": [1]})()]})()
+
+    def model_copy(self, update: dict[str, Any]) -> "_Payload":
+        copy = _Payload(self.n)
+        copy.__dict__.update(update)
+        return copy
+
+
 def _store(triggers: bool, cache: MenuCache) -> tuple[MenuReadStore, dict[str, Any]]:
     db = FakeSupabase()
     store = MenuReadStore(db, ModifierStore(db), cache=cache)  # type: ignore[arg-type]
     state: dict[str, Any] = {"version": ("r@1", "m@1"), "fetches": 0, "trigger_checks": 0}
 
+    def selection(slug: str, diner: bool) -> _Selection:
+        r_stamp, m_stamp = state["version"]
+        row = {"id": "m1", "slug": "main-menu", "name": "Main", "kind": "rotation",
+               "sort_order": 0, "is_default": True, "is_active": True, "updated_at": m_stamp}
+        return _Selection(r_stamp, None, "free", (row,))
+
     def triggers_installed() -> bool:
         state["trigger_checks"] += 1
         return triggers
 
-    async def fetch(slug: str) -> Any:
+    async def fetch(slug: str, menu_id: str) -> Any:
         state["fetches"] += 1
-        return {"menu": state["fetches"]}
+        return _Payload(state["fetches"])
 
     store._triggers_installed_sync = triggers_installed  # type: ignore[method-assign]
-    store._fetch_menu_version_sync = lambda slug: state["version"]  # type: ignore[method-assign]
+    store._fetch_selection_sync = selection  # type: ignore[method-assign]
     store._fetch_fat_menu = fetch  # type: ignore[method-assign]
     return store, state
 
