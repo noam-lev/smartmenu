@@ -24,7 +24,7 @@ function getSupabaseClient() {
   return supabaseClient;
 }
 
-async function getOwnerAuthHeaders(includeJsonContentType = true): Promise<HeadersInit> {
+export async function getOwnerAuthHeaders(includeJsonContentType = true): Promise<HeadersInit> {
   const supabase = getSupabaseClient();
   const {
     data: { session },
@@ -106,8 +106,14 @@ export async function fetchDinerMenu(
 }
 
 /** Owner admin menu — full multilingual tree (requires auth). */
-export async function fetchOwnerMenu(slug: string): Promise<FatMenuPayload> {
-  const url = `${API_BASE_URL}/api/owner/${encodeURIComponent(slug)}/menu`;
+/** `menuSlug` omitted = the restaurant's default menu (never the schedule-selected one). */
+export async function fetchOwnerMenu(
+  slug: string,
+  menuSlug?: string | null,
+): Promise<FatMenuPayload> {
+  const url = buildApiUrl(`/api/owner/${encodeURIComponent(slug)}/menu`, {
+    menu: menuSlug ?? undefined,
+  });
   const response = await fetchMenuFromUrl(slug, url, {
     headers: await getOwnerAuthHeaders(false),
   });
@@ -123,9 +129,12 @@ export async function updateMenu(
   restaurantSlug: string,
   locale: Locale,
   data: { name?: string; translations?: Partial<Record<Locale, string>> },
+  menuSlug?: string | null,
 ): Promise<Pick<MenuInfo, "id" | "name" | "slug" | "last_updated" | "translations">> {
   const response = await fetch(
-    `${API_BASE_URL}/api/owner/${encodeURIComponent(restaurantSlug)}/menu`,
+    buildApiUrl(`/api/owner/${encodeURIComponent(restaurantSlug)}/menu`, {
+      menu: menuSlug ?? undefined,
+    }),
     {
       method: "PATCH",
       headers: await getOwnerAuthHeaders(true),
@@ -567,9 +576,12 @@ export async function createCategory(data: {
   name: string;
   locale: Locale;
   header_color?: string | null;
+  menuSlug?: string | null;
 }): Promise<MenuCategory> {
   const response = await fetch(
-    `${API_BASE_URL}/api/owner/${encodeURIComponent(data.restaurantSlug)}/categories`,
+    buildApiUrl(`/api/owner/${encodeURIComponent(data.restaurantSlug)}/categories`, {
+      menu: data.menuSlug ?? undefined,
+    }),
     {
     method: "POST",
     headers: await getOwnerAuthHeaders(true),
@@ -697,9 +709,12 @@ export async function reorderCategoryItems(
 export async function reorderCategories(
   restaurantSlug: string,
   categoryIds: string[],
+  menuSlug?: string | null,
 ): Promise<void> {
   const response = await fetch(
-    `${API_BASE_URL}/api/owner/${encodeURIComponent(restaurantSlug)}/categories/reorder`,
+    buildApiUrl(`/api/owner/${encodeURIComponent(restaurantSlug)}/categories/reorder`, {
+      menu: menuSlug ?? undefined,
+    }),
     {
       method: "PUT",
       headers: await getOwnerAuthHeaders(true),
