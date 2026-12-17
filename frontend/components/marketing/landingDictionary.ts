@@ -79,7 +79,7 @@ export const landingCopy = {
     planProFeatures: [
       "כל מה שכלול בחבילה הבסיסית",
       "מנוע אנליטיקות מלא - מערכת עצמאית לניהול המכירות",
-      "בקרוב - תמיכה בתרגום אוטומטי לערבית ורוסית",
+      "בקרוב - תרגום אוטומטי לשפות נוספות (ערבית, רוסית ועוד)",
       "ערכות QR מעוצבות לשולחן",
     ],
     planStudioName: "רשת",
@@ -127,9 +127,9 @@ export const landingCopy = {
     faq4Question: "איך המערכת מגדילה את המכירה בשולחן (Upsell)?",
     faq4Answer:
       'המערכת שלנו יודעת להציע "תוספות חכמות". ברגע שלקוח בוחר מנה, המערכת מציעה לו תוספת שתייה או מנה ראשונה שמתאימה בדיוק למה שהוא הזמין. זה קורה בצורה אלגנטית ומגדיל את המכירה הממוצעת במינימום מאמץ של המלצר.',
-    faq5Question: "האם התפריט תומך גם באנגלית?",
+    faq5Question: "באילו שפות התפריט זמין?",
     faq5Answer:
-      "כן. אנחנו מציעים תפריט דיגיטלי דו-לשוני מלא. תיירים ולקוחות דוברי אנגלית יכולים להחליף שפה בלחיצת כפתור וליהנות מחוויית הזמנה ברורה ופשוטה.",
+      "התפריט יכול לעבוד בכמה שפות במקביל, עברית ואנגלית כבר היום, ועוד שפות בקרוב. תיירים ולקוחות מחו\"ל מחליפים שפה בלחיצת כפתור וליהנות מחוויית הזמנה ברורה ופשוטה.",
     faq6Question: "כמה זמן לוקח להקים תפריט כזה?",
     faq6Answer: "חמש דקות. נסו אותנו.",
   },
@@ -257,9 +257,9 @@ export const landingCopy = {
     faq4Question: "How does the system increase table sales (upsell)?",
     faq4Answer:
       'Our system offers smart add-ons. When a guest picks a dish, we suggest a drink or starter that pairs with their order — elegantly, with minimal effort from your servers.',
-    faq5Question: "Does the menu support English too?",
+    faq5Question: "Which languages does the menu support?",
     faq5Answer:
-      "Yes. We offer a full multi-language digital menu. Tourists and English-speaking guests can switch language in one tap for a clear, simple ordering experience.",
+      "The menu works in several languages side by side: Hebrew and English today, with more on the way. Tourists and international guests switch language in one tap for a clear, simple ordering experience.",
     faq6Question: "How long does setup take?",
     faq6Answer: "5 minutes. Try it out.",
   },
