@@ -25,6 +25,8 @@ function read(): StartLang {
   } catch {
     /* storage unavailable */
   }
+  const cookie = document.cookie.match(/(?:^|; )tf_lang=(he|en)/)?.[1];
+  if (isLang(cookie)) return cookie;
   return (navigator.language || "en").toLowerCase().startsWith("he") ? "he" : "en";
 }
 
@@ -43,6 +45,7 @@ export function setStartLang(lang: StartLang): void {
   } catch {
     /* ignore */
   }
+  document.cookie = `tf_lang=${lang}; path=/; max-age=31536000; samesite=lax`;
   const url = new URL(window.location.href);
   if (url.searchParams.has("lang")) {
     url.searchParams.set("lang", lang);
