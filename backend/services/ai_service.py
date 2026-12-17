@@ -157,3 +157,32 @@ async def parse_menu_images(
 
 async def parse_menu_image(base64_image_data: str) -> ParsedMenu:
     return await parse_menu_images([base64_image_data])
+
+
+_FILL_NOTE = (
+    "You will receive a restaurant menu as JSON. In every category and item, one language is filled and the "
+    "other is empty. Fill the empty language with a professional culinary translation of the filled one. "
+    "Return the SAME structure: same categories, same items, same order, same prices. "
+    "Never change, drop, add or reorder anything, and never alter text that is already filled."
+)
+
+
+async def fill_missing_language(menu: ParsedMenu, source_locale: str) -> ParsedMenu:
+    """Translate a single-language menu into the other language (Hebrew <-> English)."""
+    api_key = os.getenv("OPENAI_API_KEY")
+    if not api_key:
+        raise RuntimeError("OPENAI_API_KEY is not configured.")
+    target = "English" if source_locale == "he" else "Hebrew"
+    client = AsyncOpenAI(api_key=api_key)
+    completion = await client.beta.chat.completions.parse(
+        model="gpt-4o",
+        messages=[
+            {"role": "system", "content": f"{_FILL_NOTE} Target language: {target}."},
+            {"role": "user", "content": menu.model_dump_json()},
+        ],
+        response_format=ParsedMenu,
+    )
+    parsed = completion.choices[0].message.parsed
+    if parsed is None:
+        raise RuntimeError("Failed to parse translation response.")
+    return parsed

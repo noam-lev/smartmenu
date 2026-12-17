@@ -21,6 +21,7 @@ import {
   publishDraft,
   slugFromName,
   startParse,
+  translateDraft,
   uploadDraftImages,
   type Draft,
   type OnboardingStatus,
@@ -75,6 +76,7 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
   const locale = localeChoice ?? lang;
   const currency = currencyChoice ?? (lang === "he" ? "ILS" : "USD");
   const slug = slugOverride ?? (slugFromName(name) || fallbackSlug);
+  const [dual, setDual] = useState(false);
   const [terms, setTerms] = useState(false);
   // photos
   const [files, setFiles] = useState<File[]>([]);
@@ -228,6 +230,14 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
 
   const saveMenu = (menu: ParsedMenu) => setDraft((d) => (d ? { ...d, parsed_menu: menu } : d));
 
+  const addTranslation = () =>
+    guarded(async () => {
+      if (!draft) return;
+      await patchDraft(draft.id, { parsed_menu: draft.parsed_menu ?? undefined });
+      setDraft(await translateDraft(draft.id));
+      setDual(true);
+    });
+
   const publish = () =>
     guarded(async () => {
       if (!draft?.parsed_menu) return;
@@ -289,29 +299,29 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
               {t.restaurantName}
               <input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} className={`${input} mt-1`} />
             </label>
-            <div className="text-sm font-medium text-zinc-700">
-              {t.linkLabel}
-              <div dir="ltr" className="mt-1 flex items-center gap-2 text-sm text-zinc-500">
+            {name.trim() && (
+              <div dir="ltr" className="flex flex-wrap items-center gap-x-2 text-xs text-zinc-500">
                 <span className="shrink-0">tafrito.com/restaurants/</span>
                 {linkOpen ? (
                   <input
                     value={slug}
                     onChange={(e) => setSlugOverride(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ""))}
                     maxLength={40}
-                    className={input}
+                    aria-label={t.linkLabel}
+                    className={`${input} !w-auto min-w-0 flex-1 !py-1`}
                   />
                 ) : (
-                  <span className="truncate font-semibold text-zinc-900">{slug}</span>
+                  <span className="truncate font-semibold text-zinc-800">{slug}</span>
                 )}
+                {checkable && slugHint === "ok" && !linkOpen && <span className="text-emerald-600" title={t.linkAvailable}>✓</span>}
                 {!draft && !slugBad && (
-                  <button type="button" onClick={() => setSlugEditing((v) => !v)} className="shrink-0 text-xs text-zinc-700 underline">
+                  <button type="button" onClick={() => setSlugEditing((v) => !v)} className="shrink-0 underline">
                     {slugEditing ? t.linkDone : t.linkChange}
                   </button>
                 )}
+                {linkOpen && <p dir={rtl ? "rtl" : "ltr"} className="basis-full text-xs text-zinc-500">{t.linkHelp}</p>}
               </div>
-              <p className="mt-1 text-xs font-normal text-zinc-500">{t.linkHelp}</p>
-            </div>
-            {checkable && slugHint === "ok" && <p className="text-xs text-emerald-700">{t.linkAvailable}</p>}
+            )}
             {slugBad && (
               <p className="text-xs text-red-600">
                 {slugHint?.startsWith("taken:")
@@ -412,13 +422,28 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
               onChange={saveMenu}
               onUploadImage={uploadMedia}
               lang={lang}
-              fields={draft.default_locale}
+              fields={dual ? "both" : draft.default_locale}
               currencySymbol={CURRENCY_SYMBOLS[draft.currency] ?? draft.currency}
             />
             <p className="text-xs text-zinc-500" role="status">
               {saveState === "saving" ? t.autosaving : saveState === "saved" ? t.autosaved : saveState === "error" ? t.autosaveFailed : ""}
             </p>
-            <div className="flex justify-end">
+            <div className="rounded-xl bg-zinc-50 p-3 text-xs text-zinc-600">
+              <p className="font-semibold text-zinc-800">{t.laterTitle}</p>
+              <p className="mt-1">{t.laterBody}</p>
+              <ul className="mt-1 list-disc ps-5">
+                {t.laterItems.map((x) => <li key={x}>{x}</li>)}
+              </ul>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              {dual ? <span /> : (
+                <div>
+                  <button type="button" onClick={() => void addTranslation()} disabled={busy} className={secondary}>
+                    {busy ? t.translating : t.addLanguage(t.languageName[draft.default_locale === "he" ? "en" : "he"])}
+                  </button>
+                  <p className="mt-1 text-xs text-zinc-500">{t.translateHelp}</p>
+                </div>
+              )}
               <button type="button" onClick={() => void publish()} disabled={busy} className={primary}>
                 {busy ? t.publishing : t.publish}
               </button>
