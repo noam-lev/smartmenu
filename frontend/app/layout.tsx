@@ -23,7 +23,7 @@ export const metadata: Metadata = {
     "הפוך את התפריט שלך לכלי מכירה עוצמתי. חוויית הזמנה מודרנית, מעוצבת ומהירה.",
   icons: {
     icon: [{ url: "/icon.svg", type: "image/svg+xml" }],
-    apple: [{ url: "/apple-icon.svg", type: "image/svg+xml" }],
+    apple: [{ url: "/apple-icon.png", type: "image/png", sizes: "180x180" }],
   },
   robots: { index: false, follow: false },
   openGraph: {

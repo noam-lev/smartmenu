@@ -1,24 +1,16 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none" role="img" aria-label="Tafrito">
-  <rect width="32" height="32" rx="7" fill="#F5F2EB"/>
-  <rect x="0.75" y="0.75" width="30.5" height="30.5" rx="6.25" stroke="#D7CCC8" stroke-width="1.5"/>
-  <path
-    d="M11.25 24.25V12.5M8.75 12.5h5M9.5 12.5V9.25M11.25 12.5V9.25M13 12.5V9.25"
-    stroke="#3E2723"
-    stroke-width="1.55"
-    stroke-linecap="round"
-    stroke-linejoin="round"
-  />
-  <path
-    d="M20.25 8.25L13.75 23.75"
-    stroke="#3E2723"
-    stroke-width="1.65"
-    stroke-linecap="round"
-  />
-  <path
-    d="M20.25 8.25L22.25 10.75"
-    stroke="#3E2723"
-    stroke-width="1.55"
-    stroke-linecap="round"
-  />
-  <circle cx="16" cy="16.25" r="1.35" fill="#C62828"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1254 1254" role="img" aria-label="Tafrito">
+  <rect width="1254" height="1254" rx="300" fill="#fefdf4"/>
+  <g fill="none" stroke="#2b7d42" stroke-width="26" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M420 258H318A76 76 0 0 0 241 334V409"/>
+    <path d="M834 258H938A76 76 0 0 1 1013 334V409"/>
+    <path d="M241 840V916A76 76 0 0 0 318 985H420"/>
+    <path d="M1013 840V916A76 76 0 0 1 938 985H834"/>
+    <path d="M477 470C500 405 560 366 627 366C694 366 752 405 778 470C880 440 935 520 922 585C912 640 880 668 835 675L824 722"/>
+    <path d="M477 470C380 445 318 520 332 590C345 640 380 668 422 672L438 728"/>
+    <path d="M455 806L466 845Q476 862 500 858Q630 825 770 858Q797 862 805 835L816 792"/>
+  </g>
+  <g fill="none" stroke="#2b7d42" stroke-width="22" stroke-linecap="round">
+    <path d="M524 594L545 683M631 572V672M731 594L711 683"/>
+  </g>
+  <path d="M404 784Q630 664 848 782" fill="none" stroke="#f5921e" stroke-width="42" stroke-linecap="round"/>
 </svg>
