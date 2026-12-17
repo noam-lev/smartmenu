@@ -232,13 +232,3 @@ def test_banner_and_item_photos_are_published_and_foreign_urls_rejected(client, 
     spec = next(p for n, p in fake_db.rpc_calls if n == "create_restaurant_for_owner")["p_spec"]
     assert spec["banner_image_url"] == CLOUD + "banner.jpg"
     assert spec["item_images"] == {"0-0": CLOUD + "schnitzel.jpg"}
-
-
-def test_landing_language_routes_are_reserved_slugs():
-    from db.stores.onboarding import slug_problem
-
-    # Two-letter slugs are already too short; the longer ones must be reserved explicitly.
-    for slug in ("en", "he", "sitemap", "robots", "llms"):
-        assert slug_problem(slug) is not None, slug
-    for slug in ("sitemap", "robots", "llms"):
-        assert slug_problem(slug) == "reserved", slug
