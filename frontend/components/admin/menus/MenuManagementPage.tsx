@@ -24,6 +24,8 @@ import {
   type OwnerMenuRow,
   type OwnerMenusList,
 } from "../../../lib/ownerMenusApi";
+import type { Schedule } from "../../../lib/menuSchedule";
+import { parseSchedule } from "../../../lib/menuSchedule";
 import { tenantHref } from "../../../lib/tenantLocale";
 import type { Locale } from "../../../types/menu";
 import {
@@ -34,11 +36,13 @@ import {
   type UiMessageKey,
 } from "../../../utils/i18n";
 import Modal from "../../ui/Modal";
+import ScheduleEditor from "./ScheduleEditor";
 
 type Names = { he: string; en: string };
 type Dialog =
   | { type: "add" }
   | { type: "locked" }
+  | { type: "hours"; menu: OwnerMenuRow }
   | { type: "rename"; menu: OwnerMenuRow }
   | { type: "duplicate"; menu: OwnerMenuRow };
 
@@ -158,7 +162,7 @@ export default function MenuManagementPage({ restaurantSlug }: { restaurantSlug:
   };
 
   const submitDialog = () => {
-    if (!dialog || dialog.type === "locked") return;
+    if (!dialog || dialog.type === "locked" || dialog.type === "hours") return;
     const payload = namesPayload(names);
     if (dialog.type !== "duplicate" && Object.keys(payload).length === 0) {
       void alert({
@@ -178,6 +182,13 @@ export default function MenuManagementPage({ restaurantSlug }: { restaurantSlug:
       } else {
         await duplicateOwnerMenu(restaurantSlug, current.menu.slug, payload);
       }
+    });
+  };
+
+  const saveHours = (menu: OwnerMenuRow, schedule: Schedule | null) => {
+    setDialog(null);
+    void run(async () => {
+      await patchOwnerMenu(restaurantSlug, menu.slug, { schedule });
     });
   };
 
@@ -305,6 +316,11 @@ export default function MenuManagementPage({ restaurantSlug }: { restaurantSlug:
                     <span className="rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-semibold text-sky-700">
                       {menu.kind === "parallel" ? t("ownerMenusKindExtra") : t("ownerMenusKindMain")}
                     </span>
+                    {parseSchedule(menu.schedule) ? (
+                      <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-800">
+                        {t("schedBadgeHours")}
+                      </span>
+                    ) : null}
                     {!menu.is_active ? (
                       <span className="rounded-full bg-zinc-200 px-2 py-0.5 text-[10px] font-semibold text-zinc-600">
                         {t("ownerMenusHiddenBadge")}
@@ -334,6 +350,17 @@ export default function MenuManagementPage({ restaurantSlug }: { restaurantSlug:
                   <ActionLink href={tenantHref(adminMenuHref(restaurantSlug, menu), locale)}>
                     {t("ownerMenusEdit")}
                   </ActionLink>
+                  {unlocked ? (
+                    <ActionButton
+                      disabled={busy || readOnly}
+                      onClick={() => {
+                        setDialog({ type: "hours", menu });
+                        setOpenActions(null);
+                      }}
+                    >
+                      {t("schedHoursAction")}
+                    </ActionButton>
+                  ) : null}
                   <ActionButton disabled={busy || readOnly} onClick={() => openRename(menu)}>
                     {t("ownerMenusRename")}
                   </ActionButton>
@@ -397,6 +424,15 @@ export default function MenuManagementPage({ restaurantSlug }: { restaurantSlug:
                 {t("ownerMenusLockedClose")}
               </button>
             </>
+          ) : dialog?.type === "hours" ? (
+            <ScheduleEditor
+              menu={{ ...dialog.menu, label: nameOf(dialog.menu) }}
+              menus={menus.map((m) => ({ ...m, label: nameOf(m) }))}
+              locale={locale}
+              busy={busy}
+              onSave={(schedule) => saveHours(dialog.menu, schedule)}
+              onCancel={() => setDialog(null)}
+            />
           ) : dialog ? (
             <>
               <h2 className="text-lg font-bold text-zinc-900">
