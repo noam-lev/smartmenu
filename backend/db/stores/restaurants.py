@@ -19,7 +19,7 @@ logger = logging.getLogger(__name__)
 
 
 # Menus come back embedded: one query for the restaurants and their menus, not one per restaurant.
-_OWNER_LIST_SELECT = "id,name,slug,is_active,settings,menus(id,name,is_active,translations)"
+_OWNER_LIST_SELECT = "id,name,slug,is_active,settings,menus(id,name,slug,kind,sort_order,is_default,is_active,translations)"
 
 
 class RestaurantStore(Store):
@@ -44,6 +44,7 @@ class RestaurantStore(Store):
         qr_logo_url: str | None | object = ...,
         social_links: dict[str, object] | None | object = ...,
         default_locale: str | None | object = ...,
+        timezone: str | None | object = ...,
     ) -> dict[str, Any] | None:
         return await self._run(
             self._patch_restaurant_settings_sync,
@@ -52,6 +53,7 @@ class RestaurantStore(Store):
             qr_logo_url,
             social_links,
             default_locale,
+            timezone,
         )
 
     def _patch_restaurant_settings_sync(
@@ -61,6 +63,7 @@ class RestaurantStore(Store):
         qr_logo_url: str | None | object,
         social_links: dict[str, object] | None | object,
         default_locale: str | None | object,
+        timezone: str | None | object = ...,
     ) -> dict[str, Any] | None:
         from core.social_links import (
             apply_social_links_patch,
@@ -97,6 +100,11 @@ class RestaurantStore(Store):
                 settings.pop("default_locale", None)
             else:
                 settings["default_locale"] = str(default_locale).strip().lower()
+        if timezone is not ...:
+            if timezone is None:
+                settings.pop("timezone", None)
+            else:
+                settings["timezone"] = str(timezone).strip()
 
         response = (
             self._client.table("restaurants")
@@ -170,7 +178,8 @@ class RestaurantStore(Store):
                 continue
 
             menus = sorted(
-                _as_list(restaurant.get("menus")), key=lambda m: str(m.get("name") or "")
+                _as_list(restaurant.get("menus")),
+                key=lambda m: (int(m.get("sort_order") or 0), str(m.get("name") or "")),
             )
 
             member_role = role if is_superadmin else membership_map.get(rid, "member")
@@ -184,6 +193,9 @@ class RestaurantStore(Store):
                     {
                         "id": str(m.get("id") or ""),
                         "name": str(m.get("name") or ""),
+                        "slug": str(m.get("slug") or ""),
+                        "kind": str(m.get("kind") or "rotation"),
+                        "is_default": bool(m.get("is_default")),
                         "is_active": bool(m.get("is_active")),
                         "translations": _as_optional_dict(m.get("translations")),
                     }

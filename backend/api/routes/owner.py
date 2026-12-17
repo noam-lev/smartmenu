@@ -10,12 +10,15 @@ from api.dependencies import (
     get_accounts,
     get_current_user,
     get_db,
+    get_menus,
     verify_restaurant_access,
 )
 from db.repository import MenuRepository
 from db.stores.accounts import AccountStore
+from db.stores.menus import MenuStore
 from core.social_links import SOCIAL_PLATFORMS, SocialLinksValidationError
 from core.exceptions import MenuNotFoundError
+from core.menu_schedule import ScheduleError, validate_timezone
 from models.schemas import (
     CategoryCreateRequest,
     CategoryPatchRequest,
@@ -216,6 +219,17 @@ class RestaurantPatchPayload(BaseModel):
     qr_logo_url: str | None = None
     social_links: dict[str, str | None] | None = None
     default_locale: str | None = None
+    timezone: str | None = None  # IANA name, e.g. "Asia/Jerusalem"; null resets to the default
+
+    @field_validator("timezone")
+    @classmethod
+    def validate_timezone_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        try:
+            return validate_timezone(value)
+        except ScheduleError as exc:
+            raise ValueError(str(exc)) from exc
 
     @field_validator("default_locale")
     @classmethod
@@ -275,11 +289,12 @@ async def ping_owner(_user_id: str = Depends(get_current_user)) -> dict[str, str
 @router.get("/{restaurant_slug}/menu", response_model=MenuPayload)
 async def get_owner_menu(
     restaurant_slug: str,
+    menu: str | None = Query(default=None, description="Menu slug; omit for the default menu."),
     _access: RestaurantAccessContext = Depends(verify_restaurant_access),
     db: MenuRepository = Depends(get_db),
 ) -> MenuPayload:
-    """Full multilingual menu tree for owner admin / editors."""
-    menu = await db.get_fat_menu_by_slug(restaurant_slug)
+    """Full multilingual menu tree for owner admin / editors (never schedule-dependent)."""
+    menu = await db.get_fat_menu_by_slug(restaurant_slug, menu)
     if menu is None:
         code = await db.diagnose_menu_not_found_reason(restaurant_slug)
         raise MenuNotFoundError(code=code)
@@ -290,10 +305,16 @@ async def get_owner_menu(
 async def patch_menu(
     restaurant_slug: str,
     payload: MenuUpdateRequest,
+    menu: str | None = Query(default=None, description="Menu slug; omit for the default menu."),
     access: RestaurantAccessContext = Depends(verify_restaurant_access),
-    db: MenuRepository = Depends(get_db),
+    menus: MenuStore = Depends(get_menus),
 ) -> dict[str, object]:
-    updated = await db.update_active_menu_name(access["restaurant_id"], payload.names())
+    row = await menus.update(access["restaurant_id"], menu or "", {"names": payload.names()})
+    updated = (
+        {k: row[k] for k in ("id", "name", "slug", "last_updated", "translations")}
+        if row
+        else None
+    )
     if updated is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -324,12 +345,13 @@ async def list_my_restaurants(
 async def create_category(
     restaurant_slug: str,
     payload: CategoryCreateRequest,
+    menu: str | None = Query(default=None, description="Menu slug; omit for the default menu."),
     access: RestaurantAccessContext = Depends(verify_restaurant_access),
     db: MenuRepository = Depends(get_db),
 ) -> dict[str, object]:
     created = await db.create_category(
         access["restaurant_id"],
-        payload.model_dump(),
+        {**payload.model_dump(), "menu_slug": menu},
     )
     if created is None:
         raise HTTPException(
@@ -369,12 +391,14 @@ async def patch_category(
 async def reorder_categories(
     restaurant_slug: str,
     payload: CategoryReorderPayload,
+    menu: str | None = Query(default=None, description="Menu slug; omit for the default menu."),
     access: RestaurantAccessContext = Depends(verify_restaurant_access),
     db: MenuRepository = Depends(get_db),
 ) -> dict[str, object]:
     ok = await db.update_categories_order(
         access["restaurant_id"],
         payload.category_ids,
+        menu,
     )
     if not ok:
         raise HTTPException(
@@ -529,6 +553,7 @@ async def patch_restaurant(
     qr_logo_url = patch_fields.get("qr_logo_url", ...)
     social_links = patch_fields.get("social_links", ...)
     default_locale = patch_fields.get("default_locale", ...)
+    timezone = patch_fields.get("timezone", ...)
     try:
         updated = await db.patch_restaurant_settings(
             access["restaurant_id"],
@@ -536,6 +561,7 @@ async def patch_restaurant(
             qr_logo_url=qr_logo_url,
             social_links=social_links,
             default_locale=default_locale,
+            timezone=timezone,
         )
     except SocialLinksValidationError as exc:
         raise HTTPException(

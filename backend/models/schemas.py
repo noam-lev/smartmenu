@@ -105,9 +105,26 @@ class MenuResponse(BaseModel):
     categories: list[CategoryResponse] = Field(default_factory=list)
 
 
+class MenuSummary(BaseModel):
+    """A menu as a switcher chip: enough to render a name and link to it."""
+
+    id: str
+    slug: str
+    name: str
+    kind: str = "rotation"
+    translations: dict[str, Any] | None = None
+
+
 class MenuPayload(BaseModel):
     restaurant: RestaurantResponse
     menu: MenuResponse
+    # Diner reads only (computed per request, never cached with the menu):
+    # parallel menus on offer right now, the menu the QR code opens right now, and
+    # whether `menu` is being served at this moment (False = opened by direct link
+    # outside its hours).
+    parallel_menus: list[MenuSummary] = Field(default_factory=list)
+    scheduled_menu_slug: str | None = None
+    served_now: bool = True
 
 
 class CategoryCreateRequest(BaseModel):

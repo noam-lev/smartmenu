@@ -397,5 +397,87 @@ begin
     raise exception 'menus left after restaurant delete';
   end if;
 end $$;
+-- multi-menu functions: create_menu limit/slug, duplicate_menu copies the tree ---------
+do $$
+declare
+  rid uuid;
+  m1 uuid;
+  m2 uuid;
+  c1 uuid;
+  i1 uuid;
+  i2 uuid;
+  copy_id uuid;
+  n int;
+begin
+  insert into restaurants (name, slug) values ('MM', 'mm-fn') returning id into rid;
+  insert into menus (restaurant_id, name, slug) values (rid, 'Main', 'main-menu') returning id into m1;
+  insert into categories (menu_id, name, header_color) values (m1, 'Starters', '#112233') returning id into c1;
+  insert into menu_items (restaurant_id, menu_id, category_id, name, base_price)
+    values (rid, m1, c1, 'Soup', 20) returning id into i1;
+  insert into menu_items (restaurant_id, menu_id, category_id, name, base_price)
+    values (rid, m1, c1, 'Bread', 5) returning id into i2;
+  insert into item_variants (menu_item_id, name, price) values (i1, 'Regular', 20), (i1, 'Large', 30);
+  insert into upsell_rules (restaurant_id, trigger_item_id, offer_item_id) values (rid, i1, i2);
+
+  -- limit
+  begin
+    perform public.create_menu(rid, '{"name":"X","slug":"x"}', 1);
+    raise exception 'menu_limit not raised';
+  exception when raise_exception then
+    if sqlerrm <> 'menu_limit' then raise; end if;
+  end;
+
+  m2 := public.create_menu(rid, '{"name":"Drinks","slug":"drinks","kind":"parallel"}', 3);
+  if (select kind from menus where id = m2) <> 'parallel' or (select is_default from menus where id = m2) then
+    raise exception 'create_menu result wrong';
+  end if;
+  if (select sort_order from menus where id = m2) <> 1 then raise exception 'sort_order wrong'; end if;
+
+  begin
+    perform public.create_menu(rid, '{"name":"Again","slug":"drinks"}', 3);
+    raise exception 'slug_taken not raised';
+  exception when raise_exception then
+    if sqlerrm <> 'slug_taken' then raise; end if;
+  end;
+  begin
+    perform public.create_menu(rid, '{"name":"","slug":"y"}', 3);
+    raise exception 'invalid_spec not raised';
+  exception when raise_exception then
+    if sqlerrm <> 'invalid_spec' then raise; end if;
+  end;
+
+  -- duplicate
+  copy_id := public.duplicate_menu(m1, '{"name":"Main copy","slug":"main-copy"}', 3);
+  if (select is_default or is_active from menus where id = copy_id) then
+    raise exception 'copy must start hidden and not default';
+  end if;
+  select count(*) into n from menu_items where menu_id = copy_id and category_id in
+    (select id from categories where menu_id = copy_id);
+  if n <> 2 then raise exception 'items not copied (%)', n; end if;
+  select count(*) into n from item_variants v join menu_items i on i.id = v.menu_item_id where i.menu_id = copy_id;
+  if n <> 2 then raise exception 'variants not copied (%)', n; end if;
+  select count(*) into n from upsell_rules u join menu_items i on i.id = u.trigger_item_id where i.menu_id = copy_id;
+  if n <> 1 then raise exception 'upsell not copied (%)', n; end if;
+  if (select header_color from categories where menu_id = copy_id) <> '#112233' then
+    raise exception 'category color not copied';
+  end if;
+  -- the source is untouched
+  select count(*) into n from menu_items where menu_id = m1;
+  if n <> 2 then raise exception 'source changed'; end if;
+
+  begin
+    perform public.duplicate_menu(m1, '{"slug":"more"}', 3);
+    raise exception 'limit not enforced on duplicate';
+  exception when raise_exception then
+    if sqlerrm <> 'menu_limit' then raise; end if;
+  end;
+  begin
+    perform public.duplicate_menu('99999999-0000-0000-0000-000000000000', '{"slug":"q"}', 3);
+    raise exception 'menu_not_found not raised';
+  exception when raise_exception then
+    if sqlerrm <> 'menu_not_found' then raise; end if;
+  end;
+  delete from restaurants where id = rid;
+end $$;
 select 'multi-menu tests passed' as result;
 select 'self-signup tests passed' as result;

@@ -13,6 +13,7 @@ from core.features import (
 )
 from db.repository import MenuRepository
 from db.stores.accounts import AccountStore
+from db.stores.menus import MenuStore
 from db.stores.base import Store
 from db.supabase_dal import SupabaseDAL
 
@@ -42,6 +43,10 @@ def get_supabase_client() -> Client:
 
 def get_db() -> MenuRepository:
     return SupabaseDAL(client=get_supabase_client())
+
+
+def get_menus(supabase_client: Client = Depends(get_supabase_client)) -> MenuStore:
+    return MenuStore(supabase_client)
 
 
 def get_accounts(supabase_client: Client = Depends(get_supabase_client)) -> AccountStore:

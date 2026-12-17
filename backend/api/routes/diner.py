@@ -21,12 +21,16 @@ router = APIRouter(tags=["diner"])
 async def get_diner_menu(
     restaurant_slug: str,
     lang: str | None = Query(default=None, description="Display locale (en|he). Omit to use restaurant default."),
+    menu: str | None = Query(
+        default=None,
+        description="Menu slug. Omit (or send an unknown one) to get the menu that is active right now.",
+    ),
     db: MenuRepository = Depends(get_db),
 ) -> MenuPayload:
     try:
-        menu = await db.get_fat_menu_by_slug(restaurant_slug)
+        payload = await db.get_fat_menu_by_slug(restaurant_slug, menu, scheduled=True)
 
-        if menu is None:
+        if payload is None:
             code = await db.diagnose_menu_not_found_reason(restaurant_slug)
             logger.warning(
                 "Diner menu not found slug=%s code=%s",
@@ -37,9 +41,9 @@ async def get_diner_menu(
 
         effective_locale = resolve_effective_locale(
             lang,
-            menu.restaurant.default_locale,
+            payload.restaurant.default_locale,
         )
-        return slim_menu_payload(menu, effective_locale)
+        return slim_menu_payload(payload, effective_locale)
     except MenuNotFoundError:
         raise
     except Exception:

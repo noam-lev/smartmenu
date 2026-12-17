@@ -148,7 +148,55 @@ class FakeSupabase:
         self.rpc_calls.append((name, params))
         if name == "create_restaurant_for_owner":
             return SimpleNamespace(execute=lambda: _Result(self._create_restaurant(**(params or {}))))
+        if name == "create_menu":
+            return SimpleNamespace(execute=lambda: _Result(self._create_menu(**(params or {}))))
+        if name == "duplicate_menu":
+            return SimpleNamespace(execute=lambda: _Result(self._duplicate_menu(**(params or {}))))
+        if name == "set_default_menu":
+            return SimpleNamespace(execute=lambda: _Result(self._set_default(**(params or {}))))
         return SimpleNamespace(execute=lambda: _Result(None))
+
+    # Simplified copies of the SQL functions in 20260616120000_multi_menu_functions.sql
+    # (the real ones are tested in supabase/tests/rls.sql).
+    def _create_menu(self, p_restaurant_id: str, p_spec: dict[str, Any], p_max_menus: int) -> str:
+        menus = [m for m in self.tables.get("menus", []) if m.get("restaurant_id") == p_restaurant_id]
+        if len(menus) >= p_max_menus:
+            raise RpcError("menu_limit")
+        if any(m.get("slug") == p_spec.get("slug") for m in menus):
+            raise RpcError("slug_taken")
+        mid = self.new_id("menus")
+        self.add(
+            "menus", id=mid, restaurant_id=p_restaurant_id, name=p_spec["name"], slug=p_spec["slug"],
+            translations=p_spec.get("translations") or {}, kind=p_spec.get("kind") or "rotation",
+            schedule=p_spec.get("schedule"), is_active=p_spec.get("is_active", True),
+            sort_order=len(menus), is_default=not menus,
+        )
+        return mid
+
+    def _duplicate_menu(self, p_menu_id: str, p_spec: dict[str, Any], p_max_menus: int) -> str:
+        src = next((m for m in self.tables.get("menus", []) if m["id"] == p_menu_id), None)
+        if src is None:
+            raise RpcError("menu_not_found")
+        new_id = self._create_menu(
+            src["restaurant_id"],
+            {**p_spec, "kind": src.get("kind"), "schedule": src.get("schedule"),
+             "is_active": p_spec.get("is_active", False)},
+            p_max_menus,
+        )
+        for m in self.tables["menus"]:
+            if m["id"] == new_id:
+                m["is_default"] = False
+        return new_id
+
+    def _set_default(self, p_restaurant_id: str, p_menu_id: str) -> None:
+        menus = [m for m in self.tables.get("menus", []) if m.get("restaurant_id") == p_restaurant_id]
+        target = next((m for m in menus if m["id"] == p_menu_id), None)
+        if target is None:
+            raise RpcError("menu_not_found")
+        if target.get("kind") == "parallel" or not target.get("is_active"):
+            raise RpcError("invalid_default")
+        for m in menus:
+            m["is_default"] = m["id"] == p_menu_id
 
     def _create_restaurant(
         self, p_owner_id: str | None, p_spec: dict[str, Any], p_enforce_limit: bool = True
