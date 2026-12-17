@@ -20,7 +20,7 @@ const GR: Record<string, string> = {
 
 function transliterate(text: string): string {
   let out = "";
-  for (const ch of text.toLowerCase()) {
+  for (const ch of text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")) {
     out += HE[ch] ?? CYR[ch] ?? AR[ch] ?? GR[ch] ?? ch;
   }
   return out;
