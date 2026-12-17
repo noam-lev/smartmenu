@@ -81,6 +81,12 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
   const [captcha, setCaptcha] = useState<string | null>(null);
   const [captchaReset, setCaptchaReset] = useState(0);
 
+  // The landing page passes ?plan=starter|pro|enterprise; keep it for the payments stage.
+  useEffect(() => {
+    const plan = new URLSearchParams(window.location.search).get("plan");
+    if (plan && ["starter", "pro", "enterprise"].includes(plan)) localStorage.setItem("tafrito_plan", plan);
+  }, []);
+
   const nextPath = draftId ? `/start/${draftId}` : "/start";
   const step = published ? 4 : stepFor(draft);
 
@@ -146,7 +152,7 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
         applyDraft(await patchDraft(draft.id, { restaurant_name: name, slug, default_locale: locale, currency }));
         return;
       }
-      const d = await createDraft({ restaurant_name: name, slug, default_locale: locale, currency, accept_terms: terms });
+      const d = await createDraft({ restaurant_name: name, slug, default_locale: locale, currency, accept_terms: terms, ui_lang: lang });
       applyDraft(d);
       window.history.replaceState(null, "", `/start/${d.id}`);
     });

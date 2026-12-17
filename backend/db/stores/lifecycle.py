@@ -61,6 +61,19 @@ class LifecycleStore(Store):
                 emails.append(email)
         return emails
 
+    async def owner_locale(self, restaurant_id: str) -> str | None:
+        return await self._run(self._owner_locale_sync, restaurant_id)
+
+    def _owner_locale_sync(self, restaurant_id: str) -> str | None:
+        for uid in self._owner_ids_sync(restaurant_id):
+            try:
+                rows = self._client.table("profiles").select("locale").eq("id", uid).limit(1).execute().data or []
+            except Exception:
+                continue
+            if rows and rows[0].get("locale"):
+                return str(rows[0]["locale"])
+        return None
+
     async def update_subscription(self, subscription_id: str, fields: dict[str, Any]) -> None:
         await self._run(
             lambda: self._client.table("subscriptions").update(fields).eq("id", subscription_id).execute()

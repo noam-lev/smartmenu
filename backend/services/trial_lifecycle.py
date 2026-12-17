@@ -86,6 +86,7 @@ async def run_lifecycle(
             await store.update_subscription(sub["id"], fields)
             rest = sub["restaurant"]
             locale = str((rest.get("settings") or {}).get("default_locale") or "en")
+            locale = (await store.owner_locale(sub["restaurant_id"])) or locale
             subject, body = compose(step, rest["name"], locale, site)
             emails = await store.owner_emails(sub["restaurant_id"])
             counts[step] += 1

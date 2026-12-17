@@ -86,6 +86,7 @@ export const createDraft = (body: {
   default_locale: string;
   currency: string;
   accept_terms: boolean;
+  ui_lang?: string;
 }) => call<Draft>("/drafts", { method: "POST", body: JSON.stringify(body) });
 export const patchDraft = (id: string, body: Partial<Pick<Draft, "restaurant_name" | "slug" | "default_locale" | "currency">> & { parsed_menu?: ParsedMenu }) =>
   call<Draft>(`/drafts/${id}`, { method: "PATCH", body: JSON.stringify(body) });

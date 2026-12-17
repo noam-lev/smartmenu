@@ -74,6 +74,7 @@ class DraftCreate(BaseModel):
     default_locale: str = "he"
     currency: str = "ILS"
     accept_terms: bool
+    ui_lang: str | None = None
 
     _slug = field_validator("slug", mode="before")(_norm_slug)
 
@@ -236,7 +237,7 @@ async def create_draft(
     if await store.open_draft_count(user_id) >= q.MAX_OPEN_DRAFTS:
         raise _err(403, "draft_limit", "Finish or delete an existing draft first.")
     await _require_free_slug(store, payload.slug)
-    await store.accept_terms(user_id)
+    await store.accept_terms(user_id, payload.ui_lang if payload.ui_lang in ('he', 'en') else None)
     draft = await store.create_draft(
         user_id,
         {
@@ -480,7 +481,8 @@ async def publish_draft(
         draft_id, {"status": "published", "restaurant_id": created["restaurant_id"]}
     )
     slug = created["restaurant_slug"]
-    background.add_task(notify_signup, client, user_id, draft["restaurant_name"], slug, draft["default_locale"])
+    background.add_task(notify_signup, client, user_id, draft["restaurant_name"], slug,
+        (await store.profile_locale(user_id)) or draft["default_locale"])
     return {
         "restaurant_slug": slug,
         "restaurant_id": created["restaurant_id"],
