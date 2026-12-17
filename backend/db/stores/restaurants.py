@@ -5,6 +5,11 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from core.features import (
+    DEFAULT_PLAN_TIER,
+    max_menus_for_tier,
+    plan_meets_feature,
+)
 from db.cleanup import rollback_restaurant
 from db.mappers import (
     _as_dict,
@@ -19,7 +24,10 @@ logger = logging.getLogger(__name__)
 
 
 # Menus come back embedded: one query for the restaurants and their menus, not one per restaurant.
-_OWNER_LIST_SELECT = "id,name,slug,is_active,settings,menus(id,name,slug,kind,sort_order,is_default,is_active,translations)"
+_OWNER_LIST_SELECT = (
+    "id,name,slug,is_active,settings,subscriptions(plan_tier,created_at),"
+    "menus(id,name,slug,kind,sort_order,is_default,is_active,translations)"
+)
 
 
 class RestaurantStore(Store):
@@ -183,12 +191,20 @@ class RestaurantStore(Store):
             )
 
             member_role = role if is_superadmin else membership_map.get(rid, "member")
+            subs = sorted(
+                _as_list(restaurant.get("subscriptions")),
+                key=lambda r: str(r.get("created_at") or ""),
+                reverse=True,
+            )
+            plan_tier = str((subs[0] if subs else {}).get("plan_tier") or DEFAULT_PLAN_TIER)
 
             result.append({
                 "id": rid,
                 "name": str(restaurant.get("name") or ""),
                 "slug": str(restaurant.get("slug") or ""),
                 "role": member_role,
+                "multi_menu": is_superadmin or plan_meets_feature(plan_tier, "multi_menu"),
+                "max_menus": max_menus_for_tier("enterprise" if is_superadmin else plan_tier),
                 "menus": [
                     {
                         "id": str(m.get("id") or ""),

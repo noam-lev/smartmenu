@@ -12,7 +12,11 @@ import {
 
   ChevronRight,
 
+  Lock,
+
   Menu,
+
+  Plus,
 
   QrCode,
 
@@ -31,6 +35,8 @@ import type { FatMenuPayload, Locale, SlimMenuPayload } from "../../types/menu";
 import type { OwnerRestaurant } from "../../types/owner";
 
 import { tenantHref } from "../../lib/tenantLocale";
+
+import { adminMenuHref } from "../../lib/ownerMenusApi";
 
 import { getLocalizedText, getUiMessage, isRtlLocale } from "../../utils/i18n";
 
@@ -489,123 +495,137 @@ export default function OwnerDrawer({
 
 
 function MenusSection({
-
   locale,
-
   restaurants,
-
 }: {
-
   locale: Locale;
-
   restaurants: OwnerRestaurant[];
-
 }) {
+  const [lockedOpen, setLockedOpen] = useState(false);
 
   if (restaurants.length === 0) {
-
     return (
-
       <div className="px-4 py-8 text-center text-sm text-zinc-500">
-
         {getUiMessage("ownerDrawerNoRestaurants", locale)}
-
       </div>
-
     );
-
   }
-
-
 
   const singleRestaurant = restaurants.length === 1;
 
-
-
   return (
-
     <div className="p-3">
-
-      {restaurants.map((restaurant) => (
-
-        <div key={restaurant.id} className={singleRestaurant ? "" : "mb-4"}>
-
-          {!singleRestaurant ? (
-
-            <p className="mb-1 px-3 text-xs font-semibold uppercase tracking-wide text-zinc-500">
-
-              {restaurant.name}
-
-            </p>
-
-          ) : null}
-
-          <div className="flex flex-col gap-0.5">
-
-            {restaurant.menus.length > 0 ? (
-
-              restaurant.menus.map((menu) => (
-
-                <a
-
-                  key={menu.id}
-
-                  href={tenantHref(`/${encodeURIComponent(restaurant.slug)}/admin`, locale)}
-
-                  className="flex items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium text-zinc-800 hover:bg-zinc-100"
-
-                >
-
-                  <span>{getLocalizedText(menu, "name", locale)}</span>
-
-                  <span
-
-                    className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-
-                      menu.is_active
-
-                        ? "bg-emerald-100 text-emerald-700"
-
-                        : "bg-zinc-200 text-zinc-600"
-
-                    }`}
-
-                  >
-
-                    {getUiMessage(
-
-                      menu.is_active ? "ownerDrawerMenuActive" : "ownerDrawerMenuInactive",
-
-                      locale,
-
-                    )}
-
-                  </span>
-
-                </a>
-
-              ))
-
-            ) : (
-
-              <p className="px-3 py-2 text-xs text-zinc-500">
-
-                {getUiMessage("ownerDrawerNoRestaurants", locale)}
-
+      {restaurants.map((restaurant) => {
+        const unlocked = restaurant.multi_menu === true;
+        const menusHref = tenantHref(
+          `/${encodeURIComponent(restaurant.slug)}/admin/menus`,
+          locale,
+        );
+        return (
+          <div key={restaurant.id} className={singleRestaurant ? "" : "mb-4"}>
+            {!singleRestaurant ? (
+              <p className="mb-1 px-3 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+                {restaurant.name}
               </p>
-
-            )}
-
+            ) : null}
+            <div className="flex flex-col gap-0.5">
+              {restaurant.menus.length > 0 ? (
+                restaurant.menus.map((menu) => (
+                  <a
+                    key={menu.id}
+                    href={tenantHref(adminMenuHref(restaurant.slug, menu), locale)}
+                    className={`flex items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-sm font-medium hover:bg-zinc-100 ${
+                      menu.is_active ? "text-zinc-800" : "text-zinc-500"
+                    }`}
+                  >
+                    <span className="min-w-0 truncate">
+                      {getLocalizedText(menu, "name", locale)}
+                    </span>
+                    <span className="flex shrink-0 items-center gap-1">
+                      {menu.kind === "parallel" ? (
+                        <span className="rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-semibold text-sky-700">
+                          {getUiMessage("ownerMenusKindExtra", locale)}
+                        </span>
+                      ) : null}
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                          menu.is_active
+                            ? "bg-emerald-100 text-emerald-700"
+                            : "bg-zinc-200 text-zinc-600"
+                        }`}
+                      >
+                        {getUiMessage(
+                          menu.is_active ? "ownerDrawerMenuActive" : "ownerMenusHiddenBadge",
+                          locale,
+                        )}
+                      </span>
+                    </span>
+                  </a>
+                ))
+              ) : (
+                <p className="px-3 py-2 text-xs text-zinc-500">
+                  {getUiMessage("ownerMenusNoMenus", locale)}
+                </p>
+              )}
+            </div>
+            <div className="mt-2 flex flex-wrap items-center gap-2 px-1">
+              {unlocked ? (
+                <a
+                  href={`${menusHref}${menusHref.includes("?") ? "&" : "?"}add=1`}
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-zinc-900 px-3 text-sm font-semibold text-white hover:bg-zinc-800"
+                >
+                  <Plus className="h-4 w-4" aria-hidden />
+                  {getUiMessage("ownerMenusAdd", locale)}
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setLockedOpen(true)}
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-zinc-200 bg-zinc-50 px-3 text-sm font-semibold text-zinc-500 hover:bg-zinc-100"
+                >
+                  <Lock className="h-4 w-4" aria-hidden />
+                  {getUiMessage("ownerMenusAdd", locale)}
+                </button>
+              )}
+              <a
+                href={menusHref}
+                className="inline-flex min-h-[44px] items-center rounded-xl px-3 text-sm font-semibold text-zinc-700 underline-offset-2 hover:bg-zinc-100 hover:underline"
+              >
+                {getUiMessage("ownerMenusManage", locale)}
+              </a>
+            </div>
           </div>
-
+        );
+      })}
+      {lockedOpen ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={getUiMessage("ownerMenusLockedTitle", locale)}
+          className="fixed inset-0 z-[80] flex items-end justify-center bg-black/40 p-4 sm:items-center"
+          onClick={() => setLockedOpen(false)}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="flex items-center gap-2 text-zinc-900">
+              <Lock className="h-5 w-5" aria-hidden />
+              <h2 className="text-base font-bold">{getUiMessage("ownerMenusLockedTitle", locale)}</h2>
+            </div>
+            <p className="mt-2 text-sm text-zinc-600">
+              {getUiMessage("ownerMenusLockedBody", locale)}
+            </p>
+            <button
+              type="button"
+              onClick={() => setLockedOpen(false)}
+              className="mt-4 min-h-[44px] w-full rounded-xl bg-zinc-900 text-sm font-semibold text-white"
+            >
+              {getUiMessage("ownerMenusLockedClose", locale)}
+            </button>
+          </div>
         </div>
-
-      ))}
-
+      ) : null}
     </div>
-
   );
-
 }
-
-
