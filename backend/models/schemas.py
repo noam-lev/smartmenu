@@ -124,6 +124,8 @@ class MenuPayload(BaseModel):
     # outside its hours).
     parallel_menus: list[MenuSummary] = Field(default_factory=list)
     scheduled_menu_slug: str | None = None
+    # What the QR code opens right now (the chip that stands for the main menu).
+    scheduled_menu: MenuSummary | None = None
     served_now: bool = True
 
 

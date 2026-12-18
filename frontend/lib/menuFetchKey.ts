@@ -19,9 +19,14 @@ export function effectiveMenuLang(
 export function needsMenuFetch(input: {
   slug: string;
   requestedLang: Locale | undefined;
-  loaded: { slug: string; lang: Locale | undefined } | null;
+  /** Menu segment of the URL; a different menu of the same restaurant needs its own fetch. */
+  menuSlug?: string;
+  loaded: { slug: string; lang: Locale | undefined; menuSlug?: string } | null;
 }): boolean {
   if (!input.loaded || input.loaded.slug !== input.slug) {
+    return true;
+  }
+  if (input.loaded.menuSlug !== input.menuSlug) {
     return true;
   }
   if (input.requestedLang === undefined) {

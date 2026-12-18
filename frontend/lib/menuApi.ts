@@ -97,9 +97,11 @@ async function fetchMenuFromUrl(
 export async function fetchDinerMenu(
   slug: string,
   lang?: Locale,
+  menuSlug?: string | null,
 ): Promise<SlimMenuPayload> {
   const url = buildApiUrl(`/api/diner/menus/${encodeURIComponent(slug)}`, {
     lang,
+    menu: menuSlug ?? undefined,
   });
   const response = await fetchMenuFromUrl(slug, url);
   return response.json() as Promise<SlimMenuPayload>;

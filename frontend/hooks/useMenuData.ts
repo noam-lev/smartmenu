@@ -16,7 +16,11 @@ type UseMenuDataOptions = {
   onMenuLoaded?: (data: SlimMenuPayload) => void;
 };
 
-export function useMenuData(restaurantSlug: string, options?: UseMenuDataOptions) {
+export function useMenuData(
+  restaurantSlug: string,
+  options?: UseMenuDataOptions,
+  menuSlug?: string,
+) {
   const [menuPayload, setMenuPayload] = useState<SlimMenuPayload | null>(null);
   const [isMenuLoading, setIsMenuLoading] = useState(true);
   const [menuError, setMenuError] = useState<string | null>(null);
@@ -35,13 +39,22 @@ export function useMenuData(restaurantSlug: string, options?: UseMenuDataOptions
     localeRef.current = locale;
   });
 
-  const loadedRef = useRef<{ slug: string; lang: Locale | undefined } | null>(null);
+  const loadedRef = useRef<{
+    slug: string;
+    lang: Locale | undefined;
+    menuSlug?: string;
+  } | null>(null);
   const requestedLang: Locale | undefined =
     urlLang ?? readLocaleHint(restaurantSlug) ?? undefined;
 
   useEffect(() => {
     if (
-      !needsMenuFetch({ slug: restaurantSlug, requestedLang, loaded: loadedRef.current })
+      !needsMenuFetch({
+        slug: restaurantSlug,
+        requestedLang,
+        menuSlug,
+        loaded: loadedRef.current,
+      })
     ) {
       return;
     }
@@ -58,7 +71,7 @@ export function useMenuData(restaurantSlug: string, options?: UseMenuDataOptions
         }
         setMenuError(null);
 
-        const data = await fetchDinerMenu(restaurantSlug, requestedLang);
+        const data = await fetchDinerMenu(restaurantSlug, requestedLang, menuSlug);
 
         if (!isMounted) {
           return;
@@ -66,6 +79,7 @@ export function useMenuData(restaurantSlug: string, options?: UseMenuDataOptions
 
         loadedRef.current = {
           slug: restaurantSlug,
+          menuSlug,
           lang: effectiveMenuLang(requestedLang, data.restaurant.default_locale),
         };
         setMenuPayload(data);
@@ -89,7 +103,7 @@ export function useMenuData(restaurantSlug: string, options?: UseMenuDataOptions
     return () => {
       isMounted = false;
     };
-  }, [restaurantSlug, requestedLang]);
+  }, [restaurantSlug, requestedLang, menuSlug]);
 
   return { menuPayload, isMenuLoading, menuError, locale };
 }

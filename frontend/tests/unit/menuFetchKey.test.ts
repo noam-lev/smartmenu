@@ -22,3 +22,11 @@ describe("needsMenuFetch", () => {
     ).toBe(true);
   });
 });
+
+describe("needsMenuFetch with menus", () => {
+  it("refetches when the diner opens another menu of the same restaurant", () => {
+    const loaded = { slug: "a", lang: "he" as const, menuSlug: "lunch" };
+    expect(needsMenuFetch({ slug: "a", requestedLang: "he", menuSlug: "lunch", loaded })).toBe(false);
+    expect(needsMenuFetch({ slug: "a", requestedLang: "he", menuSlug: "drinks", loaded })).toBe(true);
+  });
+});

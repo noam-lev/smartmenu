@@ -23,6 +23,14 @@ export type CartLine = {
 };
 
 /** Stable fingerprint for merge-vs-split cart lines. */
+/**
+ * Key of one diner cart. A cart belongs to one menu of one restaurant (decision 16), so a
+ * diner who switches menus keeps each cart apart. Use this everywhere; never build it by hand.
+ */
+export function cartKey(restaurantSlug: string, menuId: string): string {
+  return `${restaurantSlug}:${menuId}`;
+}
+
 export function buildConfigKey(
   menuItemId: string,
   variantId: string,

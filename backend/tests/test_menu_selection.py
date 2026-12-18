@@ -132,3 +132,12 @@ def test_cache_is_per_menu() -> None:
     get(store)
     get(store, "main")
     assert fetched == ["breakfast", "main"]  # second breakfast read came from the cache
+
+
+def test_scheduled_menu_summary_is_what_the_qr_opens() -> None:
+    store, _ = make_store(MENUS)
+    explicit = get(store, "drinks")
+    assert explicit.scheduled_menu is not None
+    assert explicit.scheduled_menu.slug == "breakfast" == explicit.scheduled_menu_slug
+    plain = get(store, now=AFTERNOON)
+    assert plain.scheduled_menu is not None and plain.scheduled_menu.id == plain.menu.id == "main"
