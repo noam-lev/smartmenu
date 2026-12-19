@@ -554,5 +554,54 @@ begin
 
   delete from restaurants where id = rid;
 end $$;
+-- add a menu to an existing restaurant with its content (wizard add-menu mode) ----------
+do $$
+declare
+  rid uuid;
+  res jsonb;
+  mid uuid;
+  caught text;
+begin
+  insert into restaurants (name, slug) values ('AM', 'am-wizard') returning id into rid;
+  insert into menus (restaurant_id, name, slug) values (rid, 'Main', 'main-menu');
+
+  res := public.create_menu_with_content(
+    rid,
+    '{"name":"Brunch","slug":"brunch","kind":"parallel","translations":{"en":{"name":"Brunch"}}}'::jsonb,
+    '{"categories":[{"name_he":"ביצים","name_en":"Eggs","items":[
+        {"name_he":"שקשוקה","name_en":"Shakshuka","base_price":42},
+        {"name_he":"חביתה","name_en":"Omelette","base_price":38}]}],
+      "item_images":{"0-1":"https://res.cloudinary.com/x/omelette.jpg"}}'::jsonb,
+    3);
+  mid := (res->>'menu_id')::uuid;
+  if (res->>'items_imported')::int <> 2 or (res->>'categories_imported')::int <> 1 then
+    raise exception 'wrong counts: %', res;
+  end if;
+  if (select count(*) from menu_items where menu_id = mid) <> 2
+     or (select count(*) from item_variants v join menu_items i on i.id = v.menu_item_id where i.menu_id = mid) <> 2 then
+    raise exception 'tree not inserted';
+  end if;
+  if not exists (select 1 from menu_items where menu_id = mid and image_url like '%omelette%') then
+    raise exception 'item image not set';
+  end if;
+  if (select is_default from menus where id = mid) then
+    raise exception 'added menu must not become the default';
+  end if;
+
+  -- over the limit: error, and nothing is left behind (one transaction)
+  begin
+    perform public.create_menu_with_content(rid, '{"name":"Third","slug":"third"}'::jsonb,
+      '{"categories":[{"name_he":"א","items":[{"name_he":"ב","base_price":1}]}]}'::jsonb, 2);
+  exception when others then
+    get stacked diagnostics caught = message_text;
+  end;
+  if caught is distinct from 'menu_limit' then
+    raise exception 'expected menu_limit, got %', caught;
+  end if;
+  if exists (select 1 from menu_items where restaurant_id = rid and name = 'ב') then
+    raise exception 'items left behind after a refused create';
+  end if;
+  delete from restaurants where id = rid;
+end $$;
 select 'multi-menu tests passed' as result;
 select 'self-signup tests passed' as result;

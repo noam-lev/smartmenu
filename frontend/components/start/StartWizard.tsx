@@ -43,6 +43,7 @@ const CURRENCY_SYMBOLS: Record<string, string> = { ILS: "â‚ª", USD: "$", EUR: "â
 function stepFor(d: Draft | null): number {
   if (!d) return 0;
   switch (d.status) {
+    // A draft that adds a menu to an existing restaurant has no details to fill in.
     case "details": return 1;
     case "uploaded": return 2;
     case "parsing": return 2;
@@ -89,6 +90,7 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
     if (plan && ["starter", "pro", "enterprise"].includes(plan)) localStorage.setItem("tafrito_plan", plan);
   }, []);
 
+  const addMode = Boolean(draft?.target_restaurant_id);
   const nextPath = draftId ? `/start/${draftId}` : "/start";
   const step = published ? 4 : stepFor(draft);
 
@@ -285,11 +287,11 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
   const content = body ?? (
     <>
       <nav aria-label={t.progress} className="mb-4 flex flex-wrap gap-x-3 gap-y-1 text-xs">
-        {t.steps.map((label, i) => (
+        {t.steps.map((label, i) => (addMode && i === 0 ? null : (
           <span key={label} className={i === step ? "font-bold text-zinc-900" : i < step ? "text-zinc-600" : "text-zinc-400"}>
-            {i + 1}. {label}
+            {addMode ? i : i + 1}. {label}
           </span>
-        ))}
+        )))}
       </nav>
       <div className={card}>
         {step <= 0 && (
@@ -366,6 +368,7 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
         {step === 1 && (
           <div className="space-y-4">
             <h1 className="text-lg font-semibold text-zinc-900">{t.photosTitle}</h1>
+            {addMode && draft?.menu_name && <p className="text-sm font-medium text-zinc-800">{t.newMenuFor(draft.menu_name)}</p>}
             <p className="text-sm text-zinc-600">{t.photosHelp}</p>
             <input
               type="file"
@@ -411,12 +414,14 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
           <div className="space-y-4">
             <h1 className="text-lg font-semibold text-zinc-900">{t.reviewTitle}</h1>
             <p className="text-sm text-zinc-600">{t.reviewHelp}</p>
-            <BannerPicker
-              t={t}
-              url={draft.parsed_menu.banner_image_url}
-              onUpload={uploadMedia}
-              onChange={(u) => saveMenu({ ...draft.parsed_menu!, banner_image_url: u })}
-            />
+            {!addMode && (
+              <BannerPicker
+                t={t}
+                url={draft.parsed_menu.banner_image_url}
+                onUpload={uploadMedia}
+                onChange={(u) => saveMenu({ ...draft.parsed_menu!, banner_image_url: u })}
+              />
+            )}
             <ParsedMenuEditor
               menu={draft.parsed_menu}
               onChange={saveMenu}
@@ -453,13 +458,13 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
 
         {step === 4 && (
           <div className="space-y-4 text-center">
-            <h1 className="text-xl font-bold text-zinc-900">{t.doneTitle}</h1>
+            <h1 className="text-xl font-bold text-zinc-900">{addMode ? t.doneMenuAdded : t.doneTitle}</h1>
             {published ? (
               <>
                 <p dir="ltr" className="text-sm text-zinc-600">tafrito.com{published.menu_path}</p>
                 <div className="flex flex-wrap justify-center gap-3">
                   <Link href={published.menu_path} className={primary}>{t.viewMenu}</Link>
-                  <Link href={`${published.admin_path}/qr-codes`} className={secondary}>{t.printQr}</Link>
+                  <Link href={`/${published.restaurant_slug}/admin/qr-codes`} className={secondary}>{t.printQr}</Link>
                   <Link href={published.admin_path} className={secondary}>{t.manage}</Link>
                 </div>
               </>

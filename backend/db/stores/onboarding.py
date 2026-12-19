@@ -27,7 +27,7 @@ RESERVED_SLUGS = frozenset(
 DRAFT_FIELDS = (
     "id", "user_id", "restaurant_name", "slug", "default_locale", "currency", "status",
     "image_urls", "parsed_menu", "error", "parse_started_at", "parse_usage_id", "restaurant_id",
-    "created_at", "updated_at",
+    "target_restaurant_id", "menu_name", "created_at", "updated_at",
 )
 
 
@@ -88,6 +88,20 @@ class OnboardingStore(Store):
         if not isinstance(data, dict) or not data.get("restaurant_id"):
             raise CreateFailed("create_restaurant_for_owner returned no restaurant")
         return data
+
+    async def restaurant_basics(self, restaurant_id: str) -> dict[str, Any] | None:
+        """name, slug and settings of a restaurant (for drafts that add a menu to it)."""
+        return await self._run(self._basics_sync, restaurant_id)
+
+    def _basics_sync(self, restaurant_id: str) -> dict[str, Any] | None:
+        resp = (
+            self._client.table("restaurants")
+            .select("id,name,slug,settings")
+            .eq("id", restaurant_id)
+            .limit(1)
+            .execute()
+        )
+        return _first(resp.data or [])
 
     async def slug_available(self, slug: str) -> bool:
         if slug_problem(slug):

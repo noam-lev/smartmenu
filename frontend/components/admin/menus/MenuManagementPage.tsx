@@ -37,6 +37,7 @@ import {
 } from "../../../lib/ownerMenusApi";
 import type { Schedule } from "../../../lib/menuSchedule";
 import { parseSchedule } from "../../../lib/menuSchedule";
+import { createAddMenuDraft, errorMessage as onboardingErrorMessage } from "../../../lib/onboardingApi";
 import { tenantHref } from "../../../lib/tenantLocale";
 import type { Locale } from "../../../types/menu";
 import {
@@ -236,6 +237,31 @@ export default function MenuManagementPage({ restaurantSlug }: { restaurantSlug:
     setDialog(null);
     void run(async () => {
       await patchOwnerMenu(restaurantSlug, menu.slug, { schedule });
+    });
+  };
+
+  // Add a menu by photographing it: a wizard draft is created for this restaurant, and the
+  // wizard (scan, review, publish) takes over.
+  const addFromPhoto = () => {
+    const name = names.he.trim() || names.en.trim();
+    if (!name) {
+      void alert({
+        title: getUiMessage("dialogErrorTitle", locale),
+        message: t("ownerMenusErrorNameRequired"),
+      });
+      return;
+    }
+    setDialog(null);
+    void run(async () => {
+      try {
+        const draft = await createAddMenuDraft(restaurantSlug, name);
+        window.location.href = `/start/${draft.id}`;
+      } catch (error) {
+        await alert({
+          title: getUiMessage("dialogErrorTitle", locale),
+          message: onboardingErrorMessage(error, locale),
+        });
+      }
     });
   };
 
@@ -559,6 +585,19 @@ export default function MenuManagementPage({ restaurantSlug }: { restaurantSlug:
                     />
                   </div>
                 </fieldset>
+              ) : null}
+
+              {dialog.type === "add" ? (
+                <div className="mt-4 rounded-xl bg-zinc-50 p-3">
+                  <button
+                    type="button"
+                    onClick={addFromPhoto}
+                    className="min-h-[44px] w-full rounded-full border border-zinc-300 bg-white text-sm font-semibold text-zinc-800"
+                  >
+                    {t("ownerMenusFromPhoto")}
+                  </button>
+                  <p className="mt-1 text-xs text-zinc-500">{t("ownerMenusFromPhotoHint")}</p>
+                </div>
               ) : null}
 
               <div className={`mt-5 flex gap-2 ${isRtl ? "flex-row-reverse" : ""}`}>
