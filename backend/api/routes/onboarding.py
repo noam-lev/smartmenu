@@ -25,6 +25,8 @@ from supabase import Client
 
 from api.dependencies import get_current_user, get_supabase_client
 from core import features as q
+from core.features import effective_limit
+from db.stores.plan_limits import PlanLimitsStore
 from db.stores.onboarding import (
     CreateFailed,
     OnboardingStore,
@@ -488,6 +490,15 @@ async def publish_draft(
     if draft["status"] != "parsed" or not draft.get("parsed_menu"):
         raise _err(409, "not_ready", "Scan and review the menu first.")
     menu = DraftMenu.model_validate(draft["parsed_menu"])
+    # New restaurants start on the free plan: its limits apply to what can be published.
+    limits = await PlanLimitsStore(client).overrides()
+    max_items = effective_limit("free", "max_items", limits)
+    max_categories = effective_limit("free", "max_categories", limits)
+    if len(menu.categories) > max_categories or sum(len(c.items) for c in menu.categories) > max_items:
+        raise _err(
+            403, "plan_limit",
+            f"The free plan allows up to {max_items} items in {max_categories} categories. Remove some and try again.",
+        )
     # The SQL create function keys item photos by "<category index>-<item index>" over this list.
     item_images = {
         f"{ci}-{ii}": item.image_url

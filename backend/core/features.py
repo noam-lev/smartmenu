@@ -56,10 +56,10 @@ STALE_PARSE_MINUTES: Final[int] = 5
 
 # Per-restaurant limits by tier (enforcement beyond onboarding comes with billing).
 PLAN_LIMITS: Final[dict[str, dict[str, int | None]]] = {
-    "free": {"max_items": 300, "parses_per_month": None, "max_menus": 1},
-    "starter": {"max_items": 300, "parses_per_month": 5, "max_menus": 1},
-    "pro": {"max_items": 1000, "parses_per_month": 15, "max_menus": 1},
-    "enterprise": {"max_items": None, "parses_per_month": 30, "max_menus": 10},
+    "free": {"max_items": 150, "max_categories": 25, "parses_per_month": None, "max_menus": 1},
+    "starter": {"max_items": 300, "max_categories": 40, "parses_per_month": 5, "max_menus": 1},
+    "pro": {"max_items": 1000, "max_categories": 80, "parses_per_month": 15, "max_menus": 1},
+    "enterprise": {"max_items": 3000, "max_categories": 200, "parses_per_month": 30, "max_menus": 10},
 }
 
 
@@ -67,3 +67,35 @@ def max_menus_for_tier(plan_tier: str) -> int:
     """How many menus a restaurant on this tier may have (unknown tiers get the free limit)."""
     limits = PLAN_LIMITS.get(plan_tier.strip().lower(), PLAN_LIMITS[DEFAULT_PLAN_TIER])
     return int(limits["max_menus"] or 1)
+
+
+# --- limits the superadmin can change at runtime ---------------------------------------
+# Stored as overrides of PLAN_LIMITS in platform_settings (key "plan_limits"); the code values
+# above are the defaults when nothing is stored. Only limits that are actually enforced.
+EDITABLE_LIMITS: Final[tuple[str, ...]] = ("max_items", "max_categories")
+MAX_LIMIT_VALUE: Final[int] = 100_000
+
+
+def clean_limit_overrides(raw: object) -> dict[str, dict[str, int]]:
+    """Keep only known tiers, editable keys and sane positive integers (drops the rest)."""
+    out: dict[str, dict[str, int]] = {}
+    if not isinstance(raw, dict):
+        return out
+    for tier, limits in raw.items():
+        if tier not in PLAN_LIMITS or not isinstance(limits, dict):
+            continue
+        for key in EDITABLE_LIMITS:
+            value = limits.get(key)
+            if isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= MAX_LIMIT_VALUE:
+                out.setdefault(tier, {})[key] = value
+    return out
+
+
+def effective_limit(plan_tier: str, key: str, overrides: dict[str, dict[str, int]]) -> int:
+    tier = plan_tier.strip().lower()
+    if tier not in PLAN_LIMITS:
+        tier = DEFAULT_PLAN_TIER
+    value = overrides.get(tier, {}).get(key)
+    if value is None:
+        value = PLAN_LIMITS[tier][key]
+    return int(value)  # type: ignore[arg-type]
