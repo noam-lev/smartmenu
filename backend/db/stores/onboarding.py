@@ -202,6 +202,20 @@ class OnboardingStore(Store):
         )
         return _first(resp.data or [])
 
+    async def list_open_drafts(self, user_id: str) -> list[dict[str, Any]]:
+        return await self._run(self._list_open_sync, user_id)
+
+    def _list_open_sync(self, user_id: str) -> list[dict[str, Any]]:
+        resp = (
+            self._client.table("onboarding_drafts")
+            .select("id,status,restaurant_name,menu_name,target_restaurant_id,updated_at")
+            .eq("user_id", user_id)
+            .execute()
+        )
+        keep = ("id", "status", "restaurant_name", "menu_name", "target_restaurant_id", "updated_at")
+        rows = [{k: r.get(k) for k in keep} for r in resp.data or [] if r.get("status") != "published"]
+        return sorted(rows, key=lambda r: str(r.get("updated_at") or ""), reverse=True)
+
     async def open_draft_count(self, user_id: str) -> int:
         return await self._run(self._open_drafts_sync, user_id)
 

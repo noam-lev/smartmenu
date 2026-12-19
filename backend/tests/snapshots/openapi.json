@@ -2339,6 +2339,53 @@
       }
     },
     "/api/onboarding/drafts": {
+      "get": {
+        "description": "The caller's unfinished drafts, newest first, so the wizard can offer to resume one.",
+        "operationId": "list_drafts_api_onboarding_drafts_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response List Drafts Api Onboarding Drafts Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Drafts"
+      },
       "post": {
         "operationId": "create_draft_api_onboarding_drafts_post",
         "parameters": [

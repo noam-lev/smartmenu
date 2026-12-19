@@ -84,6 +84,15 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
 export const getStatus = () => call<OnboardingStatus>("/status");
 export const checkSlug = (slug: string) =>
   call<SlugCheck>(`/slug-available/${encodeURIComponent(slug)}`);
+export type DraftSummary = {
+  id: string;
+  status: string;
+  restaurant_name: string;
+  menu_name: string | null;
+  target_restaurant_id: string | null;
+  updated_at: string | null;
+};
+export const listDrafts = () => call<{ drafts: DraftSummary[] }>("/drafts").then((r) => r.drafts);
 export const getDraft = (id: string) => call<Draft>(`/drafts/${id}`);
 export const createDraft = (body: {
   restaurant_name: string;

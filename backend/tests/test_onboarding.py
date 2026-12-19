@@ -104,6 +104,14 @@ def test_draft_belongs_to_its_creator(client) -> None:
     assert _upload(client, draft_id, who=OWNER_A).status_code == 404
 
 
+def test_user_can_list_only_their_own_open_drafts(client) -> None:
+    draft_id = _draft(client).json()["id"]
+    mine = client.get("/api/onboarding/drafts", headers=auth(STRANGER)).json()["drafts"]
+    assert [d["id"] for d in mine] == [draft_id]
+    assert "user_id" not in mine[0]
+    assert client.get("/api/onboarding/drafts", headers=auth(OWNER_A)).json()["drafts"] == []
+
+
 def test_unpaid_account_gets_two_parses_then_is_stopped(client, stubs) -> None:
     draft_id = _draft(client).json()["id"]
     _upload(client, draft_id)

@@ -15,6 +15,8 @@ import {
   createDraft,
   errorMessage,
   getDraft,
+  listDrafts,
+  type DraftSummary,
   uploadDraftMedia,
   getStatus,
   patchDraft,
@@ -64,6 +66,7 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
   const [published, setPublished] = useState<PublishResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [openDrafts, setOpenDrafts] = useState<DraftSummary[]>([]);
 
   // details
   const [name, setName] = useState("");
@@ -129,6 +132,14 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
     return () => { cancelled = true; };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userId, draftId, applyDraft]);
+
+  // Offer to resume unfinished sign-ups when starting a fresh one.
+  useEffect(() => {
+    if (!userId || draftId) return;
+    let cancelled = false;
+    listDrafts().then((d) => { if (!cancelled) setOpenDrafts(d); }).catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [userId, draftId]);
 
   // Poll while a parse runs in the background.
   const parsing = draft?.status === "parsing";
@@ -307,6 +318,20 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
           </span>
         )))}
       </nav>
+      {!draft && openDrafts.length > 0 && (
+        <aside className="mb-3 rounded-xl border border-ticket-rule bg-ticket/40 px-3 py-2 text-xs text-warm-brown">
+          <p className="font-semibold text-espresso">{t.resumeTitle}</p>
+          <ul className="mt-1 space-y-0.5">
+            {openDrafts.map((d) => (
+              <li key={d.id}>
+                <Link href={`/start/${d.id}${qs}`} className="underline">
+                  {t.resumeItem(d.menu_name || d.restaurant_name || t.resumeUntitled)}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </aside>
+      )}
       <div className={card}>
         {step <= 0 && (
           <div className="space-y-4">
