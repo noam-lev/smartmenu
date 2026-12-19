@@ -307,9 +307,9 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
   const content = body ?? (
     <>
       <div aria-hidden="true" className="mb-2 flex gap-1">
-        {t.steps.map((label, i) => (
+        {t.steps.map((label, i) => (addMode && i === 0 ? null : (
           <span key={label} className={`h-1.5 flex-1 rounded-full ${i < step ? "bg-fresh-green" : i === step ? "bg-warm-gold" : "bg-ticket-rule"}`} />
-        ))}
+        )))}
       </div>
       <nav aria-label={t.progress} className="mb-4 flex flex-wrap gap-x-3 gap-y-1 text-xs">
         {t.steps.map((label, i) => (addMode && i === 0 ? null : (

@@ -472,3 +472,35 @@ export async function onboardRestaurant(
   if (!response.ok) throw new Error(readDetailFromBody(raw));
   return JSON.parse(raw) as OnboardResult;
 }
+
+// ---------------------------------------------------------------------------
+// Plan limits (items / categories per plan)
+// ---------------------------------------------------------------------------
+
+export type PlanLimitTier = {
+  tier: string;
+  defaults: Record<string, number>;
+  values: Record<string, number>;
+};
+
+export type PlanLimitsResponse = { keys: string[]; tiers: PlanLimitTier[] };
+
+export async function fetchPlanLimits(): Promise<PlanLimitsResponse> {
+  const response = await superadminApiFetch("/api/superadmin/plan-limits");
+  const raw = await response.text();
+  if (!response.ok) throw new Error(readDetailFromBody(raw));
+  return JSON.parse(raw) as PlanLimitsResponse;
+}
+
+export async function savePlanLimits(
+  overrides: Record<string, Record<string, number>>,
+): Promise<PlanLimitsResponse> {
+  const response = await superadminApiFetch("/api/superadmin/plan-limits", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(overrides),
+  });
+  const raw = await response.text();
+  if (!response.ok) throw new Error(readDetailFromBody(raw));
+  return JSON.parse(raw) as PlanLimitsResponse;
+}

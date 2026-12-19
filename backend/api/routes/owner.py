@@ -3,6 +3,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from core.dietary_icons import normalize_dietary_icons
+from supabase import Client
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 
 from api.dependencies import (
@@ -11,11 +12,14 @@ from api.dependencies import (
     get_current_user,
     get_db,
     get_menus,
+    get_supabase_client,
     verify_restaurant_access,
 )
 from db.repository import MenuRepository
 from db.stores.accounts import AccountStore
 from db.stores.menus import MenuStore
+from db.stores.plan_limits import PlanLimitsStore
+from core.features import DEFAULT_PLAN_TIER, effective_limit
 from core.social_links import SOCIAL_PLATFORMS, SocialLinksValidationError
 from core.exceptions import MenuNotFoundError
 from core.menu_schedule import ScheduleError, validate_timezone
@@ -34,6 +38,27 @@ from services.image_service import upload_image as cloudinary_upload, delete_ima
 
 
 router = APIRouter(tags=["owner"])
+
+
+def get_plan_limits(client: Client = Depends(get_supabase_client)) -> PlanLimitsStore:
+    return PlanLimitsStore(client)
+
+
+async def _enforce_plan_limit(
+    access: RestaurantAccessContext, limits: PlanLimitsStore, kind: str
+) -> None:
+    """403 when adding one more `kind` ("items" or "categories") would exceed the plan limit.
+    Superadmins are exempt."""
+    if access.get("role") == "superadmin":
+        return
+    key = f"max_{kind}"
+    limit = effective_limit(str(access.get("plan_tier") or DEFAULT_PLAN_TIER), key, await limits.overrides())
+    count = await (limits.count_items if kind == "items" else limits.count_categories)(access["restaurant_id"])
+    if count >= limit:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Plan limit reached: up to {limit} {kind} on your plan. Upgrade to add more.",
+        )
 
 _ALLOWED_UPSELL_LOCALES = frozenset({"en", "he"})
 
@@ -348,7 +373,9 @@ async def create_category(
     menu: str | None = Query(default=None, description="Menu slug; omit for the default menu."),
     access: RestaurantAccessContext = Depends(verify_restaurant_access),
     db: MenuRepository = Depends(get_db),
+    limits: PlanLimitsStore = Depends(get_plan_limits),
 ) -> dict[str, object]:
+    await _enforce_plan_limit(access, limits, "categories")
     created = await db.create_category(
         access["restaurant_id"],
         {**payload.model_dump(), "menu_slug": menu},
@@ -451,7 +478,9 @@ async def create_menu_item(
     payload: MenuItemCreateRequest,
     access: RestaurantAccessContext = Depends(verify_restaurant_access),
     db: MenuRepository = Depends(get_db),
+    limits: PlanLimitsStore = Depends(get_plan_limits),
 ) -> dict[str, object]:
+    await _enforce_plan_limit(access, limits, "items")
     created = await db.create_menu_item(
         category_id,
         payload.model_dump(exclude_none=True),
