@@ -29,15 +29,15 @@ export default function ChefLoader({ messages }: { messages: readonly string[] }
         >
           <path
             d="M20 36c-5.5-1-9-5-9-10 0-5.5 4.5-10 10-10 1.2 0 2.3.2 3.3.6C25.600 12.800 28.600 11 32 11s6.400 1.800 7.700 5.600c1-.4 2.100-.6 3.300-.6 5.500 0 10 4.500 10 10 0 5-3.500 9-9 10v12H20V36Z"
-            fill="#fff"
-            stroke="#18181b"
+            fill="#FFFDF8"
+            stroke="#3E2723"
             strokeWidth="2.5"
             strokeLinejoin="round"
           />
-          <path d="M20 44h24" stroke="#18181b" strokeWidth="2.5" strokeLinecap="round" />
+          <path d="M20 44h24" stroke="#3E2723" strokeWidth="2.5" strokeLinecap="round" />
         </svg>
       </div>
-      <p className="text-sm font-medium text-zinc-700">{messages[i]}</p>
+      <p className="text-sm font-medium text-warm-brown">{messages[i]}</p>
     </div>
   );
 }
