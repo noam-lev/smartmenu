@@ -199,6 +199,9 @@ class MenuReadStore(Store):
                     if m.id != chosen.id
                 ],
                 "scheduled_menu_slug": active.slug,
+                "scheduled_menu": self._summary(
+                    selection, (chosen if explicit is None else active).id
+                ),
                 "served_now": is_served_now(chosen, infos, now_utc, selection.timezone),
             }
         )

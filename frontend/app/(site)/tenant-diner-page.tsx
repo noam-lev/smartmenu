@@ -10,6 +10,7 @@ import OwnerDrawer from "../../components/diner/OwnerDrawer";
 import OwnerMenuButton from "../../components/diner/OwnerMenuButton";
 import ItemBottomSheet from "../../components/ItemBottomSheet";
 import MenuItemCard from "../../components/MenuItemCard";
+import MenuSwitcher from "../../components/diner/MenuSwitcher";
 import SocialLinksFooter from "../../components/SocialLinksFooter";
 import { parseSocialLinksForDisplay } from "../../lib/socialLinks";
 import { useAuthUser } from "../../hooks/useAuthUser";
@@ -21,7 +22,7 @@ import { mergeRestaurantSettingsIntoPayload } from "../../lib/mergeRestaurantSet
 import { tenantHref } from "../../lib/tenantLocale";
 import { useCartStore } from "../../store/cartStore";
 import { createClient as createSupabaseBrowserClient } from "../../utils/supabase/client";
-import type { SelectedModifier } from "../../lib/cart";
+import { cartKey, type SelectedModifier } from "../../lib/cart";
 import { resolveVariantPrice } from "../../lib/itemPricing";
 import type { MenuCategory, MenuItem, SlimMenuPayload, UpsellRule } from "../../types/menu";
 import { formatCurrency } from "../../utils/currency";
@@ -53,9 +54,11 @@ export function TenantDinerPage({
     );
     setActiveCategoryId(sortedCategories[0]?.id ?? "");
   }, []);
-  const { menuPayload, isMenuLoading, menuError } = useMenuData(restaurantSlug, {
-    onMenuLoaded: handleMenuLoaded,
-  });
+  const { menuPayload, isMenuLoading, menuError } = useMenuData(
+    restaurantSlug,
+    { onMenuLoaded: handleMenuLoaded },
+    menuSlug,
+  );
   const actualMenuSlug = menuPayload?.menu.slug;
   useEffect(() => {
     // Old links (/<restaurant>, main-menu, a renamed menu) land on the active menu, then
@@ -108,12 +111,14 @@ export function TenantDinerPage({
     () => false,
   );
 
+  // One cart per menu: a diner who moves to another menu keeps each cart apart.
+  const cartScope = menuPayload ? cartKey(restaurantSlug, menuPayload.menu.id) : restaurantSlug;
   const { addOrMergeLine, addSelection, cartBucket, setLineQuantity, removeLine, clearCart, syncCartLifecycle } =
     useCartStore(
       useShallow((state) => ({
         addOrMergeLine: state.addOrMergeLine,
         addSelection: state.addSelection,
-        cartBucket: state.cartsByRestaurant[restaurantSlug],
+        cartBucket: state.cartsByRestaurant[cartScope],
         setLineQuantity: state.setLineQuantity,
         removeLine: state.removeLine,
         clearCart: state.clearCart,
@@ -126,20 +131,20 @@ export function TenantDinerPage({
   const totalPrice = cartBucket?.totalPrice ?? 0;
 
   useEffect(() => {
-    syncCartLifecycle(restaurantSlug, menuLastUpdated);
-  }, [restaurantSlug, menuLastUpdated, syncCartLifecycle, totalItems]);
+    syncCartLifecycle(cartScope, menuLastUpdated);
+  }, [cartScope, menuLastUpdated, syncCartLifecycle, totalItems]);
 
   useEffect(() => {
     const handleVisibilityChange = () => {
       if (document.visibilityState !== "visible") {
         return;
       }
-      syncCartLifecycle(restaurantSlug, menuLastUpdated);
+      syncCartLifecycle(cartScope, menuLastUpdated);
     };
 
     document.addEventListener("visibilitychange", handleVisibilityChange);
     return () => document.removeEventListener("visibilitychange", handleVisibilityChange);
-  }, [restaurantSlug, menuLastUpdated, syncCartLifecycle, totalItems]);
+  }, [cartScope, menuLastUpdated, syncCartLifecycle, totalItems]);
   const cartItems = useMemo(() => cartLines, [cartLines]);
   const socialLinks = useMemo(
     () => parseSocialLinksForDisplay(menuPayload?.restaurant.settings),
@@ -255,7 +260,7 @@ export function TenantDinerPage({
 
     const primaryVariant = selectedItem.variants[0];
     addOrMergeLine({
-      restaurantSlug,
+      restaurantSlug: cartScope,
       menuItemId: selectedItem.id,
       variantId: primaryVariant?.id ?? "",
       quantity,
@@ -275,7 +280,7 @@ export function TenantDinerPage({
     const nextRule = rules.find(
       (rule) =>
         itemAvailabilityById.get(rule.offer_item_snapshot.id) === true &&
-        !hasItemInCart(restaurantSlug, rule.offer_item_snapshot.id),
+        !hasItemInCart(cartScope, rule.offer_item_snapshot.id),
     );
 
     if (nextRule) {
@@ -292,7 +297,7 @@ export function TenantDinerPage({
       const offerItemId = activeUpsellRule.offer_item_snapshot.id;
       if (itemAvailabilityById.get(offerItemId) === true) {
         addSelection({
-          restaurantSlug,
+          restaurantSlug: cartScope,
           itemId: offerItemId,
           quantity: 1,
           name: activeUpsellRule.offer_item_snapshot.name,
@@ -333,7 +338,7 @@ export function TenantDinerPage({
   };
 
   const handleStartOver = () => {
-    clearCart(restaurantSlug);
+    clearCart(cartScope);
     closeCartSheet();
   };
 
@@ -419,6 +424,14 @@ export function TenantDinerPage({
             </div>
             <p className="mt-1 text-sm text-zinc-500">{menuName}</p>
           </div>
+          <MenuSwitcher
+            restaurantSlug={restaurantSlug}
+            locale={locale}
+            current={{ slug: menuPayload.menu.slug ?? "", name: menuName }}
+            scheduled={menuPayload.scheduled_menu ?? null}
+            parallel={menuPayload.parallel_menus ?? []}
+            servedNow={menuPayload.served_now !== false}
+          />
         </header>
 
         <nav className="sticky top-0 z-20 border-b border-zinc-200 bg-white/95 px-3 py-2 backdrop-blur">
@@ -518,16 +531,16 @@ export function TenantDinerPage({
           if (!line) {
             return;
           }
-          setLineQuantity(restaurantSlug, lineId, line.quantity + 1);
+          setLineQuantity(cartScope, lineId, line.quantity + 1);
         }}
         onDecrease={(lineId) => {
           const line = cartLines.find((entry) => entry.lineId === lineId);
           if (!line) {
             return;
           }
-          setLineQuantity(restaurantSlug, lineId, line.quantity - 1);
+          setLineQuantity(cartScope, lineId, line.quantity - 1);
         }}
-        onRemove={(lineId) => removeLine(restaurantSlug, lineId)}
+        onRemove={(lineId) => removeLine(cartScope, lineId)}
       />
 
       {hasSocialFooter ? <SocialLinksFooter locale={locale} links={socialLinks} /> : null}

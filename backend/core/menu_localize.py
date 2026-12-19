@@ -114,6 +114,22 @@ def slim_menu_payload(payload: MenuPayload, locale: str) -> MenuPayload:
             for m in payload.parallel_menus
         ],
         scheduled_menu_slug=payload.scheduled_menu_slug,
+        scheduled_menu=(
+            MenuSummary(
+                id=payload.scheduled_menu.id,
+                slug=payload.scheduled_menu.slug,
+                name=_localized_string(
+                    payload.scheduled_menu.name,
+                    payload.scheduled_menu.translations,
+                    loc,
+                    "name",
+                ),
+                kind=payload.scheduled_menu.kind,
+                translations=None,
+            )
+            if payload.scheduled_menu
+            else None
+        ),
         served_now=payload.served_now,
     )
 

@@ -1,6 +1,7 @@
 import type { Locale, TranslationsMap } from "../types/menu";
 import { API_BASE_URL } from "./apiBase";
 import { getOwnerAuthHeaders } from "./menuApi";
+import type { Schedule } from "./menuSchedule";
 
 /** A menu as the management API returns it (decision 16 in PROJECT_CONTEXT.md). */
 export type OwnerMenuRow = {
@@ -105,10 +106,16 @@ export async function createOwnerMenu(
 export async function patchOwnerMenu(
   restaurantSlug: string,
   menuSlug: string,
-  patch: { names?: NamesInput; isActive?: boolean },
+  patch: {
+    names?: NamesInput;
+    isActive?: boolean;
+    /** `null` clears the hours. */
+    schedule?: Schedule | null;
+  },
 ): Promise<OwnerMenuRow> {
   const body: Record<string, unknown> = {};
   if (patch.names) body.translations = patch.names;
+  if (patch.schedule !== undefined) body.schedule = patch.schedule;
   if (patch.isActive !== undefined) body.is_active = patch.isActive;
   const data = await request<{ menu: OwnerMenuRow }>(menusUrl(restaurantSlug, menuSlug), {
     method: "PATCH",
