@@ -16,6 +16,9 @@ export type Draft = {
   image_urls: string[];
   parsed_menu: ParsedMenu | null;
   error: string | null;
+  /** Set when the draft adds a menu to an existing restaurant instead of creating one. */
+  target_restaurant_id?: string | null;
+  menu_name?: string | null;
 };
 
 export type OnboardingStatus = {
@@ -31,6 +34,8 @@ export type SlugCheck = { available: boolean; reason: string | null; suggestions
 
 export type PublishResult = {
   restaurant_slug: string;
+  /** Only when a menu was added to an existing restaurant. */
+  menu_slug?: string;
   menu_path: string;
   admin_path: string;
   items_imported: number;
@@ -88,6 +93,12 @@ export const createDraft = (body: {
   accept_terms: boolean;
   ui_lang?: string;
 }) => call<Draft>("/drafts", { method: "POST", body: JSON.stringify(body) });
+/** A draft that adds a menu to a restaurant the user already has (enterprise plans). */
+export const createAddMenuDraft = (restaurantSlug: string, menuName: string) =>
+  call<Draft>("/drafts/add-menu", {
+    method: "POST",
+    body: JSON.stringify({ restaurant_slug: restaurantSlug, menu_name: menuName }),
+  });
 export const patchDraft = (id: string, body: Partial<Pick<Draft, "restaurant_name" | "slug" | "default_locale" | "currency">> & { parsed_menu?: ParsedMenu }) =>
   call<Draft>(`/drafts/${id}`, { method: "PATCH", body: JSON.stringify(body) });
 export function uploadDraftImages(id: string, files: File[]) {

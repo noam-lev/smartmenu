@@ -150,6 +150,8 @@ class FakeSupabase:
             return SimpleNamespace(execute=lambda: _Result(self._create_restaurant(**(params or {}))))
         if name == "create_menu":
             return SimpleNamespace(execute=lambda: _Result(self._create_menu(**(params or {}))))
+        if name == "create_menu_with_content":
+            return SimpleNamespace(execute=lambda: _Result(self._create_menu_with_content(**(params or {}))))
         if name == "duplicate_menu":
             return SimpleNamespace(execute=lambda: _Result(self._duplicate_menu(**(params or {}))))
         if name == "set_default_menu":
@@ -172,6 +174,25 @@ class FakeSupabase:
             sort_order=len(menus), is_default=not menus,
         )
         return mid
+
+    def _create_menu_with_content(
+        self, p_restaurant_id: str, p_menu_spec: dict[str, Any], p_content: dict[str, Any], p_max_menus: int
+    ) -> dict[str, Any]:
+        mid = self._create_menu(p_restaurant_id, p_menu_spec, p_max_menus)
+        # menus added later are never the default
+        for m in self.tables["menus"]:
+            if m["id"] == mid:
+                m["is_default"] = False
+        cats = items = 0
+        for category in p_content.get("categories") or []:
+            cid = self.new_id("categories")
+            self.add("categories", id=cid, menu_id=mid, name=category.get("name_he"))
+            cats += 1
+            for item in category.get("items") or []:
+                self.add("menu_items", id=self.new_id("menu_items"), menu_id=mid, category_id=cid,
+                         restaurant_id=p_restaurant_id, name=item.get("name_he"))
+                items += 1
+        return {"menu_id": mid, "categories_imported": cats, "items_imported": items}
 
     def _duplicate_menu(self, p_menu_id: str, p_spec: dict[str, Any], p_max_menus: int) -> str:
         src = next((m for m in self.tables.get("menus", []) if m["id"] == p_menu_id), None)

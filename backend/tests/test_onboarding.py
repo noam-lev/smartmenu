@@ -305,3 +305,56 @@ def test_merge_translation_copies_only_target_text() -> None:
     assert menu.categories[0].items[0].name_he == "מרק" and menu.categories[0].items[0].base_price == 10
     bad = ParsedMenu.model_validate({"categories": []})
     assert not ob._merge_translation(menu, bad, "he")
+
+
+# ---- add a menu to an existing restaurant (multi-menu PR 4) ----------------------------
+from tests.test_owner_menus import H as OWNER_H, _enterprise  # noqa: E402
+
+
+def _add_menu_draft(client, who=OWNER_A, name="Brunch", slug="alpha"):
+    return client.post("/api/onboarding/drafts/add-menu", json={"restaurant_slug": slug, "menu_name": name},
+                       headers=auth(who))
+
+
+def test_add_menu_needs_enterprise_and_membership(client, fake_db) -> None:
+    r = _add_menu_draft(client)
+    assert r.status_code == 403 and r.json()["detail"]["reason"] == "forbidden_plan"
+    _enterprise(fake_db)
+    assert _add_menu_draft(client, who=STRANGER).status_code == 403
+    assert _add_menu_draft(client, slug="nope").status_code == 404
+
+
+def test_add_menu_flow_publishes_a_new_menu_not_a_restaurant(client, fake_db) -> None:
+    _enterprise(fake_db)
+    restaurants_before = len(fake_db.tables["restaurants"])
+    d = _add_menu_draft(client)
+    assert d.status_code == 201, d.text
+    body = d.json()
+    assert body["target_restaurant_id"] and body["menu_name"] == "Brunch"
+    draft_id = body["id"]
+    # name/slug of the target restaurant are not editable
+    assert client.patch(f"/api/onboarding/drafts/{draft_id}", json={"slug": "other-slug"},
+                        headers=auth(OWNER_A)).status_code == 400
+    _upload(client, draft_id, OWNER_A)
+    assert _parse_and_wait(client, draft_id, OWNER_A)["status"] == "parsed"
+    r = client.post(f"/api/onboarding/drafts/{draft_id}/publish", headers=auth(OWNER_A))
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert out["menu_slug"] == "brunch" and out["admin_path"] == "/alpha/admin?menu=brunch"
+    assert out["items_imported"] == 1
+    assert len(fake_db.tables["restaurants"]) == restaurants_before
+    added = next(m for m in fake_db.tables["menus"] if m.get("slug") == "brunch")
+    assert added["kind"] == "parallel" and not added["is_default"]
+    assert client.get("/api/owner/alpha/menus", headers=OWNER_H).json()["menus"][-1]["slug"] == "brunch"
+    # publishing twice is refused
+    again = client.post(f"/api/onboarding/drafts/{draft_id}/publish", headers=auth(OWNER_A))
+    assert again.status_code == 409
+
+
+def test_add_menu_respects_the_menu_limit(client, fake_db) -> None:
+    _enterprise(fake_db)
+    for i in range(9):
+        client.post("/api/owner/alpha/menus", json={"translations": {"en": f"Extra {i}"}, "kind": "parallel"},
+                    headers=OWNER_H)
+    r = _add_menu_draft(client)
+    assert r.status_code == 403 and r.json()["detail"]["reason"] == "menu_limit"
