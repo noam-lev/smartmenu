@@ -139,6 +139,43 @@ class MenuStore(Store):
             raise _rpc_error(exc) from exc
         return self._after_insert(restaurant_id, resp.data)
 
+    async def create_with_content(
+        self,
+        restaurant_id: str,
+        spec: dict[str, Any],
+        content: dict[str, Any],
+        max_menus: int,
+    ) -> dict[str, Any]:
+        """Create a menu and fill it (categories, items, variants) in one transaction.
+        `content` has the same shape the restaurant create function takes (categories,
+        item_images). Returns {menu, items_imported, categories_imported}."""
+        return await self._run(self._create_with_content_sync, restaurant_id, spec, content, max_menus)
+
+    def _create_with_content_sync(
+        self, restaurant_id: str, spec: dict[str, Any], content: dict[str, Any], max_menus: int
+    ) -> dict[str, Any]:
+        prepared = self._prepare_spec(restaurant_id, spec)
+        try:
+            resp = self._client.rpc(
+                "create_menu_with_content",
+                {
+                    "p_restaurant_id": restaurant_id,
+                    "p_menu_spec": prepared,
+                    "p_content": content,
+                    "p_max_menus": max_menus,
+                },
+            ).execute()
+        except APIError as exc:
+            raise _rpc_error(exc) from exc
+        data = resp.data[0] if isinstance(resp.data, list) and resp.data else resp.data
+        if not isinstance(data, dict) or not data.get("menu_id"):
+            raise MenuError("menu_failed", "Menu was not created.")
+        return {
+            "menu": self._after_insert(restaurant_id, data["menu_id"]),
+            "items_imported": int(data.get("items_imported") or 0),
+            "categories_imported": int(data.get("categories_imported") or 0),
+        }
+
     async def duplicate(
         self,
         restaurant_id: str,
