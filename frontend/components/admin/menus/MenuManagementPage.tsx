@@ -21,6 +21,7 @@ import {
   patchOwnerMenu,
   reorderOwnerMenus,
   setDefaultOwnerMenu,
+  setRestaurantTimezone,
   type OwnerMenuRow,
   type OwnerMenusList,
 } from "../../../lib/ownerMenusApi";
@@ -62,6 +63,34 @@ function errorMessage(error: unknown, locale: Locale): string {
     if (key) return getUiMessage(key, locale);
   }
   return getUiMessage("ownerMenusErrorGeneric", locale);
+}
+
+const COMMON_TIMEZONES = [
+  "Asia/Jerusalem",
+  "Europe/London",
+  "Europe/Paris",
+  "Europe/Berlin",
+  "Europe/Athens",
+  "Europe/Moscow",
+  "Asia/Dubai",
+  "Asia/Kolkata",
+  "Asia/Tokyo",
+  "Australia/Sydney",
+  "America/New_York",
+  "America/Chicago",
+  "America/Denver",
+  "America/Los_Angeles",
+  "UTC",
+];
+
+/** All zones the browser knows, or a short list; the current value is always included. */
+function timezoneOptions(current: string): string[] {
+  const all =
+    typeof Intl !== "undefined" && "supportedValuesOf" in Intl
+      ? (Intl as unknown as { supportedValuesOf: (key: string) => string[] }).supportedValuesOf("timeZone")
+      : COMMON_TIMEZONES;
+  const zones = new Set<string>([current, ...all]);
+  return [...zones].sort((a, b) => a.localeCompare(b));
 }
 
 function namesPayload(names: Names): Partial<Record<Locale, string>> {
@@ -406,6 +435,31 @@ export default function MenuManagementPage({ restaurantSlug }: { restaurantSlug:
           );
         })}
       </ul>
+
+      {unlocked && data ? (
+        <section className="mt-6 rounded-2xl border border-zinc-200 p-3">
+          <label htmlFor="menu-timezone" className="block text-sm font-bold text-zinc-900">
+            {t("schedTimezoneLabel")}
+          </label>
+          <p className="mt-1 text-xs text-zinc-500">{t("schedTimezoneHint")}</p>
+          <select
+            id="menu-timezone"
+            value={data.timezone}
+            disabled={busy}
+            onChange={(event) => {
+              const next = event.target.value;
+              void run(() => setRestaurantTimezone(restaurantSlug, next));
+            }}
+            className="mt-2 min-h-[44px] w-full rounded-lg border border-zinc-300 bg-white px-3 text-sm text-zinc-900"
+          >
+            {timezoneOptions(data.timezone).map((zone) => (
+              <option key={zone} value={zone}>
+                {zone.replaceAll("_", " ")}
+              </option>
+            ))}
+          </select>
+        </section>
+      ) : null}
 
       <Modal open={dialog !== null} onBackdropPointerDown={() => setDialog(null)} ariaLabel={t("ownerMenusAddTitle")}>
         <div dir={isRtl ? "rtl" : "ltr"} lang={locale} className="text-start">

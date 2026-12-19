@@ -2,12 +2,12 @@
 
 import Link from "next/link";
 
-import { menuPath } from "../../lib/menuPath";
+import { FOLLOW_SCHEDULE_SLUG, menuPath } from "../../lib/menuPath";
 import { tenantHref } from "../../lib/tenantLocale";
 import type { Locale, MenuSummary } from "../../types/menu";
 import { getUiMessage } from "../../utils/i18n";
 
-export type MenuChip = { slug: string; name: string };
+export type MenuChip = { slug: string; name: string; hrefSlug?: string };
 
 /**
  * Chips that switch between the menus of a restaurant, in this order: the menu the QR code
@@ -23,7 +23,9 @@ export function buildMenuChips(input: {
   const add = (chip: MenuChip) => {
     if (chip.slug && !chips.some((c) => c.slug === chip.slug)) chips.push(chip);
   };
-  if (input.scheduled) add({ slug: input.scheduled.slug, name: input.scheduled.name });
+  if (input.scheduled) {
+    add({ slug: input.scheduled.slug, name: input.scheduled.name, hrefSlug: FOLLOW_SCHEDULE_SLUG });
+  }
   add(input.current);
   for (const menu of input.parallel) add({ slug: menu.slug, name: menu.name });
   return chips;
@@ -58,7 +60,7 @@ export default function MenuSwitcher({
         <div className="mb-2 flex items-center justify-between gap-3 rounded-xl bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-900">
           <span>{getUiMessage("dinerMenuNotServedNow", locale)}</span>
           <Link
-            href={tenantHref(menuPath(restaurantSlug, scheduled.slug), locale)}
+            href={tenantHref(menuPath(restaurantSlug, FOLLOW_SCHEDULE_SLUG), locale)}
             className="shrink-0 font-semibold underline"
           >
             {scheduled.name}
@@ -73,7 +75,7 @@ export default function MenuSwitcher({
               return (
                 <Link
                   key={chip.slug}
-                  href={tenantHref(menuPath(restaurantSlug, chip.slug), locale)}
+                  href={tenantHref(menuPath(restaurantSlug, chip.hrefSlug ?? chip.slug), locale)}
                   aria-current={active ? "page" : undefined}
                   className={`shrink-0 rounded-full px-4 py-2 text-sm font-semibold ${
                     active ? "bg-zinc-900 text-white" : "bg-zinc-100 text-zinc-700"

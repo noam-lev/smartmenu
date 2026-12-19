@@ -6,6 +6,9 @@ import re
 import unicodedata
 
 DEFAULT_MENU_SLUG = "main-menu"
+# Reserved URL segment: "show whatever the schedule says right now". QR codes use it, so
+# they keep working when the menu changes during the day. No menu may take this slug.
+FOLLOW_SCHEDULE_SLUG = "current"
 MAX_MENU_SLUG_LEN = 60
 
 
@@ -17,6 +20,7 @@ def slugify_menu_name(name: str | None) -> str:
 
 
 def unique_slug(base: str, taken: set[str]) -> str:
+    taken = set(taken) | {FOLLOW_SCHEDULE_SLUG}
     if base not in taken:
         return base
     n = 2

@@ -11,7 +11,7 @@ from typing import Any
 
 from postgrest.exceptions import APIError
 
-from core.menu_schedule import ScheduleError, normalize_schedule
+from core.menu_schedule import DEFAULT_TIMEZONE, ScheduleError, normalize_schedule
 from core.menu_slug import DEFAULT_MENU_SLUG, slugify_menu_name, unique_slug
 from db.mappers import _as_dict, _as_optional_dict, _first
 from db.stores.base import Store
@@ -65,6 +65,23 @@ class MenuStore(Store):
             or []
         )
         return sorted(data, key=lambda m: (int(m.get("sort_order") or 0), str(m.get("id"))))
+
+    async def get_timezone(self, restaurant_id: str) -> str:
+        """The restaurant's schedule timezone (IANA name), or the platform default."""
+        return await self._run(self._timezone_sync, restaurant_id)
+
+    def _timezone_sync(self, restaurant_id: str) -> str:
+        rows = (
+            self._client.table("restaurants")
+            .select("settings")
+            .eq("id", restaurant_id)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+        tz = _as_dict(rows[0].get("settings")).get("timezone") if rows else None
+        return tz.strip() if isinstance(tz, str) and tz.strip() else DEFAULT_TIMEZONE
 
     def _list_sync(self, restaurant_id: str) -> list[dict[str, Any]]:
         return [_public(r) for r in self._rows(restaurant_id)]

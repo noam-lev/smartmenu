@@ -6,6 +6,12 @@
 /** Slug of menus created before menu slugs existed; any unknown slug lands on the active menu. */
 export const DEFAULT_MENU_SLUG = "main-menu";
 
+/**
+ * Reserved menu segment meaning "whatever the schedule says right now". QR codes and the
+ * main-menu chip use it, so they keep working as the menu changes during the day.
+ */
+export const FOLLOW_SCHEDULE_SLUG = "current";
+
 export function menuPath(restaurantSlug: string, menuSlug: string = DEFAULT_MENU_SLUG): string {
   return `/restaurants/${encodeURIComponent(restaurantSlug)}/menus/${encodeURIComponent(menuSlug)}`;
 }

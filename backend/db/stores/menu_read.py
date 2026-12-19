@@ -16,6 +16,7 @@ from core.menu_schedule import (
     is_served_now,
     resolve_active_menu,
 )
+from core.menu_slug import FOLLOW_SCHEDULE_SLUG
 
 from core.menu_lookup import (
     MENU_NOT_PUBLISHABLE,
@@ -175,10 +176,14 @@ class MenuReadStore(Store):
             return None
 
         explicit = None
-        if menu_slug:
-            explicit = next(
-                (m for m in infos if m.slug == menu_slug.strip().lower() and m.is_active), None
-            )
+        wanted = (menu_slug or "").strip().lower()
+        if wanted and wanted != FOLLOW_SCHEDULE_SLUG:
+            fallback_default = default_menu(infos)
+            explicit = next((m for m in infos if m.slug == wanted and m.is_active), None)
+            # The default menu's own address (printed QR codes) follows the schedule too;
+            # otherwise a restaurant with hours would be stuck on its main menu.
+            if explicit is not None and fallback_default is not None and explicit.id == fallback_default.id:
+                explicit = None
         chosen = explicit or active
         payload = await self._menu_payload(slug, selection, chosen.id)
         if payload is None:

@@ -37,3 +37,14 @@ describe("cartKey", () => {
     expect(cartKey("r", "m1")).toBe(cartKey("r", "m1"));
   });
 });
+
+describe("main menu chip", () => {
+  it("links to the schedule-following address, so it never pins an hour", () => {
+    const chips = buildMenuChips({
+      current: { slug: "drinks", name: "Drinks" },
+      scheduled: { id: "m", slug: "breakfast", name: "Breakfast", kind: "rotation" },
+      parallel: [],
+    });
+    expect(chips[0]).toMatchObject({ slug: "breakfast", hrefSlug: "current" });
+  });
+});
