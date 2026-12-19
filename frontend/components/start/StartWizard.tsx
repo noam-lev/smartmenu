@@ -92,7 +92,15 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
 
   const addMode = Boolean(draft?.target_restaurant_id);
   const nextPath = draftId ? `/start/${draftId}` : "/start";
-  const step = published ? 4 : stepFor(draft);
+  // Lets the owner walk back and forth; the draft keeps everything entered so far.
+  const [nav, setNav] = useState<{ step: number; status: string | undefined } | null>(null);
+  // A real status change (scan started, finished, failed) takes over from manual navigation.
+  const view = nav && nav.status === draft?.status ? nav.step : null;
+  const setView = (n: number) => setNav({ step: n, status: draft?.status });
+  const step = published ? 4 : view ?? stepFor(draft);
+  const backArrow = rtl ? "→" : "←";
+  const forwardArrow = rtl ? "←" : "→";
+  const hasMenu = Boolean(draft?.parsed_menu) && draft?.status === "parsed";
 
   const applyDraft = useCallback((d: Draft) => {
     setDraft(d);
@@ -154,6 +162,7 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
     guarded(async () => {
       if (draft) {
         applyDraft(await patchDraft(draft.id, { restaurant_name: name, slug, default_locale: locale, currency }));
+        setView(1);
         return;
       }
       const d = await createDraft({ restaurant_name: name, slug, default_locale: locale, currency, accept_terms: terms, ui_lang: lang });
@@ -372,6 +381,7 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
 
         {step === 1 && (
           <div className="space-y-4">
+            {!addMode && <button type="button" onClick={() => setView(0)} className="text-sm text-warm-brown underline">{backArrow} {t.back}</button>}
             <h1 className="text-lg font-semibold text-espresso">{t.photosTitle}</h1>
             {addMode && draft?.menu_name && <p className="text-sm font-medium text-espresso">{t.newMenuFor(draft.menu_name)}</p>}
             <p className="text-sm text-warm-brown">{t.photosHelp}</p>
@@ -386,8 +396,11 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
             {files.length > 0 && <p className="text-xs text-[#795548]">{t.filesSelected(files.length)}</p>}
             <Turnstile onToken={setCaptcha} resetKey={captchaReset} />
             {status && <p className="text-xs text-[#795548]">{t.scansLeft(Math.max(status.parse_limit - status.parses_used, 0), status.parse_limit_period === "total")}</p>}
+            {hasMenu && (
+              <button type="button" onClick={() => setView(3)} className={`${secondary} w-full`}>{t.backToMenu} {forwardArrow}</button>
+            )}
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <button type="button" onClick={() => void manualMenu()} disabled={busy} className={secondary}>{t.typeManually}</button>
+              {!hasMenu && <button type="button" onClick={() => void manualMenu()} disabled={busy} className={secondary}>{t.typeManually}</button>}
               <button type="button" onClick={() => void uploadAndScan()} disabled={busy || files.length === 0 || (needsCaptcha && !captcha)} className={primary}>
                 {busy ? t.uploading : t.scanMenu}
               </button>
@@ -404,6 +417,7 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
                 <h1 className="text-lg font-semibold text-espresso">{t.scanTitle}</h1>
                 <p className="text-sm text-terracotta">{draft?.error === "parse_timeout" ? t.scanTimeout : t.scanFailed}</p>
                 <Turnstile onToken={setCaptcha} resetKey={captchaReset} />
+                <button type="button" onClick={() => setView(1)} className="text-sm text-warm-brown underline">{backArrow} {t.back}</button>
                 <div className="flex flex-wrap justify-between gap-3">
                   <button type="button" onClick={() => void manualMenu()} disabled={busy} className={secondary}>{t.typeManuallyShort}</button>
                   <button type="button" onClick={() => void guarded(async () => { if (draft) { try { setDraft(await startParse(draft.id, captcha)); } finally { setCaptchaReset((n) => n + 1); } } })} disabled={busy || (needsCaptcha && !captcha)} className={primary}>
@@ -445,6 +459,9 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
                 {t.laterItems.map((x) => <li key={x}>{x}</li>)}
               </ul>
             </div>
+            {!addMode && (
+              <button type="button" onClick={() => setView(1)} disabled={busy} className="text-sm text-warm-brown underline">{backArrow} {t.back}</button>
+            )}
             <div className="flex flex-wrap items-center justify-between gap-3">
               {dual ? <span /> : (
                 <div>

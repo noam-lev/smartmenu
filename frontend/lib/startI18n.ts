@@ -33,6 +33,7 @@ const en = {
   and: " and the ",
   privacy: "Privacy Policy",
   continue: "Continue",
+  backToMenu: "Back to my menu",
   saving: "Saving…",
   // photos
   photosTitle: "Photograph your menu",
@@ -179,6 +180,7 @@ const he: StartText = {
   and: " ו",
   privacy: "מדיניות הפרטיות",
   continue: "המשך",
+  backToMenu: "חזרה לתפריט שלי",
   saving: "שומר…",
   photosTitle: "צלמו את התפריט",
   photosHelp: "צלמו כל עמוד בתאורה טובה, או העלו PDF אחד. עד 7 עמודים.",
