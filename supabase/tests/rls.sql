@@ -479,5 +479,80 @@ begin
   end;
   delete from restaurants where id = rid;
 end $$;
+-- cache stamps: modifier groups/options/links and upsell rules move only the menus they touch
+do $$
+declare
+  rid uuid;
+  m1 uuid;
+  m2 uuid;
+  i1 uuid;
+  i2 uuid;
+  g uuid;
+  o uuid;
+  function_ok boolean;
+begin
+  insert into restaurants (name, slug) values ('MM', 'mm-stamps') returning id into rid;
+  insert into menus (restaurant_id, name, slug) values (rid, 'Main', 'main-menu') returning id into m1;
+  insert into menus (restaurant_id, name, slug, sort_order) values (rid, 'Drinks', 'drinks', 1) returning id into m2;
+  insert into menu_items (restaurant_id, menu_id, name, base_price) values (rid, m1, 'Soup', 20) returning id into i1;
+  insert into menu_items (restaurant_id, menu_id, name, base_price) values (rid, m2, 'Cola', 8) returning id into i2;
+  insert into modifier_groups (restaurant_id, name) values (rid, 'Size') returning id into g;
+  insert into modifier_options (modifier_group_id, name) values (g, 'Big') returning id into o;
+  insert into menu_item_modifier_groups (menu_item_id, modifier_group_id) values (i1, g);
+
+  -- group edit: only the menu whose item uses it
+  alter table menus disable trigger menus_set_updated_at;
+  update menus set updated_at = '2020-01-01' where restaurant_id = rid;
+  alter table menus enable trigger menus_set_updated_at;
+  update modifier_groups set name = 'Size2' where id = g;
+  if (select updated_at from menus where id = m1) = '2020-01-01' then
+    raise exception 'modifier group edit did not move the menu that uses it';
+  end if;
+  if (select updated_at from menus where id = m2) <> '2020-01-01' then
+    raise exception 'modifier group edit moved a menu that does not use it';
+  end if;
+
+  -- option edit: same
+  alter table menus disable trigger menus_set_updated_at;
+  update menus set updated_at = '2020-01-01' where restaurant_id = rid;
+  alter table menus enable trigger menus_set_updated_at;
+  update modifier_options set price_delta = 3 where id = o;
+  if (select updated_at from menus where id = m1) = '2020-01-01'
+     or (select updated_at from menus where id = m2) <> '2020-01-01' then
+    raise exception 'modifier option edit stamps are wrong';
+  end if;
+
+  -- linking a group to an item of the other menu moves that menu only
+  alter table menus disable trigger menus_set_updated_at;
+  update menus set updated_at = '2020-01-01' where restaurant_id = rid;
+  alter table menus enable trigger menus_set_updated_at;
+  insert into menu_item_modifier_groups (menu_item_id, modifier_group_id) values (i2, g);
+  if (select updated_at from menus where id = m2) = '2020-01-01'
+     or (select updated_at from menus where id = m1) <> '2020-01-01' then
+    raise exception 'item link stamps are wrong';
+  end if;
+
+  -- upsell rule between two items of one menu: only that menu
+  insert into menu_items (restaurant_id, menu_id, name, base_price) values (rid, m1, 'Bread', 5) returning id into i2;
+  alter table menus disable trigger menus_set_updated_at;
+  update menus set updated_at = '2020-01-01' where restaurant_id = rid;
+  alter table menus enable trigger menus_set_updated_at;
+  insert into upsell_rules (restaurant_id, trigger_item_id, offer_item_id) values (rid, i1, i2);
+  if (select updated_at from menus where id = m1) = '2020-01-01'
+     or (select updated_at from menus where id = m2) <> '2020-01-01' then
+    raise exception 'upsell rule stamps are wrong';
+  end if;
+
+  -- deleting a group is conservative: every active menu moves
+  alter table menus disable trigger menus_set_updated_at;
+  update menus set updated_at = '2020-01-01' where restaurant_id = rid;
+  alter table menus enable trigger menus_set_updated_at;
+  delete from modifier_groups where id = g;
+  if (select count(*) from menus where restaurant_id = rid and updated_at = '2020-01-01') <> 0 then
+    raise exception 'group delete should move every active menu';
+  end if;
+
+  delete from restaurants where id = rid;
+end $$;
 select 'multi-menu tests passed' as result;
 select 'self-signup tests passed' as result;
