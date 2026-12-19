@@ -27,7 +27,8 @@ import { hasRenderableImage } from "../../../utils/media";
 import QrCodeCard from "./QrCodeCard";
 import { QR_FALLBACK_LOGO_SRC } from "./fallbackLogo";
 import "./qr-print.css";
-import { menuPath } from "@/lib/menuPath";
+import { FOLLOW_SCHEDULE_SLUG, menuPath } from "@/lib/menuPath";
+import { listOwnerMenus, type OwnerMenuRow } from "../../../lib/ownerMenusApi";
 
 type QrMode = "general" | "tables";
 
@@ -57,6 +58,9 @@ export default function QrCodesPage({ restaurantSlug }: QrCodesPageProps) {
   const [menuError, setMenuError] = useState<string | null>(null);
   const [origin, setOrigin] = useState("");
   const [mode, setMode] = useState<QrMode>("general");
+  // Which menu the QR codes open: "" follows the schedule (recommended), else one menu slug.
+  const [qrMenu, setQrMenu] = useState("");
+  const [ownerMenus, setOwnerMenus] = useState<OwnerMenuRow[]>([]);
   const [tableCount, setTableCount] = useState(10);
   const [isQrLogoUploading, setIsQrLogoUploading] = useState(false);
   const [isQrLogoRemoving, setIsQrLogoRemoving] = useState(false);
@@ -65,6 +69,20 @@ export default function QrCodesPage({ restaurantSlug }: QrCodesPageProps) {
   useEffect(() => {
     setOrigin(window.location.origin);
   }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    void listOwnerMenus(restaurantSlug)
+      .then((list) => {
+        if (!cancelled && list.multi_menu) setOwnerMenus(list.menus.filter((m) => m.is_active));
+      })
+      .catch(() => {
+        // The picker is optional: without it the QR codes follow the schedule.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [restaurantSlug]);
 
   useEffect(() => {
     let cancelled = false;
@@ -123,7 +141,7 @@ export default function QrCodesPage({ restaurantSlug }: QrCodesPageProps) {
       return [
         {
           key: "general",
-          value: buildMenuUrl(origin, restaurantSlug, undefined, menuPayload?.menu.slug),
+          value: buildMenuUrl(origin, restaurantSlug, undefined, qrMenu || FOLLOW_SCHEDULE_SLUG),
           label: getUiMessage("qrGeneralLabel", locale),
           title: `${restaurantName} — ${getUiMessage("qrGeneralLabel", locale)}`,
         },
@@ -135,12 +153,12 @@ export default function QrCodesPage({ restaurantSlug }: QrCodesPageProps) {
       const tableNumber = index + 1;
       return {
         key: `table-${tableNumber}`,
-        value: buildMenuUrl(origin, restaurantSlug, tableNumber, menuPayload?.menu.slug),
+        value: buildMenuUrl(origin, restaurantSlug, tableNumber, qrMenu || FOLLOW_SCHEDULE_SLUG),
         label: getUiTemplate("qrTableLabel", locale, { number: String(tableNumber) }),
         title: `${restaurantName} — ${getUiTemplate("qrTableLabel", locale, { number: String(tableNumber) })}`,
       };
     });
-  }, [mode, origin, restaurantSlug, tableCount, locale, restaurantName, menuPayload?.menu.slug]);
+  }, [mode, origin, restaurantSlug, tableCount, locale, restaurantName, qrMenu]);
 
   const handlePrint = () => {
     window.print();
@@ -292,6 +310,33 @@ export default function QrCodesPage({ restaurantSlug }: QrCodesPageProps) {
                 <p className="text-xs font-semibold uppercase tracking-wide text-zinc-500">
                   {getUiMessage("qrModeTitle", locale)}
                 </p>
+                {ownerMenus.length > 1 ? (
+                  <div className="mt-3">
+                    <label htmlFor="qr-menu" className="block text-sm font-medium text-zinc-700">
+                      {getUiMessage("qrMenuLabel", locale)}
+                    </label>
+                    <select
+                      id="qr-menu"
+                      value={qrMenu}
+                      onChange={(event) => setQrMenu(event.target.value)}
+                      className="mt-1 min-h-[44px] w-full rounded-lg border border-zinc-300 bg-white px-3 text-sm text-zinc-900"
+                    >
+                      <option value="">{getUiMessage("qrMenuFollowSchedule", locale)}</option>
+                      {ownerMenus.map((menu) => (
+                        <option key={menu.slug} value={menu.slug}>
+                          {getLocalizedText(
+                            { ...menu, translations: menu.translations ?? undefined },
+                            "name",
+                            locale,
+                          )}
+                        </option>
+                      ))}
+                    </select>
+                    <p className="mt-1 text-xs text-zinc-500">
+                      {getUiMessage(qrMenu ? "qrMenuFixedHint" : "qrMenuFollowHint", locale)}
+                    </p>
+                  </div>
+                ) : null}
                 <div className="mt-3 flex flex-wrap gap-2">
                   <button
                     type="button"
@@ -354,7 +399,7 @@ export default function QrCodesPage({ restaurantSlug }: QrCodesPageProps) {
               </button>
               {mode === "general" && origin ? (
                 <p className="text-xs text-zinc-500 break-all">
-                  {buildMenuUrl(origin, restaurantSlug, undefined, menuPayload?.menu.slug)}
+                  {buildMenuUrl(origin, restaurantSlug, undefined, qrMenu || FOLLOW_SCHEDULE_SLUG)}
                 </p>
               ) : null}
             </div>

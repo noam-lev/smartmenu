@@ -23,6 +23,8 @@ export type OwnerMenusList = {
   multi_menu: boolean;
   max_menus: number;
   can_add: boolean;
+  /** IANA timezone the schedules are read in (default Asia/Jerusalem). */
+  timezone: string;
 };
 
 /** Stable reason codes sent by the backend in `detail.code`. */
@@ -84,6 +86,17 @@ async function request<T>(url: string, init: RequestInit): Promise<T> {
 export async function listOwnerMenus(restaurantSlug: string): Promise<OwnerMenusList> {
   return request<OwnerMenusList>(menusUrl(restaurantSlug), {
     headers: await getOwnerAuthHeaders(false),
+  });
+}
+
+export async function setRestaurantTimezone(
+  restaurantSlug: string,
+  timezone: string,
+): Promise<void> {
+  await request<unknown>(`${API_BASE_URL}/api/owner/${encodeURIComponent(restaurantSlug)}/restaurant`, {
+    method: "PATCH",
+    headers: await getOwnerAuthHeaders(true),
+    body: JSON.stringify({ timezone }),
   });
 }
 

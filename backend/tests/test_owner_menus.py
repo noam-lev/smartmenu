@@ -201,3 +201,10 @@ def test_my_restaurants_reports_menu_plan_flags(client, fake_db) -> None:
     restaurant["subscriptions"].append({"plan_tier": "enterprise", "created_at": "2026-06-01"})
     row = client.get("/api/owner/me/restaurants", headers=H).json()["restaurants"][0]
     assert row["multi_menu"] is True and row["max_menus"] == 10
+
+
+def test_list_reports_the_schedule_timezone(client, fake_db) -> None:
+    assert client.get("/api/owner/alpha/menus", headers=H).json()["timezone"] == "Asia/Jerusalem"
+    rest = next(r for r in fake_db.tables["restaurants"] if r["id"] == "rest-A")
+    rest["settings"] = {"timezone": "Europe/London"}
+    assert client.get("/api/owner/alpha/menus", headers=H).json()["timezone"] == "Europe/London"

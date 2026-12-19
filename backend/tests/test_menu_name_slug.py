@@ -50,3 +50,7 @@ def test_patch_rejects_empty_and_unknown_locale(client) -> None:
         client.patch("/api/owner/alpha/menu", json={"translations": {"fr": "x"}}, headers=h).status_code
         == 422
     )
+
+
+def test_current_is_reserved_for_following_the_schedule() -> None:
+    assert unique_slug("current", set()) == "current-2"

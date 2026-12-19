@@ -130,8 +130,8 @@ def test_cache_is_per_menu() -> None:
     store._cache.set_enabled(True)
     get(store)
     get(store)
-    get(store, "main")
-    assert fetched == ["breakfast", "main"]  # second breakfast read came from the cache
+    get(store, "drinks")
+    assert fetched == ["breakfast", "drinks"]  # second breakfast read came from the cache
 
 
 def test_scheduled_menu_summary_is_what_the_qr_opens() -> None:
@@ -141,3 +141,13 @@ def test_scheduled_menu_summary_is_what_the_qr_opens() -> None:
     assert explicit.scheduled_menu.slug == "breakfast" == explicit.scheduled_menu_slug
     plain = get(store, now=AFTERNOON)
     assert plain.scheduled_menu is not None and plain.scheduled_menu.id == plain.menu.id == "main"
+
+
+def test_current_and_the_default_address_follow_the_schedule() -> None:
+    store, _ = make_store(MENUS)
+    # printed QR codes point at the default menu's address, or at "current"
+    for wanted in ("current", "main"):
+        p = get(store, wanted)
+        assert p.menu.id == "breakfast" and p.served_now
+    # an explicit link to another menu still wins
+    assert get(store, "breakfast", now=AFTERNOON).menu.id == "breakfast"

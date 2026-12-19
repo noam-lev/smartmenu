@@ -105,6 +105,7 @@ async def list_menus(
         "multi_menu": not _locked(access),
         "max_menus": max_menus,
         "can_add": not _locked(access) and len(rows) < max_menus,
+        "timezone": await menus.get_timezone(access["restaurant_id"]),
     }
 
 

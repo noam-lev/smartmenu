@@ -60,16 +60,8 @@ export function TenantDinerPage({
     menuSlug,
   );
   const actualMenuSlug = menuPayload?.menu.slug;
-  useEffect(() => {
-    // Old links (/<restaurant>, main-menu, a renamed menu) land on the active menu, then
-    // the address bar is corrected to its current slug without reloading.
-    if (!menuSlug || !actualMenuSlug || actualMenuSlug === menuSlug) return;
-    window.history.replaceState(
-      null,
-      "",
-      `${menuPath(restaurantSlug, actualMenuSlug)}${window.location.search}`,
-    );
-  }, [menuSlug, actualMenuSlug, restaurantSlug]);
+  // The address bar keeps the URL the diner arrived on. Old links, QR codes and "current"
+  // follow the schedule, so rewriting them to the menu shown now would pin it for later visits.
   const categories = useMemo(
     () =>
       menuPayload
