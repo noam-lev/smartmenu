@@ -1,13 +1,23 @@
 "use client";
 
 import {
-  ArrowDown,
-  ArrowLeft,
-  ArrowUp,
-  Lock,
-  MoreHorizontal,
-  Plus,
-} from "lucide-react";
+  DndContext,
+  KeyboardSensor,
+  PointerSensor,
+  closestCenter,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from "@dnd-kit/core";
+import { restrictToVerticalAxis } from "@dnd-kit/modifiers";
+import {
+  SortableContext,
+  sortableKeyboardCoordinates,
+  useSortable,
+  verticalListSortingStrategy,
+} from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
+import { ArrowLeft, GripVertical, Lock, MoreHorizontal, Plus } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useTenantLocale } from "../../../context/TenantLocaleContext";
 import { useDialogs } from "../../../context/DialogProvider";
@@ -172,11 +182,19 @@ export default function MenuManagementPage({ restaurantSlug }: { restaurantSlug:
   const nameOf = (menu: OwnerMenuRow) =>
     getLocalizedText({ ...menu, translations: menu.translations ?? undefined }, "name", locale);
 
-  const move = (index: number, delta: -1 | 1) => {
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
+
+  const onDragEnd = (event: DragEndEvent) => {
+    const { active, over } = event;
+    if (!over || active.id === over.id) return;
+    const from = menus.findIndex((m) => m.id === active.id);
+    const to = menus.findIndex((m) => m.id === over.id);
+    if (from < 0 || to < 0) return;
     const next = [...menus];
-    const target = index + delta;
-    if (target < 0 || target >= next.length) return;
-    [next[index], next[target]] = [next[target], next[index]];
+    next.splice(to, 0, next.splice(from, 1)[0]);
     setData((prev) => (prev ? { ...prev, menus: next } : prev));
     void run(() => reorderOwnerMenus(restaurantSlug, next.map((m) => m.slug)));
   };
@@ -297,39 +315,38 @@ export default function MenuManagementPage({ restaurantSlug }: { restaurantSlug:
         </p>
       ) : null}
 
+      <DndContext
+        sensors={sensors}
+        collisionDetection={closestCenter}
+        modifiers={[restrictToVerticalAxis]}
+        onDragEnd={onDragEnd}
+      >
+      <SortableContext items={menus.map((m) => m.id)} strategy={verticalListSortingStrategy}>
       <ul className="mt-4 flex flex-col gap-2">
-        {menus.map((menu, index) => {
+        {menus.map((menu) => {
           const readOnly = !unlocked && !menu.is_default;
           const actionsOpen = openActions === menu.id;
           return (
-            <li
+            <SortableMenuRow
               key={menu.id}
+              id={menu.id}
               className={`rounded-2xl border px-3 py-2 ${
                 menu.is_active ? "border-zinc-200 bg-white" : "border-zinc-200 bg-zinc-50"
               }`}
-            >
+              renderHandle={(handle) => (
               <div className="flex items-center gap-2">
                 {unlocked && menus.length > 1 ? (
-                  <div className="flex shrink-0 flex-col">
-                    <button
-                      type="button"
-                      aria-label={t("ownerMenusMoveUp")}
-                      disabled={index === 0 || busy}
-                      onClick={() => move(index, -1)}
-                      className="flex h-6 w-8 items-center justify-center rounded text-zinc-500 hover:bg-zinc-100 disabled:opacity-30"
-                    >
-                      <ArrowUp className="h-4 w-4" aria-hidden />
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={t("ownerMenusMoveDown")}
-                      disabled={index === menus.length - 1 || busy}
-                      onClick={() => move(index, 1)}
-                      className="flex h-6 w-8 items-center justify-center rounded text-zinc-500 hover:bg-zinc-100 disabled:opacity-30"
-                    >
-                      <ArrowDown className="h-4 w-4" aria-hidden />
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    ref={handle.setActivatorNodeRef}
+                    disabled={busy}
+                    aria-label={t("ownerMenusDragHandle")}
+                    className="flex h-11 w-8 shrink-0 cursor-grab touch-none items-center justify-center rounded-lg text-zinc-400 hover:bg-zinc-100 active:cursor-grabbing disabled:opacity-40"
+                    {...handle.attributes}
+                    {...handle.listeners}
+                  >
+                    <GripVertical className="h-5 w-5" aria-hidden />
+                  </button>
                 ) : null}
                 <a
                   href={tenantHref(adminMenuHref(restaurantSlug, menu), locale)}
@@ -373,7 +390,8 @@ export default function MenuManagementPage({ restaurantSlug }: { restaurantSlug:
                   <MoreHorizontal className="h-5 w-5" aria-hidden />
                 </button>
               </div>
-
+              )}
+            >
               {actionsOpen ? (
                 <div className="mt-1 flex flex-col border-t border-zinc-100 pt-1 text-sm">
                   <ActionLink href={tenantHref(adminMenuHref(restaurantSlug, menu), locale)}>
@@ -431,10 +449,12 @@ export default function MenuManagementPage({ restaurantSlug }: { restaurantSlug:
                   ) : null}
                 </div>
               ) : null}
-            </li>
+            </SortableMenuRow>
           );
         })}
       </ul>
+      </SortableContext>
+      </DndContext>
 
       {unlocked && data ? (
         <section className="mt-6 rounded-2xl border border-zinc-200 p-3">
@@ -566,6 +586,44 @@ export default function MenuManagementPage({ restaurantSlug }: { restaurantSlug:
         </div>
       </Modal>
     </main>
+  );
+}
+
+type DragHandle = {
+  setActivatorNodeRef: (element: HTMLElement | null) => void;
+  attributes: ReturnType<typeof useSortable>["attributes"];
+  listeners: ReturnType<typeof useSortable>["listeners"];
+};
+
+/** A list row that can be dragged by its handle (touch, mouse and keyboard). */
+function SortableMenuRow({
+  id,
+  className,
+  renderHandle,
+  children,
+}: {
+  id: string;
+  className: string;
+  renderHandle: (handle: DragHandle) => React.ReactNode;
+  children?: React.ReactNode;
+}) {
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } =
+    useSortable({ id });
+  return (
+    <li
+      ref={setNodeRef}
+      style={{
+        transform: CSS.Transform.toString(transform),
+        transition,
+        opacity: isDragging ? 0.6 : 1,
+        position: "relative",
+        zIndex: isDragging ? 10 : undefined,
+      }}
+      className={className}
+    >
+      {renderHandle({ setActivatorNodeRef, attributes, listeners })}
+      {children}
+    </li>
   );
 }
 
