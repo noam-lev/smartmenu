@@ -241,6 +241,15 @@ async def onboarding_status(
     }
 
 
+@router.get("/drafts")
+async def list_drafts(
+    user_id: str = Depends(get_current_user),
+    store: OnboardingStore = Depends(get_onboarding_store),
+) -> dict[str, Any]:
+    """The caller's unfinished drafts, newest first, so the wizard can offer to resume one."""
+    return {"drafts": await store.list_open_drafts(user_id)}
+
+
 @router.post("/drafts", status_code=201)
 async def create_draft(
     payload: DraftCreate,
