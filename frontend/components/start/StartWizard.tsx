@@ -33,16 +33,17 @@ import AuthPanel from "./AuthPanel";
 import Turnstile, { TURNSTILE_SITE_KEY } from "./Turnstile";
 
 const MAX_FILES = 7;
-const card = "rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm sm:p-6";
-const input = "w-full rounded-xl border border-zinc-300 px-3 py-2.5 text-sm outline-none ring-zinc-400 focus:ring-2";
-const primary = "rounded-xl bg-zinc-900 px-6 py-2.5 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60";
-const secondary = "rounded-xl border border-zinc-300 px-5 py-2.5 text-sm font-medium text-zinc-700 hover:bg-zinc-50";
+const card = "rounded-2xl border border-ticket-rule bg-parchment p-4 shadow-sm sm:p-6";
+const input = "w-full rounded-xl border border-[#BCAAA4] px-3 py-2.5 text-sm outline-none ring-fresh-green focus:ring-2";
+const primary = "rounded-xl bg-fresh-green hover:bg-[#256628] px-6 py-2.5 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60";
+const secondary = "rounded-xl border border-[#BCAAA4] px-5 py-2.5 text-sm font-medium text-warm-brown hover:bg-ticket/60";
 
 const CURRENCY_SYMBOLS: Record<string, string> = { ILS: "₪", USD: "$", EUR: "€", GBP: "£", HUF: "Ft" };
 
 function stepFor(d: Draft | null): number {
   if (!d) return 0;
   switch (d.status) {
+    // A draft that adds a menu to an existing restaurant has no details to fill in.
     case "details": return 1;
     case "uploaded": return 2;
     case "parsing": return 2;
@@ -89,6 +90,7 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
     if (plan && ["starter", "pro", "enterprise"].includes(plan)) localStorage.setItem("tafrito_plan", plan);
   }, []);
 
+  const addMode = Boolean(draft?.target_restaurant_id);
   const nextPath = draftId ? `/start/${draftId}` : "/start";
   const step = published ? 4 : stepFor(draft);
 
@@ -264,19 +266,19 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
   // ------------------------------------------------------------------- render
   let body: React.ReactNode;
   if (isLoading || (userId && !loaded)) {
-    body = <p className="text-center text-sm text-zinc-500">{t.loading}</p>;
+    body = <p className="text-center text-sm text-[#795548]">{t.loading}</p>;
   } else if (!userId) {
     body = (
       <div className={card}>
-        <h1 className="text-xl font-bold text-zinc-900">{t.authTitle}</h1>
-        <p className="mt-1 mb-5 text-sm text-zinc-600">{t.authSubtitle}</p>
+        <h1 className="text-xl font-bold text-espresso">{t.authTitle}</h1>
+        <p className="mt-1 mb-5 text-sm text-warm-brown">{t.authSubtitle}</p>
         <AuthPanel nextPath={nextPath} lang={lang} />
       </div>
     );
   } else if (status && !status.can_create && !draft) {
     body = (
       <div className={card}>
-        <p className="text-sm text-zinc-700">{t.limitReached(status.max_restaurants)}</p>
+        <p className="text-sm text-warm-brown">{t.limitReached(status.max_restaurants)}</p>
         <Link href="/" className="mt-3 inline-block text-sm underline">{t.backToSite}</Link>
       </div>
     );
@@ -284,23 +286,28 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
 
   const content = body ?? (
     <>
+      <div aria-hidden="true" className="mb-2 flex gap-1">
+        {t.steps.map((label, i) => (addMode && i === 0 ? null : (
+          <span key={label} className={`h-1.5 flex-1 rounded-full ${i < step ? "bg-fresh-green" : i === step ? "bg-warm-gold" : "bg-ticket-rule"}`} />
+        )))}
+      </div>
       <nav aria-label={t.progress} className="mb-4 flex flex-wrap gap-x-3 gap-y-1 text-xs">
-        {t.steps.map((label, i) => (
-          <span key={label} className={i === step ? "font-bold text-zinc-900" : i < step ? "text-zinc-600" : "text-zinc-400"}>
-            {i + 1}. {label}
+        {t.steps.map((label, i) => (addMode && i === 0 ? null : (
+          <span key={label} className={i === step ? "font-bold text-fresh-green" : i < step ? "text-warm-brown" : "text-[#8D6E63]"}>
+            {addMode ? i : i + 1}. {label}
           </span>
-        ))}
+        )))}
       </nav>
       <div className={card}>
         {step <= 0 && (
           <div className="space-y-4">
-            <h1 className="text-lg font-semibold text-zinc-900">{t.detailsTitle}</h1>
-            <label className="block text-sm font-medium text-zinc-700">
+            <h1 className="text-lg font-semibold text-espresso">{t.detailsTitle}</h1>
+            <label className="block text-sm font-medium text-warm-brown">
               {t.restaurantName}
               <input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} className={`${input} mt-1`} />
             </label>
             {name.trim() && (
-              <div dir="ltr" className="flex flex-wrap items-center gap-x-2 text-xs text-zinc-500">
+              <div dir="ltr" className="flex flex-wrap items-center gap-x-2 text-xs text-[#795548]">
                 <span className="shrink-0">tafrito.com/restaurants/</span>
                 {linkOpen ? (
                   <input
@@ -311,7 +318,7 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
                     className={`${input} !w-auto min-w-0 flex-1 !py-1`}
                   />
                 ) : (
-                  <span className="truncate font-semibold text-zinc-800">{slug}</span>
+                  <span className="truncate font-semibold text-espresso">{slug}</span>
                 )}
                 {checkable && slugHint === "ok" && !linkOpen && <span className="text-emerald-600" title={t.linkAvailable}>✓</span>}
                 {!draft && !slugBad && (
@@ -319,11 +326,11 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
                     {slugEditing ? t.linkDone : t.linkChange}
                   </button>
                 )}
-                {linkOpen && <p dir={rtl ? "rtl" : "ltr"} className="basis-full text-xs text-zinc-500">{t.linkHelp}</p>}
+                {linkOpen && <p dir={rtl ? "rtl" : "ltr"} className="basis-full text-xs text-[#795548]">{t.linkHelp}</p>}
               </div>
             )}
             {slugBad && (
-              <p className="text-xs text-red-600">
+              <p className="text-xs text-terracotta">
                 {slugHint?.startsWith("taken:")
                   ? <>{t.linkTaken} {slugHint.slice(6).split(",").map((s) => (
                       <button key={s} type="button" dir="ltr" onClick={() => setSlugOverride(s)} className="mx-1 underline">{s}</button>
@@ -332,23 +339,23 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
               </p>
             )}
             <div className="grid grid-cols-2 gap-3">
-              <label className="block text-sm font-medium text-zinc-700">
+              <label className="block text-sm font-medium text-warm-brown">
                 {t.menuLanguage}
                 <select value={locale} onChange={(e) => setLocaleChoice(e.target.value as "he" | "en")} className={`${input} mt-1`}>
                   <option value="en">English</option>
                   <option value="he">עברית (Hebrew)</option>
                 </select>
               </label>
-              <label className="block text-sm font-medium text-zinc-700">
+              <label className="block text-sm font-medium text-warm-brown">
                 {t.currency}
                 <select value={currency} onChange={(e) => setCurrencyChoice(e.target.value)} className={`${input} mt-1`}>
                   {["USD", "EUR", "GBP", "ILS"].map((c) => <option key={c}>{c}</option>)}
                 </select>
               </label>
             </div>
-            <p className="-mt-2 text-xs text-zinc-500">{t.menuLanguageHelp}</p>
+            <p className="-mt-2 text-xs text-[#795548]">{t.menuLanguageHelp}</p>
             {!draft && (
-              <label className="flex items-start gap-2 text-xs text-zinc-600">
+              <label className="flex items-start gap-2 text-xs text-warm-brown">
                 <input type="checkbox" checked={terms} onChange={(e) => setTerms(e.target.checked)} className="mt-0.5" />
                 <span>
                   {t.termsPrefix}<Link href={`/terms${qs}`} target="_blank" className="underline">{t.terms}</Link>{t.and}<Link href={`/privacy${qs}`} target="_blank" className="underline">{t.privacy}</Link>.
@@ -365,19 +372,20 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
 
         {step === 1 && (
           <div className="space-y-4">
-            <h1 className="text-lg font-semibold text-zinc-900">{t.photosTitle}</h1>
-            <p className="text-sm text-zinc-600">{t.photosHelp}</p>
+            <h1 className="text-lg font-semibold text-espresso">{t.photosTitle}</h1>
+            {addMode && draft?.menu_name && <p className="text-sm font-medium text-espresso">{t.newMenuFor(draft.menu_name)}</p>}
+            <p className="text-sm text-warm-brown">{t.photosHelp}</p>
             <input
               type="file"
               accept="image/*,application/pdf"
               capture="environment"
               multiple
               onChange={(e) => pickFiles(e.target.files)}
-              className="block w-full cursor-pointer rounded-xl border border-zinc-300 bg-zinc-50 px-3 py-2.5 text-sm file:me-3 file:rounded-lg file:border-0 file:bg-zinc-900 file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-white"
+              className="block w-full cursor-pointer rounded-xl border border-[#BCAAA4] bg-ticket/50 px-3 py-2.5 text-sm file:me-3 file:rounded-lg file:border-0 file:bg-fresh-green file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-white"
             />
-            {files.length > 0 && <p className="text-xs text-zinc-500">{t.filesSelected(files.length)}</p>}
+            {files.length > 0 && <p className="text-xs text-[#795548]">{t.filesSelected(files.length)}</p>}
             <Turnstile onToken={setCaptcha} resetKey={captchaReset} />
-            {status && <p className="text-xs text-zinc-500">{t.scansLeft(Math.max(status.parse_limit - status.parses_used, 0), status.parse_limit_period === "total")}</p>}
+            {status && <p className="text-xs text-[#795548]">{t.scansLeft(Math.max(status.parse_limit - status.parses_used, 0), status.parse_limit_period === "total")}</p>}
             <div className="flex flex-wrap items-center justify-between gap-3">
               <button type="button" onClick={() => void manualMenu()} disabled={busy} className={secondary}>{t.typeManually}</button>
               <button type="button" onClick={() => void uploadAndScan()} disabled={busy || files.length === 0 || (needsCaptcha && !captcha)} className={primary}>
@@ -393,8 +401,8 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
               <ChefLoader messages={t.scanMessages} />
             ) : (
               <>
-                <h1 className="text-lg font-semibold text-zinc-900">{t.scanTitle}</h1>
-                <p className="text-sm text-red-700">{draft?.error === "parse_timeout" ? t.scanTimeout : t.scanFailed}</p>
+                <h1 className="text-lg font-semibold text-espresso">{t.scanTitle}</h1>
+                <p className="text-sm text-terracotta">{draft?.error === "parse_timeout" ? t.scanTimeout : t.scanFailed}</p>
                 <Turnstile onToken={setCaptcha} resetKey={captchaReset} />
                 <div className="flex flex-wrap justify-between gap-3">
                   <button type="button" onClick={() => void manualMenu()} disabled={busy} className={secondary}>{t.typeManuallyShort}</button>
@@ -409,14 +417,16 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
 
         {step === 3 && draft?.parsed_menu && (
           <div className="space-y-4">
-            <h1 className="text-lg font-semibold text-zinc-900">{t.reviewTitle}</h1>
-            <p className="text-sm text-zinc-600">{t.reviewHelp}</p>
-            <BannerPicker
-              t={t}
-              url={draft.parsed_menu.banner_image_url}
-              onUpload={uploadMedia}
-              onChange={(u) => saveMenu({ ...draft.parsed_menu!, banner_image_url: u })}
-            />
+            <h1 className="text-lg font-semibold text-espresso">{t.reviewTitle}</h1>
+            <p className="text-sm text-warm-brown">{t.reviewHelp}</p>
+            {!addMode && (
+              <BannerPicker
+                t={t}
+                url={draft.parsed_menu.banner_image_url}
+                onUpload={uploadMedia}
+                onChange={(u) => saveMenu({ ...draft.parsed_menu!, banner_image_url: u })}
+              />
+            )}
             <ParsedMenuEditor
               menu={draft.parsed_menu}
               onChange={saveMenu}
@@ -425,11 +435,11 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
               fields={dual ? "both" : draft.default_locale}
               currencySymbol={CURRENCY_SYMBOLS[draft.currency] ?? draft.currency}
             />
-            <p className="text-xs text-zinc-500" role="status">
+            <p className="text-xs text-[#795548]" role="status">
               {saveState === "saving" ? t.autosaving : saveState === "saved" ? t.autosaved : saveState === "error" ? t.autosaveFailed : ""}
             </p>
-            <div className="rounded-xl bg-zinc-50 p-3 text-xs text-zinc-600">
-              <p className="font-semibold text-zinc-800">{t.laterTitle}</p>
+            <div className="rounded-xl bg-ticket/50 p-3 text-xs text-warm-brown">
+              <p className="font-semibold text-espresso">{t.laterTitle}</p>
               <p className="mt-1">{t.laterBody}</p>
               <ul className="mt-1 list-disc ps-5">
                 {t.laterItems.map((x) => <li key={x}>{x}</li>)}
@@ -441,7 +451,7 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
                   <button type="button" onClick={() => void addTranslation()} disabled={busy} className={secondary}>
                     {busy ? t.translating : t.addLanguage(t.languageName[draft.default_locale === "he" ? "en" : "he"])}
                   </button>
-                  <p className="mt-1 text-xs text-zinc-500">{t.translateHelp}</p>
+                  <p className="mt-1 text-xs text-[#795548]">{t.translateHelp}</p>
                 </div>
               )}
               <button type="button" onClick={() => void publish()} disabled={busy} className={primary}>
@@ -453,13 +463,13 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
 
         {step === 4 && (
           <div className="space-y-4 text-center">
-            <h1 className="text-xl font-bold text-zinc-900">{t.doneTitle}</h1>
+            <h1 className="text-xl font-bold text-espresso">{addMode ? t.doneMenuAdded : t.doneTitle}</h1>
             {published ? (
               <>
-                <p dir="ltr" className="text-sm text-zinc-600">tafrito.com{published.menu_path}</p>
+                <p dir="ltr" className="text-sm text-warm-brown">tafrito.com{published.menu_path}</p>
                 <div className="flex flex-wrap justify-center gap-3">
                   <Link href={published.menu_path} className={primary}>{t.viewMenu}</Link>
-                  <Link href={`${published.admin_path}/qr-codes`} className={secondary}>{t.printQr}</Link>
+                  <Link href={`/${published.restaurant_slug}/admin/qr-codes`} className={secondary}>{t.printQr}</Link>
                   <Link href={published.admin_path} className={secondary}>{t.manage}</Link>
                 </div>
               </>
@@ -469,23 +479,23 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
           </div>
         )}
       </div>
-      {error && <p role="alert" className="mt-3 text-center text-sm text-red-600">{error}</p>}
+      {error && <p role="alert" className="mt-3 text-center text-sm text-terracotta">{error}</p>}
     </>
   );
 
   return (
-    <main dir={rtl ? "rtl" : "ltr"} lang={lang} className="min-h-[100dvh] bg-zinc-50 px-4 py-6 sm:py-10">
+    <main dir={rtl ? "rtl" : "ltr"} lang={lang} className="min-h-[100dvh] bg-kraft px-4 py-6 sm:py-10">
       <div className={`mx-auto w-full ${step === 3 ? "max-w-3xl" : "max-w-lg"}`}>
         <div className="mb-4 flex items-center justify-between text-sm">
-          <span className="font-bold tracking-wide text-zinc-900">{t.brand}</span>
-          <span className="flex gap-2 text-xs text-zinc-500">
-            <button type="button" onClick={() => setStartLang("en")} className={lang === "en" ? "font-bold text-zinc-900" : "underline"}>English</button>
+          <span className="font-bold tracking-wide text-espresso">{t.brand}</span>
+          <span className="flex gap-2 text-xs text-[#795548]">
+            <button type="button" onClick={() => setStartLang("en")} className={lang === "en" ? "font-bold text-fresh-green" : "underline"}>English</button>
             <span>|</span>
-            <button type="button" onClick={() => setStartLang("he")} className={lang === "he" ? "font-bold text-zinc-900" : "underline"}>עברית</button>
+            <button type="button" onClick={() => setStartLang("he")} className={lang === "he" ? "font-bold text-fresh-green" : "underline"}>עברית</button>
           </span>
         </div>
         {content}
-        {body && error && <p role="alert" className="mt-3 text-center text-sm text-red-600">{error}</p>}
+        {body && error && <p role="alert" className="mt-3 text-center text-sm text-terracotta">{error}</p>}
       </div>
     </main>
   );

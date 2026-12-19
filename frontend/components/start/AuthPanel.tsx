@@ -10,9 +10,9 @@ import Turnstile, { TURNSTILE_SITE_KEY } from "./Turnstile";
 type Mode = "link" | "password";
 
 const input =
-  "w-full rounded-xl border border-zinc-300 px-3 py-2.5 text-sm outline-none ring-zinc-400 focus:ring-2";
+  "w-full rounded-xl border border-[#BCAAA4] px-3 py-2.5 text-sm outline-none ring-fresh-green focus:ring-2";
 const primary =
-  "w-full rounded-xl bg-zinc-900 px-4 py-2.5 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60";
+  "w-full rounded-xl bg-fresh-green hover:bg-[#256628] px-4 py-2.5 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60";
 
 function authMessage(err: { message?: string } | null, t: StartText): string {
   const m = (err?.message ?? "").toLowerCase();
@@ -117,7 +117,7 @@ export default function AuthPanel({ nextPath, lang }: { nextPath: string; lang: 
   if (sent) {
     return (
       <div className="space-y-4 text-center">
-        <p className="text-sm text-zinc-700">
+        <p className="text-sm text-warm-brown">
           {sent === "link" && t.sentLink}
           {sent === "signup" && t.sentSignup}
           {sent === "reset" && t.sentReset}
@@ -125,7 +125,7 @@ export default function AuthPanel({ nextPath, lang }: { nextPath: string; lang: 
         </p>
         {sent === "link" && (
           <form onSubmit={verifyCode} className="space-y-3">
-            <p className="text-xs text-zinc-500">{t.codeHelp}</p>
+            <p className="text-xs text-[#795548]">{t.codeHelp}</p>
             <input
               dir="ltr"
               inputMode="numeric"
@@ -141,8 +141,8 @@ export default function AuthPanel({ nextPath, lang }: { nextPath: string; lang: 
             </button>
           </form>
         )}
-        {error && <p className="text-xs text-red-600">{error}</p>}
-        <button type="button" onClick={() => { setSent(null); setError(null); }} className="text-xs text-zinc-500 underline">
+        {error && <p className="text-xs text-terracotta">{error}</p>}
+        <button type="button" onClick={() => { setSent(null); setError(null); }} className="text-xs text-[#795548] underline">
           {t.back}
         </button>
       </div>
@@ -154,17 +154,17 @@ export default function AuthPanel({ nextPath, lang }: { nextPath: string; lang: 
       <button type="button" onClick={() => void google()} className={primary}>
         {t.google}
       </button>
-      <div className="flex items-center gap-3 text-xs text-zinc-400">
-        <span className="h-px flex-1 bg-zinc-200" /> {t.orEmail} <span className="h-px flex-1 bg-zinc-200" />
+      <div className="flex items-center gap-3 text-xs text-[#8D6E63]">
+        <span className="h-px flex-1 bg-ticket-rule" /> {t.orEmail} <span className="h-px flex-1 bg-ticket-rule" />
       </div>
 
-      <div className="grid grid-cols-2 gap-1 rounded-xl bg-zinc-100 p-1 text-xs font-medium">
+      <div className="grid grid-cols-2 gap-1 rounded-xl bg-ticket p-1 text-xs font-medium">
         {(["link", "password"] as const).map((m) => (
           <button
             key={m}
             type="button"
             onClick={() => { setMode(m); setError(null); }}
-            className={`rounded-lg py-2 ${mode === m ? "bg-white text-zinc-900 shadow-sm" : "text-zinc-500"}`}
+            className={`rounded-lg py-2 ${mode === m ? "bg-parchment text-espresso shadow-sm" : "text-[#795548]"}`}
           >
             {m === "link" ? t.tabLink : t.tabPassword}
           </button>
@@ -200,7 +200,7 @@ export default function AuthPanel({ nextPath, lang }: { nextPath: string; lang: 
           {busy ? t.oneMoment : mode === "link" ? t.sendLink : isSignup ? t.createAccount : t.signIn}
         </button>
         {mode === "password" && (
-          <div className="flex justify-between text-xs text-zinc-500">
+          <div className="flex justify-between text-xs text-[#795548]">
             <button type="button" onClick={() => { setIsSignup(!isSignup); setError(null); }} className="underline">
               {isSignup ? t.haveAccount : t.newAccount}
             </button>
@@ -212,7 +212,7 @@ export default function AuthPanel({ nextPath, lang }: { nextPath: string; lang: 
           </div>
         )}
       </form>
-      {error && <p className="text-center text-xs text-red-600">{error}</p>}
+      {error && <p className="text-center text-xs text-terracotta">{error}</p>}
     </div>
   );
 }

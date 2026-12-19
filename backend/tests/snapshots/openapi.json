@@ -19,6 +19,27 @@
         "title": "AddMemberBody",
         "type": "object"
       },
+      "AddMenuDraftCreate": {
+        "description": "A draft that adds a menu to a restaurant the user already has (instead of creating one).",
+        "properties": {
+          "menu_name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Menu Name",
+            "type": "string"
+          },
+          "restaurant_slug": {
+            "title": "Restaurant Slug",
+            "type": "string"
+          }
+        },
+        "required": [
+          "restaurant_slug",
+          "menu_name"
+        ],
+        "title": "AddMenuDraftCreate",
+        "type": "object"
+      },
       "Body_superadmin_magic_parse_api_superadmin_magic_parse_post": {
         "properties": {
           "file": {
@@ -2373,6 +2394,64 @@
           }
         },
         "summary": "Create Draft"
+      }
+    },
+    "/api/onboarding/drafts/add-menu": {
+      "post": {
+        "operationId": "create_add_menu_draft_api_onboarding_drafts_add_menu_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddMenuDraftCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Create Add Menu Draft Api Onboarding Drafts Add Menu Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Add Menu Draft"
       }
     },
     "/api/onboarding/drafts/{draft_id}": {

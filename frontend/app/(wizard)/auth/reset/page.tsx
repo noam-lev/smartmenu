@@ -25,11 +25,11 @@ export default function ResetPasswordPage() {
   };
 
   return (
-    <main dir={lang === "he" ? "rtl" : "ltr"} className="flex min-h-[100dvh] items-center justify-center bg-zinc-50 px-4">
-      <div className="w-full max-w-sm rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm">
-        <h1 className="text-lg font-bold text-zinc-900">{t.resetTitle}</h1>
+    <main dir={lang === "he" ? "rtl" : "ltr"} className="flex min-h-[100dvh] items-center justify-center bg-kraft px-4">
+      <div className="w-full max-w-sm rounded-2xl border border-ticket-rule bg-parchment p-6 shadow-sm">
+        <h1 className="text-lg font-bold text-espresso">{t.resetTitle}</h1>
         {done ? (
-          <p className="mt-4 text-sm text-zinc-700">
+          <p className="mt-4 text-sm text-warm-brown">
             {t.resetDone} <Link href="/start" className="font-semibold underline">{t.resetContinue}</Link>
           </p>
         ) : (
@@ -43,16 +43,16 @@ export default function ResetPasswordPage() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder={t.resetPlaceholder}
-              className="w-full rounded-xl border border-zinc-300 px-3 py-2.5 text-sm outline-none ring-zinc-400 focus:ring-2"
+              className="w-full rounded-xl border border-[#BCAAA4] px-3 py-2.5 text-sm outline-none ring-fresh-green focus:ring-2"
             />
             <button
               type="submit"
               disabled={busy}
-              className="w-full rounded-xl bg-zinc-900 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
+              className="w-full rounded-xl bg-fresh-green hover:bg-[#256628] px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
             >
               {busy ? t.saving : t.resetSubmit}
             </button>
-            {error && <p className="text-xs text-red-600">{error}</p>}
+            {error && <p className="text-xs text-terracotta">{error}</p>}
           </form>
         )}
       </div>

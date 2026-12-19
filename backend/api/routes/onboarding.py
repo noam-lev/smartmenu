@@ -23,9 +23,17 @@ from fastapi import (
 from pydantic import BaseModel, Field, field_validator
 from supabase import Client
 
-from api.dependencies import get_current_user, get_supabase_client
+from api.dependencies import (
+    get_accounts,
+    get_current_user,
+    get_menus,
+    get_supabase_client,
+    verify_restaurant_access,
+)
 from core import features as q
-from core.features import effective_limit
+from core.features import DEFAULT_PLAN_TIER, effective_limit, max_menus_for_tier, plan_meets_feature
+from db.stores.accounts import AccountStore
+from db.stores.menus import MenuError, MenuStore
 from db.stores.plan_limits import PlanLimitsStore
 from db.stores.onboarding import (
     CreateFailed,
@@ -118,6 +126,15 @@ class DraftPatch(BaseModel):
     parsed_menu: DraftMenu | None = None
 
     _slug = field_validator("slug", mode="before")(_norm_slug)
+
+
+class AddMenuDraftCreate(BaseModel):
+    """A draft that adds a menu to a restaurant the user already has (instead of creating one)."""
+
+    restaurant_slug: str
+    menu_name: str = Field(min_length=1, max_length=80)
+
+    _slug = field_validator("restaurant_slug", mode="before")(_norm_slug)
 
 
 class ParseRequest(BaseModel):
@@ -252,6 +269,55 @@ async def create_draft(
     return _public_draft(draft)
 
 
+async def _add_menu_access(
+    restaurant_slug: str,
+    request: Request,
+    user_id: str,
+    accounts: AccountStore,
+    menus: MenuStore,
+) -> tuple[dict[str, Any], int]:
+    """Access context and menu limit for adding a menu: the user must have access to the
+    restaurant, the plan must include several menus, and there must be room for one more."""
+    access = await verify_restaurant_access(restaurant_slug, request, user_id, accounts)
+    tier = "enterprise" if access.get("role") == "superadmin" else str(access.get("plan_tier") or DEFAULT_PLAN_TIER)
+    if not plan_meets_feature(tier, "multi_menu"):
+        raise _err(403, "forbidden_plan", "Several menus are available on the Enterprise plan.")
+    max_menus = max_menus_for_tier(tier)
+    if len(await menus.list_menus(access["restaurant_id"])) >= max_menus:
+        raise _err(403, "menu_limit", "This restaurant reached its number of menus.")
+    return access, max_menus
+
+
+@router.post("/drafts/add-menu", status_code=201)
+async def create_add_menu_draft(
+    payload: AddMenuDraftCreate,
+    request: Request,
+    user_id: str = Depends(get_current_user),
+    store: OnboardingStore = Depends(get_onboarding_store),
+    accounts: AccountStore = Depends(get_accounts),
+    menus: MenuStore = Depends(get_menus),
+) -> dict[str, Any]:
+    access, _ = await _add_menu_access(payload.restaurant_slug, request, user_id, accounts, menus)
+    if await store.open_draft_count(user_id) >= q.MAX_OPEN_DRAFTS:
+        raise _err(403, "draft_limit", "Finish or delete an existing draft first.")
+    basics = await store.restaurant_basics(access["restaurant_id"]) or {}
+    settings = basics.get("settings") if isinstance(basics.get("settings"), dict) else {}
+    locale = settings.get("default_locale") if settings.get("default_locale") in _SUPPORTED_LOCALES else "he"
+    currency = settings.get("currency") if settings.get("currency") in _SUPPORTED_CURRENCIES else "ILS"
+    draft = await store.create_draft(
+        user_id,
+        {
+            "restaurant_name": str(basics.get("name") or payload.restaurant_slug),
+            "slug": str(basics.get("slug") or payload.restaurant_slug),
+            "default_locale": locale,
+            "currency": currency,
+            "target_restaurant_id": access["restaurant_id"],
+            "menu_name": payload.menu_name.strip(),
+        },
+    )
+    return _public_draft(draft)
+
+
 @router.get("/drafts/{draft_id}")
 async def get_draft(
     draft_id: str,
@@ -272,6 +338,10 @@ async def patch_draft(
     if draft["status"] in ("parsing", "published"):
         raise _err(409, "draft_locked", "This draft cannot be edited right now.")
     _check_locale_currency(payload.default_locale, payload.currency)
+    if draft.get("target_restaurant_id") and (
+        payload.slug is not None or payload.restaurant_name is not None
+    ):
+        raise _err(400, "target_locked", "This draft adds a menu to an existing restaurant.")
     fields: dict[str, Any] = {}
     if payload.restaurant_name is not None:
         fields["restaurant_name"] = payload.restaurant_name.strip()
@@ -480,9 +550,12 @@ async def _run_parse(
 async def publish_draft(
     draft_id: str,
     background: BackgroundTasks,
+    request: Request,
     user_id: str = Depends(get_current_user),
     store: OnboardingStore = Depends(get_onboarding_store),
     client: Client = Depends(get_supabase_client),
+    accounts: AccountStore = Depends(get_accounts),
+    menus: MenuStore = Depends(get_menus),
 ) -> dict[str, Any]:
     draft = await _load_draft(store, user_id, draft_id)
     if draft["status"] == "published":
@@ -506,6 +579,10 @@ async def publish_draft(
         for ii, item in enumerate(cat.items)
         if item.image_url
     }
+    if draft.get("target_restaurant_id"):
+        return await _publish_added_menu(
+            draft, menu, item_images, request, user_id, store, accounts, menus
+        )
     spec = {
         "restaurant_name": draft["restaurant_name"],
         "restaurant_slug": draft["slug"],
@@ -544,3 +621,51 @@ async def publish_draft(
     }
 
 
+
+
+async def _publish_added_menu(
+    draft: dict[str, Any],
+    menu: DraftMenu,
+    item_images: dict[str, str | None],
+    request: Request,
+    user_id: str,
+    store: OnboardingStore,
+    accounts: AccountStore,
+    menus: MenuStore,
+) -> dict[str, Any]:
+    """Publish a draft that adds a menu to an existing restaurant (one DB transaction)."""
+    slug = str(draft["slug"])
+    access, max_menus = await _add_menu_access(slug, request, user_id, accounts, menus)
+    if str(access["restaurant_id"]) != str(draft["target_restaurant_id"]):
+        raise _err(403, "wrong_restaurant", "This draft belongs to another restaurant.")
+    locale = draft.get("default_locale") if draft.get("default_locale") in _SUPPORTED_LOCALES else "he"
+    content = {
+        "categories": _fill_base_language([c.model_dump() for c in menu.categories]),
+        "item_images": item_images,
+    }
+    try:
+        created = await menus.create_with_content(
+            access["restaurant_id"],
+            {"names": {locale: draft.get("menu_name") or ""}, "kind": "parallel", "is_active": True},
+            content,
+            max_menus,
+        )
+    except MenuError as exc:
+        if exc.code == "menu_limit":
+            raise _err(403, "menu_limit", "This restaurant reached its number of menus.") from None
+        if exc.code == "invalid_spec":
+            raise _err(400, "invalid_menu_name", "The menu needs a name.") from None
+        logger.error("Publish of add-menu draft %s failed: %s", draft["id"], exc)
+        raise _err(500, "publish_failed", "Publishing failed; nothing was saved. Try again.") from exc
+    await store.update_draft(
+        draft["id"], {"status": "published", "restaurant_id": access["restaurant_id"]}
+    )
+    new_menu = created["menu"]
+    return {
+        "restaurant_slug": slug,
+        "restaurant_id": access["restaurant_id"],
+        "menu_slug": new_menu["slug"],
+        "menu_path": f"/restaurants/{slug}/menus/{new_menu['slug']}",
+        "admin_path": f"/{slug}/admin?menu={new_menu['slug']}",
+        "items_imported": created["items_imported"],
+    }
