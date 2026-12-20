@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import { isLocaleCode } from "./lib/locales";
 import { resolveWizardLang } from "./lib/resolveLang";
 import { createServerClientWithRequest } from "./utils/supabase/server";
 
@@ -22,6 +23,11 @@ export async function middleware(request: NextRequest) {
         request.headers.get("accept-language"),
       ),
     );
+  }
+  // Site pages (restaurant menu, admin): an explicit ?lang= sets <html lang/dir> on the server.
+  const requestedLang = request.nextUrl.searchParams.get("lang");
+  if (!isWizardRoute(request.nextUrl.pathname) && isLocaleCode(requestedLang)) {
+    requestHeaders.set("x-tf-site-lang", requestedLang);
   }
   const response = NextResponse.next({
     request: {

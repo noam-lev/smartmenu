@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
+import { isLocaleCode, isRtlCode } from "@/lib/locales";
 import { RootShell } from "../../components/RootShell";
 import { getSiteUrl } from "@/lib/siteUrl";
 
@@ -31,10 +33,21 @@ export const metadata: Metadata = {
   },
 };
 
-export default function RootLayout({
+/**
+ * <html lang/dir> follows an explicit ?lang= (set into x-tf-lang by the middleware). Without
+ * one, the restaurant's own default language is only known after its data loads, and the
+ * client sets lang/dir then; the server shell keeps Hebrew, the language of the app UI pages.
+ */
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  return <RootShell lang="he">{children}</RootShell>;
+  const requested = (await headers()).get("x-tf-site-lang");
+  const lang = isLocaleCode(requested) ? requested : "he";
+  return (
+    <RootShell lang={lang} dir={isRtlCode(lang) ? "rtl" : "ltr"}>
+      {children}
+    </RootShell>
+  );
 }
