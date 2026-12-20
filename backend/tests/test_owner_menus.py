@@ -25,14 +25,14 @@ def _enterprise(fake_db) -> None:
 
 
 def test_list_is_open_to_all_plans_and_reports_lock(client, fake_db) -> None:
-    _plan(fake_db, "rest-A", "pro")
+    _plan(fake_db, "rest-A", "starter")
     body = client.get("/api/owner/alpha/menus", headers=H).json()
     assert body["multi_menu"] is False and body["can_add"] is False and body["max_menus"] == 1
     assert len(body["menus"]) == 1
 
 
-def test_create_needs_enterprise(client, fake_db) -> None:
-    _plan(fake_db, "rest-A", "pro")
+def test_create_needs_pro_or_up(client, fake_db) -> None:
+    _plan(fake_db, "rest-A", "starter")
     r = client.post("/api/owner/alpha/menus", json={"translations": {"en": "Lunch"}}, headers=H)
     assert r.status_code == 403
 
@@ -141,7 +141,7 @@ def test_duplicate_goes_through_the_db_function(client, fake_db) -> None:
 
 
 def test_rename_on_smaller_plan_is_allowed_but_schedule_is_not(client, fake_db) -> None:
-    _plan(fake_db, "rest-A", "pro")
+    _plan(fake_db, "rest-A", "starter")
     _menus(fake_db)[0].update(slug="main-menu", is_default=True)
     ok = client.patch("/api/owner/alpha/menus/main-menu", json={"translations": {"en": "Dinner"}}, headers=H)
     assert ok.status_code == 200 and ok.json()["menu"]["slug"] == "dinner"
@@ -195,10 +195,10 @@ def test_timezone_setting_is_validated(client, fake_db) -> None:
 def test_my_restaurants_reports_menu_plan_flags(client, fake_db) -> None:
     # The fake client does not model PostgREST embeds, so put the embedded rows in by hand.
     restaurant = next(r for r in fake_db.tables["restaurants"] if r["id"] == "rest-A")
-    restaurant["subscriptions"] = [{"plan_tier": "pro", "created_at": "2026-01-01"}]
+    restaurant["subscriptions"] = [{"plan_tier": "starter", "created_at": "2026-01-01"}]
     row = client.get("/api/owner/me/restaurants", headers=H).json()["restaurants"][0]
     assert row["multi_menu"] is False and row["max_menus"] == 1
-    restaurant["subscriptions"].append({"plan_tier": "enterprise", "created_at": "2026-06-01"})
+    restaurant["subscriptions"].append({"plan_tier": "pro", "created_at": "2026-03-01"})
     row = client.get("/api/owner/me/restaurants", headers=H).json()["restaurants"][0]
     assert row["multi_menu"] is True and row["max_menus"] == 10
 
@@ -208,3 +208,19 @@ def test_list_reports_the_schedule_timezone(client, fake_db) -> None:
     rest = next(r for r in fake_db.tables["restaurants"] if r["id"] == "rest-A")
     rest["settings"] = {"timezone": "Europe/London"}
     assert client.get("/api/owner/alpha/menus", headers=H).json()["timezone"] == "Europe/London"
+
+
+def test_pro_plan_can_add_menus(client, fake_db) -> None:
+    _plan(fake_db, "rest-A", "pro")
+    body = client.get("/api/owner/alpha/menus", headers=H).json()
+    assert body["multi_menu"] is True and body["can_add"] is True and body["max_menus"] == 10
+    r = client.post("/api/owner/alpha/menus", json={"translations": {"en": "Lunch"}}, headers=H)
+    assert r.status_code == 201, r.text
+
+
+def test_plan_change_works_while_subscription_row_is_still_trialing(client, fake_db) -> None:
+    """Regression: a self-signup row has status 'trialing'; the superadmin only changes the tier."""
+    _plan(fake_db, "rest-A", "enterprise")
+    next(s for s in fake_db.tables["subscriptions"] if s["restaurant_id"] == "rest-A")["status"] = "trialing"
+    body = client.get("/api/owner/alpha/menus", headers=H).json()
+    assert body["multi_menu"] is True and body["can_add"] is True

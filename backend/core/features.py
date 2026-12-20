@@ -14,10 +14,11 @@ DEFAULT_SUBSCRIPTION_STATUS: Final[str] = "none"
 
 # Map feature names to the minimum tier required.
 FEATURE_FLAGS: Final[dict[str, str]] = {
-    # Decision 14: these three are enterprise features.
+    # Decision 14: custom domain and advanced analytics are enterprise features.
     "custom_domain": "enterprise",
     "advanced_analytics": "enterprise",
-    "multi_menu": "enterprise",
+    # Several menus: Pro and up (decision 16 originally said enterprise only; changed 2026-12-20).
+    "multi_menu": "pro",
 }
 
 
@@ -56,7 +57,7 @@ STALE_PARSE_MINUTES: Final[int] = 5
 PLAN_LIMITS: Final[dict[str, dict[str, int | None]]] = {
     "free": {"max_scans": 2, "max_items": 150, "max_categories": 25, "max_menus": 1, "max_translations": 200},
     "starter": {"max_scans": 5, "max_items": 300, "max_categories": 40, "max_menus": 1, "max_translations": 200},
-    "pro": {"max_scans": 10, "max_items": 1000, "max_categories": 80, "max_menus": 1, "max_translations": 500},
+    "pro": {"max_scans": 10, "max_items": 1000, "max_categories": 80, "max_menus": 10, "max_translations": 500},
     "enterprise": {"max_scans": 20, "max_items": 3000, "max_categories": 200, "max_menus": 10, "max_translations": 2000},
 }
 

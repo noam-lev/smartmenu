@@ -23,7 +23,7 @@ export type OwnerMenusList = {
   supported_locales: Locale[];
   restaurant_id: string;
   menus: OwnerMenuRow[];
-  /** The plan includes several menus (enterprise). */
+  /** The plan includes several menus (Pro and up). */
   multi_menu: boolean;
   max_menus: number;
   can_add: boolean;
