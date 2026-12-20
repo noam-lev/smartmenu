@@ -284,31 +284,6 @@
         "title": "DeleteImagePayload",
         "type": "object"
       },
-      "DraftCategory": {
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/DraftItem"
-            },
-            "title": "Items",
-            "type": "array"
-          },
-          "name_en": {
-            "title": "Name En",
-            "type": "string"
-          },
-          "name_he": {
-            "title": "Name He",
-            "type": "string"
-          }
-        },
-        "required": [
-          "name_he",
-          "name_en"
-        ],
-        "title": "DraftCategory",
-        "type": "object"
-      },
       "DraftCreate": {
         "properties": {
           "accept_terms": {
@@ -321,7 +296,7 @@
             "type": "string"
           },
           "default_locale": {
-            "default": "he",
+            "default": "en",
             "title": "Default Locale",
             "type": "string"
           },
@@ -355,87 +330,6 @@
         "title": "DraftCreate",
         "type": "object"
       },
-      "DraftItem": {
-        "properties": {
-          "base_price": {
-            "title": "Base Price",
-            "type": "number"
-          },
-          "description_en": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Description En"
-          },
-          "description_he": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Description He"
-          },
-          "image_url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Image Url"
-          },
-          "name_en": {
-            "title": "Name En",
-            "type": "string"
-          },
-          "name_he": {
-            "title": "Name He",
-            "type": "string"
-          }
-        },
-        "required": [
-          "name_he",
-          "name_en",
-          "base_price"
-        ],
-        "title": "DraftItem",
-        "type": "object"
-      },
-      "DraftMenu": {
-        "description": "The parsed menu as edited in the wizard: adds the owner's banner and item photos.",
-        "properties": {
-          "banner_image_url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Banner Image Url"
-          },
-          "categories": {
-            "items": {
-              "$ref": "#/components/schemas/DraftCategory"
-            },
-            "title": "Categories",
-            "type": "array"
-          }
-        },
-        "title": "DraftMenu",
-        "type": "object"
-      },
       "DraftPatch": {
         "properties": {
           "currency": {
@@ -463,12 +357,14 @@
           "parsed_menu": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/DraftMenu"
+                "additionalProperties": true,
+                "type": "object"
               },
               {
                 "type": "null"
               }
-            ]
+            ],
+            "title": "Parsed Menu"
           },
           "restaurant_name": {
             "anyOf": [
@@ -1936,6 +1832,23 @@
         "title": "TranslateMenuItemRequest",
         "type": "object"
       },
+      "TranslateRequest": {
+        "properties": {
+          "target_locale": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Locale"
+          }
+        },
+        "title": "TranslateRequest",
+        "type": "object"
+      },
       "UpdateMemberRoleBody": {
         "properties": {
           "role": {
@@ -2947,7 +2860,7 @@
     },
     "/api/onboarding/drafts/{draft_id}/translate": {
       "post": {
-        "description": "Add the second language to a reviewed menu. Not counted as a scan.",
+        "description": "Add one more language to a reviewed menu. Not counted as a scan.",
         "operationId": "translate_draft_api_onboarding_drafts__draft_id__translate_post",
         "parameters": [
           {
@@ -2976,6 +2889,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/TranslateRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {

@@ -90,6 +90,25 @@ class OnboardingStore(Store):
             raise CreateFailed("create_restaurant_for_owner returned no restaurant")
         return data
 
+    async def ensure_languages(self, restaurant_id: str, default: str, languages: list[str]) -> None:
+        """Make settings.default_locale / supported_locales match what the restaurant was created
+        with (the SQL create function only knows he/en); the default is always included."""
+        await self._run(self._ensure_languages_sync, restaurant_id, default, languages)
+
+    def _ensure_languages_sync(self, restaurant_id: str, default: str, languages: list[str]) -> None:
+        from core.locales import restaurant_languages
+
+        resp = self._client.table("restaurants").select("settings").eq("id", restaurant_id).limit(1).execute()
+        row = _first(resp.data or [])
+        if row is None:
+            return
+        settings = dict(row.get("settings") or {})
+        settings["default_locale"] = default
+        settings["supported_locales"] = restaurant_languages(
+            {"default_locale": default, "supported_locales": languages}
+        )[1]
+        self._client.table("restaurants").update({"settings": settings}).eq("id", restaurant_id).execute()
+
     async def restaurant_basics(self, restaurant_id: str) -> dict[str, Any] | None:
         """name, slug and settings of a restaurant (for drafts that add a menu to it)."""
         return await self._run(self._basics_sync, restaurant_id)

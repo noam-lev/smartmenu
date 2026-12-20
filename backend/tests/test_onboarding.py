@@ -9,12 +9,11 @@ import pytest
 
 from api.routes import onboarding as ob
 from core import features as q
-from models.schemas import ParsedMenu
+from models.schemas import SourceMenu
 from tests.conftest import OWNER_A, STRANGER, auth
 
-MENU = ParsedMenu.model_validate(
-    {"categories": [{"name_he": "עיקריות", "name_en": "Mains",
-                     "items": [{"name_he": "שניצל", "name_en": "Schnitzel", "base_price": 55}]}]}
+MENU = SourceMenu.model_validate(
+    {"categories": [{"name": "Mains", "items": [{"name": "Schnitzel", "base_price": 55}]}]}
 )
 
 
@@ -23,14 +22,21 @@ def stubs(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     state: dict[str, Any] = {"fail": False, "parses": 0}
     monkeypatch.setattr(ob, "upload_image", lambda data, folder, content_type: f"https://img/{folder}/{len(data)}")
 
-    async def fake_parse(urls: list[str], target_locale: str | None = None) -> ParsedMenu:
+    async def fake_parse(urls: list[str], source_locale: str) -> SourceMenu:
         state["parses"] += 1
         if state["fail"]:
             raise RuntimeError("gpt down")
         return MENU
 
-    monkeypatch.setattr(ob, "parse_menu_images", fake_parse)
+    monkeypatch.setattr(ob, "parse_menu_source", fake_parse)
     return state
+
+
+def _scanned() -> dict[str, Any]:
+    """The scanned menu as the wizard holds it after review (current format)."""
+    return {"categories": [{"name": c.name, "translations": {}, "items": [
+        {"name": i.name, "description": i.description, "base_price": i.base_price, "translations": {}}
+        for i in c.items]} for c in MENU.categories]}
 
 
 def _draft(client, who=STRANGER, slug="new-cafe", **extra):
@@ -88,7 +94,7 @@ def test_terms_slug_and_locale_validation(client) -> None:
     assert _draft(client, slug="alpha").status_code == 409  # taken
     assert _draft(client, slug="login").json()["detail"]["reason"] == "slug_reserved"
     assert _draft(client, slug="Bad Slug!").json()["detail"]["reason"] == "slug_invalid"
-    assert _draft(client, default_locale="fr").status_code == 400
+    assert _draft(client, default_locale="xx").status_code == 400
 
 
 def test_slug_check_suggests_alternatives(client) -> None:
@@ -180,7 +186,7 @@ def test_review_edits_are_saved_and_published(client, fake_db) -> None:
     draft_id = _draft(client).json()["id"]
     _upload(client, draft_id)
     _parse_and_wait(client, draft_id)
-    edited = MENU.model_dump()
+    edited = _scanned()
     edited["categories"][0]["items"][0]["base_price"] = 60
     r = client.patch(f"/api/onboarding/drafts/{draft_id}", json={"parsed_menu": edited}, headers=auth(STRANGER))
     assert r.status_code == 200, r.text
@@ -196,7 +202,7 @@ def test_publish_sends_signup_emails_and_survives_their_failure(client, monkeypa
     _parse_and_wait(client, draft_id)
     r = client.post(f"/api/onboarding/drafts/{draft_id}/publish", headers=auth(STRANGER))
     assert r.status_code == 200, r.text
-    assert len(sent) == 1 and sent[0][2:] == ("New Cafe", "new-cafe", "he")
+    assert len(sent) == 1 and sent[0][2:] == ("New Cafe", "new-cafe", "en")
 
 
 def test_signup_emails_are_best_effort(monkeypatch) -> None:
@@ -259,7 +265,7 @@ def test_banner_and_item_photos_are_published_and_foreign_urls_rejected(client, 
     draft_id = _draft(client).json()["id"]
     _upload(client, draft_id)
     _parse_and_wait(client, draft_id)
-    menu = MENU.model_dump()
+    menu = _scanned()
     menu["categories"][0]["items"][0]["image_url"] = CLOUD + "schnitzel.jpg"
     menu["banner_image_url"] = CLOUD + "banner.jpg"
     r = client.patch(f"/api/onboarding/drafts/{draft_id}", json={"parsed_menu": menu}, headers=auth(STRANGER))
@@ -273,13 +279,43 @@ def test_banner_and_item_photos_are_published_and_foreign_urls_rejected(client, 
     assert spec["item_images"] == {"0-0": CLOUD + "schnitzel.jpg"}
 
 
-def test_fill_base_language_copies_english_when_hebrew_empty() -> None:
-    cats = [{"name_he": "", "name_en": "Starters", "items": [
-        {"name_he": "", "name_en": "Soup", "description_he": None, "description_en": "Hot"}]}]
-    out = ob._fill_base_language(cats)
-    assert out[0]["name_he"] == "Starters"
-    assert out[0]["items"][0]["name_he"] == "Soup"
-    assert out[0]["items"][0]["description_he"] == "Hot"
+def test_spec_categories_carry_generic_and_legacy_keys() -> None:
+    from core.draft_menu import to_spec_categories
+
+    menu = {"categories": [{"name": "Entrées", "translations": {"en": {"name": "Starters"}}, "items": [
+        {"name": "Soupe", "description": "Chaude", "base_price": 9,
+         "translations": {"en": {"name": "Soup", "description": "Hot"}, "de": {"name": "Suppe", "description": ""}}}]}]}
+    cat = to_spec_categories(menu, "fr")[0]
+    item = cat["items"][0]
+    assert cat["name"] == "Entrées" and item["translations"]["de"]["name"] == "Suppe"
+    # legacy keys keep an un-migrated database storing the base text and the English text
+    assert cat["name_he"] == "Entrées" and cat["name_en"] == "Starters"
+    assert item["name_he"] == "Soupe" and item["description_he"] == "Chaude"
+    assert item["name_en"] == "Soup" and item["description_en"] == "Hot"
+
+
+def test_base_text_falls_back_to_a_translation_when_the_source_is_empty() -> None:
+    from core.draft_menu import to_spec_categories
+
+    menu = {"categories": [{"name": "", "translations": {"en": {"name": "Starters"}}, "items": [
+        {"name": "", "base_price": 1, "translations": {"en": {"name": "Soup"}}}]}]}
+    cat = to_spec_categories(menu, "he")[0]
+    assert cat["name"] == "Starters" and cat["items"][0]["name"] == "Soup"
+
+
+def test_legacy_drafts_are_upgraded() -> None:
+    from core.draft_menu import coerce_menu
+
+    legacy = {"categories": [{"name_he": "עיקריות", "name_en": "Mains", "items": [
+        {"name_he": "שניצל", "name_en": "Schnitzel", "description_he": "חם", "base_price": 55}]}]}
+    out = coerce_menu(legacy, "he")
+    assert out["categories"][0]["name"] == "עיקריות"
+    assert out["categories"][0]["translations"] == {"en": {"name": "Mains"}}
+    item = out["categories"][0]["items"][0]
+    assert item["name"] == "שניצל" and item["description"] == "חם"
+    assert item["translations"]["en"]["name"] == "Schnitzel"
+    english = coerce_menu({"categories": [{"name_he": "", "name_en": "Mains", "items": []}]}, "en")
+    assert english["categories"][0]["name"] == "Mains" and english["categories"][0]["translations"] == {}
 
 
 def test_signup_language_is_saved_and_used_for_the_welcome_email(client, fake_db, monkeypatch) -> None:
@@ -295,20 +331,6 @@ def test_signup_language_is_saved_and_used_for_the_welcome_email(client, fake_db
     assert calls == ["en"]  # the sign-up language wins over the menu language ("he")
 
 
-def test_parse_receives_the_menu_language(client, monkeypatch) -> None:
-    seen: list[str | None] = []
-
-    async def fake_parse(urls, target_locale=None):
-        seen.append(target_locale)
-        return MENU
-
-    monkeypatch.setattr(ob, "parse_menu_images", fake_parse)
-    d = _draft(client, default_locale="en").json()
-    _upload(client, d["id"])
-    _parse_and_wait(client, d["id"])
-    assert seen == ["en"]
-
-
 def test_invalid_ui_lang_is_ignored(client, fake_db) -> None:
     fake_db.add("profiles", id=STRANGER, email="s@x.com")
     assert _draft(client, ui_lang="xx").status_code in (200, 201)
@@ -316,16 +338,9 @@ def test_invalid_ui_lang_is_ignored(client, fake_db) -> None:
     assert prof.get("locale") is None
 
 
-def test_translate_fills_the_other_language_and_keeps_the_rest(client, monkeypatch) -> None:
-    async def fake_fill(menu, source_locale):
-        out = menu.model_copy(deep=True)
-        out.categories[0].name_he = "עיקריות"
-        out.categories[0].items[0].name_he = "שניצל"
-        out.categories[0].items[0].base_price = 999  # must be ignored
-        return out
-
-    monkeypatch.setattr(ob, "fill_missing_language", fake_fill)
+def test_translate_before_a_scan_or_edit_is_not_ready(client) -> None:
     d = _draft(client, default_locale="en").json()
+    # an old client may still send the legacy he/en shape; it is upgraded on save
     client.patch(f"/api/onboarding/drafts/{d['id']}", headers=auth(STRANGER), json={"parsed_menu": {
         "categories": [{"name_he": "", "name_en": "Mains", "items": [
             {"name_he": "", "name_en": "Schnitzel", "base_price": 55}]}]}})
@@ -335,15 +350,18 @@ def test_translate_fills_the_other_language_and_keeps_the_rest(client, monkeypat
 
 
 def test_merge_translation_copies_only_target_text() -> None:
-    menu = ob.DraftMenu.model_validate({"categories": [{"name_he": "", "name_en": "Mains", "items": [
-        {"name_he": "", "name_en": "Soup", "base_price": 10}]}]})
-    tr = ParsedMenu.model_validate({"categories": [{"name_he": "עיקריות", "name_en": "X", "items": [
-        {"name_he": "מרק", "name_en": "Y", "description_he": "חם", "base_price": 99}]}]})
-    assert ob._merge_translation(menu, tr, "he")
-    assert menu.categories[0].name_he == "עיקריות" and menu.categories[0].name_en == "Mains"
-    assert menu.categories[0].items[0].name_he == "מרק" and menu.categories[0].items[0].base_price == 10
-    bad = ParsedMenu.model_validate({"categories": []})
-    assert not ob._merge_translation(menu, bad, "he")
+    from core.draft_menu import merge_translation
+
+    menu = {"categories": [{"name": "Mains", "translations": {}, "items": [
+        {"name": "Soup", "description": None, "base_price": 10, "translations": {}}]}]}
+    tr = {"categories": [{"name": "עיקריות", "items": [
+        {"name": "מרק", "description": "חם", "base_price": 99}]}]}
+    assert merge_translation(menu, tr, "he")
+    assert menu["categories"][0]["name"] == "Mains"
+    assert menu["categories"][0]["translations"]["he"] == {"name": "עיקריות"}
+    item = menu["categories"][0]["items"][0]
+    assert item["base_price"] == 10 and item["translations"]["he"] == {"name": "מרק", "description": "חם"}
+    assert not merge_translation(menu, {"categories": []}, "he")
 
 
 # ---- add a menu to an existing restaurant (multi-menu PR 4) ----------------------------
@@ -399,23 +417,75 @@ def test_add_menu_respects_the_menu_limit(client, fake_db) -> None:
     assert r.status_code == 403 and r.json()["detail"]["reason"] == "menu_limit"
 
 
-def test_manual_menu_can_be_translated_and_published_without_a_scan(client, monkeypatch, fake_db) -> None:
-    async def fake_fill(menu, source_locale):
+def _fake_translate(prefix: str):
+    async def fake(menu, source_locale, target_locale):
         out = menu.model_copy(deep=True)
-        out.categories[0].name_he = "עיקריות"
-        out.categories[0].items[0].name_he = "שניצל"
+        out.categories[0].name = f"{prefix}{out.categories[0].name}"
+        out.categories[0].items[0].name = f"{prefix}{out.categories[0].items[0].name}"
+        out.categories[0].items[0].base_price = 999  # must be ignored
         return out
 
-    monkeypatch.setattr(ob, "fill_missing_language", fake_fill)
+    return fake
+
+
+MANUAL = {"categories": [{"name": "Mains", "translations": {}, "items": [
+    {"name": "Schnitzel", "base_price": 55, "translations": {}}]}]}
+
+
+def test_manual_menu_can_be_translated_and_published_without_a_scan(client, monkeypatch, fake_db) -> None:
+    monkeypatch.setattr(ob, "translate_source_menu", _fake_translate("he:"))
     d = _draft(client, default_locale="en").json()
-    manual = {"categories": [{"name_he": "", "name_en": "Mains", "items": [
-        {"name_he": "", "name_en": "Schnitzel", "base_price": 55}]}]}
-    patched = client.patch(f"/api/onboarding/drafts/{d['id']}", headers=auth(STRANGER), json={"parsed_menu": manual})
+    patched = client.patch(f"/api/onboarding/drafts/{d['id']}", headers=auth(STRANGER), json={"parsed_menu": MANUAL})
     assert patched.json()["status"] == "parsed"
-    r = client.post(f"/api/onboarding/drafts/{d['id']}/translate", headers=auth(STRANGER))
+    r = client.post(f"/api/onboarding/drafts/{d['id']}/translate", json={"target_locale": "he"}, headers=auth(STRANGER))
     assert r.status_code == 200, r.text
-    assert r.json()["parsed_menu"]["categories"][0]["items"][0]["name_he"] == "שניצל"
+    item = r.json()["parsed_menu"]["categories"][0]["items"][0]
+    assert item["translations"]["he"]["name"] == "he:Schnitzel" and item["base_price"] == 55
     assert client.post(f"/api/onboarding/drafts/{d['id']}/publish", headers=auth(STRANGER)).status_code == 200
+    settings = next(r for r in fake_db.tables["restaurants"] if r["slug"] == "new-cafe")["settings"]
+    assert settings["default_locale"] == "en" and settings["supported_locales"] == ["en", "he"]
+
+
+def test_any_source_language_is_published_with_its_languages(client, monkeypatch, fake_db) -> None:
+    monkeypatch.setattr(ob, "translate_source_menu", _fake_translate("de:"))
+    d = _draft(client, default_locale="fr").json()
+    client.patch(f"/api/onboarding/drafts/{d['id']}", headers=auth(STRANGER), json={"parsed_menu": MANUAL})
+    assert client.post(f"/api/onboarding/drafts/{d['id']}/translate", json={"target_locale": "de"},
+                       headers=auth(STRANGER)).status_code == 200
+    assert client.post(f"/api/onboarding/drafts/{d['id']}/publish", headers=auth(STRANGER)).status_code == 200
+    spec = next(p for n, p in fake_db.rpc_calls if n == "create_restaurant_for_owner")["p_spec"]
+    assert spec["default_locale"] == "fr" and spec["supported_locales"] == ["fr", "de"]
+    assert spec["categories"][0]["items"][0]["translations"]["de"]["name"] == "de:Schnitzel"
+    settings = next(r for r in fake_db.tables["restaurants"] if r["slug"] == "new-cafe")["settings"]
+    assert settings["default_locale"] == "fr" and settings["supported_locales"] == ["fr", "de"]
+
+
+def test_free_plan_wizard_allows_two_languages_only(client, monkeypatch) -> None:
+    monkeypatch.setattr(ob, "translate_source_menu", _fake_translate("x:"))
+    d = _draft(client, default_locale="en").json()
+    client.patch(f"/api/onboarding/drafts/{d['id']}", headers=auth(STRANGER), json={"parsed_menu": MANUAL})
+    assert client.post(f"/api/onboarding/drafts/{d['id']}/translate", json={"target_locale": "fr"},
+                       headers=auth(STRANGER)).status_code == 200
+    r = client.post(f"/api/onboarding/drafts/{d['id']}/translate", json={"target_locale": "de"}, headers=auth(STRANGER))
+    assert r.status_code == 403 and r.json()["detail"]["reason"] == "languages_limit"
+    same = client.post(f"/api/onboarding/drafts/{d['id']}/translate", json={"target_locale": "en"}, headers=auth(STRANGER))
+    assert same.status_code == 400
+    bad = client.post(f"/api/onboarding/drafts/{d['id']}/translate", json={"target_locale": "xx"}, headers=auth(STRANGER))
+    assert bad.status_code == 400
+
+
+def test_parse_scans_in_the_chosen_language(client, monkeypatch) -> None:
+    seen: list[str] = []
+
+    async def fake_parse(urls, source_locale):
+        seen.append(source_locale)
+        return MENU
+
+    monkeypatch.setattr(ob, "parse_menu_source", fake_parse)
+    d = _draft(client, default_locale="ru").json()
+    _upload(client, d["id"])
+    done = _parse_and_wait(client, d["id"])
+    assert seen == ["ru"] and done["parsed_menu"]["categories"][0]["name"] == "Mains"
 
 
 def test_translate_before_any_dishes_is_a_clear_error(client) -> None:

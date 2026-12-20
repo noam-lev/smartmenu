@@ -31,7 +31,9 @@ from api.dependencies import (
     verify_restaurant_access,
 )
 from core import features as q
+from core.draft_menu import coerce_menu, merge_translation, to_spec_categories, used_languages
 from core.features import DEFAULT_PLAN_TIER, effective_limit, max_menus_for_tier, plan_meets_feature
+from core.locales import SUPPORTED_LOCALES, max_languages_for_tier, restaurant_languages
 from db.stores.accounts import AccountStore
 from db.stores.menus import MenuError, MenuStore
 from db.stores.plan_limits import PlanLimitsStore
@@ -42,8 +44,8 @@ from db.stores.onboarding import (
     SlugTaken,
     slug_problem,
 )
-from models.schemas import ParsedCategory, ParsedItem, ParsedMenu
-from services.ai_service import fill_missing_language, parse_menu_images
+from models.schemas import SourceCategory, SourceItem, SourceMenu
+from services.ai_service import parse_menu_source, translate_source_menu
 from services.image_service import upload_image
 from services.pdf_service import PdfConversionError, pdf_to_jpeg_pages
 from services.signup_email import notify_signup
@@ -51,7 +53,7 @@ from services.signup_email import notify_signup
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
-_SUPPORTED_LOCALES = {"he", "en"}
+_SUPPORTED_LOCALES = SUPPORTED_LOCALES
 
 _SUPPORTED_CURRENCIES = {"ILS", "USD", "EUR", "GBP", "HUF"}
 # Strong references to running parse tasks (asyncio only keeps weak ones).
@@ -81,7 +83,7 @@ def _norm_slug(value: Any) -> Any:
 class DraftCreate(BaseModel):
     restaurant_name: str = Field(min_length=1, max_length=80)
     slug: str
-    default_locale: str = "he"
+    default_locale: str = "en"
     currency: str = "ILS"
     accept_terms: bool
     ui_lang: str | None = None
@@ -101,19 +103,30 @@ def _check_image_url(value: str | None) -> str | None:
     return value
 
 
-class DraftItem(ParsedItem):
+class LocalizedText(BaseModel):
+    name: str = Field(default="", max_length=300)
+    description: str | None = Field(default=None, max_length=2000)
+
+
+class DraftItem(BaseModel):
+    name: str = Field(default="", max_length=300)
+    description: str | None = Field(default=None, max_length=2000)
+    base_price: float = Field(default=0, ge=0)
     image_url: str | None = None
+    translations: dict[str, LocalizedText] = Field(default_factory=dict)
     _image = field_validator("image_url")(_check_image_url)
 
 
-class DraftCategory(ParsedCategory):
-    items: list[DraftItem] = Field(default_factory=list)  # type: ignore[assignment]
+class DraftCategory(BaseModel):
+    name: str = Field(default="", max_length=300)
+    translations: dict[str, LocalizedText] = Field(default_factory=dict)
+    items: list[DraftItem] = Field(default_factory=list)
 
 
-class DraftMenu(ParsedMenu):
-    """The parsed menu as edited in the wizard: adds the owner's banner and item photos."""
+class DraftMenu(BaseModel):
+    """The menu as edited in the wizard: a source language, translations, the banner and item photos."""
 
-    categories: list[DraftCategory] = Field(default_factory=list)  # type: ignore[assignment]
+    categories: list[DraftCategory] = Field(default_factory=list)
     banner_image_url: str | None = None
     _banner = field_validator("banner_image_url")(_check_image_url)
 
@@ -123,7 +136,7 @@ class DraftPatch(BaseModel):
     slug: str | None = None
     default_locale: str | None = None
     currency: str | None = None
-    parsed_menu: DraftMenu | None = None
+    parsed_menu: dict[str, Any] | None = None
 
     _slug = field_validator("slug", mode="before")(_norm_slug)
 
@@ -202,8 +215,28 @@ async def _parse_quota_problem(
     return None
 
 
+def _source_of(draft: dict[str, Any]) -> str:
+    code = draft.get("default_locale")
+    return code if code in _SUPPORTED_LOCALES else "en"
+
+
+def _validated_menu(raw: dict[str, Any] | None, source: str) -> dict[str, Any]:
+    """A menu in the current format (legacy he/en ones upgraded), checked and cleaned."""
+    try:
+        return DraftMenu.model_validate(coerce_menu(raw, source)).model_dump()
+    except ValueError as exc:
+        raise _err(422, "invalid_menu", "The menu has an invalid field.") from exc
+
+
+def _draft_menu(draft: dict[str, Any]) -> dict[str, Any]:
+    return _validated_menu(draft.get("parsed_menu"), _source_of(draft))
+
+
 def _public_draft(draft: dict[str, Any]) -> dict[str, Any]:
-    return {k: v for k, v in draft.items() if k not in ("user_id", "parse_usage_id")}
+    out = {k: v for k, v in draft.items() if k not in ("user_id", "parse_usage_id")}
+    if draft.get("parsed_menu"):
+        out["parsed_menu"] = coerce_menu(draft["parsed_menu"], _source_of(draft))
+    return out
 
 
 # --------------------------------------------------------------------------- routes
@@ -323,7 +356,7 @@ async def create_add_menu_draft(
         raise _err(403, "draft_limit", "Finish or delete an existing draft first.")
     basics = await store.restaurant_basics(access["restaurant_id"]) or {}
     settings = basics.get("settings") if isinstance(basics.get("settings"), dict) else {}
-    locale = settings.get("default_locale") if settings.get("default_locale") in _SUPPORTED_LOCALES else "he"
+    locale = restaurant_languages(settings)[0]
     currency = settings.get("currency") if settings.get("currency") in _SUPPORTED_CURRENCIES else "ILS"
     draft = await store.create_draft(
         user_id,
@@ -373,7 +406,8 @@ async def patch_draft(
         if getattr(payload, key) is not None:
             fields[key] = getattr(payload, key)
     if payload.parsed_menu is not None:
-        fields["parsed_menu"] = payload.parsed_menu.model_dump()
+        source = payload.default_locale or draft["default_locale"]
+        fields["parsed_menu"] = _validated_menu(payload.parsed_menu, source)
         # Typing the menu by hand (no scan) makes the draft reviewable just like a scanned one.
         if draft["status"] in ("details", "uploaded", "failed"):
             fields["status"] = "parsed"
@@ -399,43 +433,53 @@ async def delete_draft(
     await store.delete_draft(user_id, draft_id)
 
 
-def _merge_translation(menu: DraftMenu, translated: ParsedMenu, target_locale: str) -> bool:
-    """Copy only the target-language text onto the user's menu; their other fields and photos stay as they are."""
-    if len(translated.categories) != len(menu.categories):
-        return False
-    for mine, theirs in zip(menu.categories, translated.categories, strict=True):
-        if len(mine.items) != len(theirs.items):
-            return False
-    suffix = target_locale
-    for mine, theirs in zip(menu.categories, translated.categories, strict=True):
-        setattr(mine, f"name_{suffix}", getattr(theirs, f"name_{suffix}") or getattr(mine, f"name_{suffix}"))
-        for mi, ti in zip(mine.items, theirs.items, strict=True):
-            setattr(mi, f"name_{suffix}", getattr(ti, f"name_{suffix}") or getattr(mi, f"name_{suffix}"))
-            setattr(mi, f"description_{suffix}", getattr(ti, f"description_{suffix}"))
-    return True
+class TranslateRequest(BaseModel):
+    target_locale: str | None = None
 
 
 @router.post("/drafts/{draft_id}/translate")
 async def translate_draft(
     draft_id: str,
+    payload: TranslateRequest | None = None,
     user_id: str = Depends(get_current_user),
     store: OnboardingStore = Depends(get_onboarding_store),
 ) -> dict[str, Any]:
-    """Add the second language to a reviewed menu. Not counted as a scan."""
+    """Add one more language to a reviewed menu. Not counted as a scan."""
     draft = await _load_draft(store, user_id, draft_id)
     if draft["status"] != "parsed" or not draft.get("parsed_menu"):
         raise _err(409, "not_ready", "Add some dishes to the menu first.")
-    source = draft["default_locale"]
-    target = "en" if source == "he" else "he"
-    menu = DraftMenu.model_validate(draft["parsed_menu"])
+    source = _source_of(draft)
+    target = payload.target_locale if payload and payload.target_locale else ("en" if source == "he" else "he")
+    if target not in _SUPPORTED_LOCALES or target == source:
+        raise _err(400, "invalid_locale", "Unsupported menu language.")
+    menu = _draft_menu(draft)
+    languages = used_languages(menu, source)
+    if target not in languages and len(languages) + 1 > max_languages_for_tier(DEFAULT_PLAN_TIER):
+        raise _err(403, "languages_limit", "Your plan allows up to 2 languages.")
+    if draft.get("target_restaurant_id"):
+        basics = await store.restaurant_basics(str(draft["target_restaurant_id"])) or {}
+        if target not in restaurant_languages(basics.get("settings"))[1]:
+            raise _err(400, "invalid_locale", "This restaurant does not use that language.")
+    source_menu = SourceMenu(
+        categories=[
+            SourceCategory(
+                name=c["name"],
+                items=[
+                    SourceItem(name=i["name"], description=i.get("description"), base_price=i["base_price"])
+                    for i in c["items"]
+                ],
+            )
+            for c in menu["categories"]
+        ]
+    )
     try:
-        translated = await fill_missing_language(ParsedMenu.model_validate(menu.model_dump()), source)
+        translated = await translate_source_menu(source_menu, source, target)
     except Exception:
         logger.exception("Translation failed for draft %s", draft_id)
         raise _err(502, "translate_failed", "Translation failed, please try again.") from None
-    if not _merge_translation(menu, translated, target):
+    if not merge_translation(menu, translated.model_dump(), target):
         raise _err(502, "translate_failed", "Translation failed, please try again.")
-    fields = {"parsed_menu": menu.model_dump()}
+    fields = {"parsed_menu": menu}
     await store.update_draft(draft_id, fields)
     return _public_draft({**draft, **fields})
 
@@ -556,27 +600,16 @@ async def start_parse(
     return _public_draft({**draft, **fields})
 
 
-def _fill_base_language(categories: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Single-language menus may leave the Hebrew fields empty; the base row needs them filled."""
-    for cat in categories:
-        if not (cat.get("name_he") or "").strip():
-            cat["name_he"] = cat.get("name_en") or ""
-        for item in cat.get("items", []):
-            if not (item.get("name_he") or "").strip():
-                item["name_he"] = item.get("name_en") or ""
-            if not item.get("description_he") and item.get("description_en"):
-                item["description_he"] = item["description_en"]
-    return categories
-
-
 async def _run_parse(
     store: OnboardingStore, draft_id: str, image_urls: list[str], usage_id: Any,
     target_locale: str | None = None,
 ) -> None:
     try:
-        menu = await parse_menu_images(image_urls, target_locale)
+        source = target_locale if target_locale in _SUPPORTED_LOCALES else "en"
+        scanned = await parse_menu_source(image_urls, source)
+        menu = _validated_menu({"categories": [c.model_dump() for c in scanned.categories]}, source)
         await store.update_draft(
-            draft_id, {"status": "parsed", "parsed_menu": menu.model_dump(), "parse_usage_id": None}
+            draft_id, {"status": "parsed", "parsed_menu": menu, "parse_usage_id": None}
         )
     except Exception:
         logger.exception("Menu parse failed for draft %s", draft_id)
@@ -603,7 +636,8 @@ async def publish_draft(
         raise _err(409, "already_published", "This restaurant is already published.")
     if draft["status"] != "parsed" or not draft.get("parsed_menu"):
         raise _err(409, "not_ready", "Add some dishes to the menu first.")
-    menu = DraftMenu.model_validate(draft["parsed_menu"])
+    menu = DraftMenu.model_validate(_draft_menu(draft))
+    source = _source_of(draft)
     # New restaurants start on the free plan: its limits apply to what can be published.
     limits = await PlanLimitsStore(client).overrides()
     max_items = effective_limit("free", "max_items", limits)
@@ -613,6 +647,10 @@ async def publish_draft(
             403, "plan_limit",
             f"The free plan allows up to {max_items} items in {max_categories} categories. Remove some and try again.",
         )
+    if not draft.get("target_restaurant_id") and len(used_languages(menu.model_dump(), source)) > max_languages_for_tier(
+        DEFAULT_PLAN_TIER
+    ):
+        raise _err(403, "languages_limit", "Your plan allows up to 2 languages.")
     # The SQL create function keys item photos by "<category index>-<item index>" over this list.
     item_images = {
         f"{ci}-{ii}": item.image_url
@@ -629,7 +667,8 @@ async def publish_draft(
         "restaurant_slug": draft["slug"],
         "default_locale": draft["default_locale"],
         "currency": draft["currency"],
-        "categories": _fill_base_language([c.model_dump() for c in menu.categories]),
+        "categories": to_spec_categories(menu.model_dump(), source),
+        "supported_locales": used_languages(menu.model_dump(), source),
         "banner_image_url": menu.banner_image_url,
         "item_images": item_images,
         "plan_tier": "free",
@@ -647,6 +686,9 @@ async def publish_draft(
         logger.error("Publish of draft %s failed: %s", draft_id, exc)
         raise _err(500, "publish_failed", "Publishing failed; nothing was saved. Try again.") from exc
 
+    await store.ensure_languages(
+        created["restaurant_id"], source, used_languages(menu.model_dump(), source)
+    )
     await store.update_draft(
         draft_id, {"status": "published", "restaurant_id": created["restaurant_id"]}
     )
@@ -679,9 +721,9 @@ async def _publish_added_menu(
     access, max_menus = await _add_menu_access(slug, request, user_id, accounts, menus)
     if str(access["restaurant_id"]) != str(draft["target_restaurant_id"]):
         raise _err(403, "wrong_restaurant", "This draft belongs to another restaurant.")
-    locale = draft.get("default_locale") if draft.get("default_locale") in _SUPPORTED_LOCALES else "he"
+    locale = _source_of(draft)
     content = {
-        "categories": _fill_base_language([c.model_dump() for c in menu.categories]),
+        "categories": to_spec_categories(menu.model_dump(), locale),
         "item_images": item_images,
     }
     try:
