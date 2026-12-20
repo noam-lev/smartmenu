@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { createClient } from "../../utils/supabase/client";
 import { getAuthCallbackUrl, signInWithGoogle } from "../auth/googleSignIn";
 import { START_TEXT, type StartText } from "../../lib/startI18n";
@@ -36,10 +36,12 @@ export default function AuthPanel({ nextPath, lang }: { nextPath: string; lang: 
   const [sent, setSent] = useState<"link" | "signup" | "reset" | null>(null);
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
+  const [googleBusy, setGoogleBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [captcha, setCaptcha] = useState<string | null>(null);
   const [captchaReset, setCaptchaReset] = useState(0);
 
+  const navigating = useRef(false);
   const needsCaptcha = Boolean(TURNSTILE_SITE_KEY);
   const redirectTo = getAuthCallbackUrl(nextPath);
 
@@ -47,21 +49,25 @@ export default function AuthPanel({ nextPath, lang }: { nextPath: string; lang: 
     setError(null);
     setBusy(true);
     const { error: err } = await fn();
-    setBusy(false);
+    // Keep the spinner up when a successful sign-in is about to navigate away.
+    if (err || !navigating.current) setBusy(false);
     if (needsCaptcha) setCaptchaReset((n) => n + 1);
     if (err) setError(authMessage(err, t));
     else after?.();
   }
 
   const captchaOpts = captcha ? { captchaToken: captcha } : {};
-  const blocked = busy || (needsCaptcha && !captcha);
+  const blocked = busy || googleBusy || (needsCaptcha && !captcha);
 
   const google = async () => {
     setError(null);
+    setGoogleBusy(true);
     try {
+      // On success the browser navigates to Google; keep the spinner until then.
       await signInWithGoogle(nextPath);
     } catch (e) {
       setError(authMessage(e as Error, t));
+      setGoogleBusy(false);
     }
   };
 
@@ -78,7 +84,10 @@ export default function AuthPanel({ nextPath, lang }: { nextPath: string; lang: 
     void run(
       async () => {
         const { error: err } = await supabase.auth.verifyOtp({ email, token: code.trim(), type: "email" });
-        if (!err) window.location.assign(nextPath);
+        if (!err) {
+          navigating.current = true;
+          window.location.assign(nextPath);
+        }
         return { error: err };
       },
     );
@@ -95,7 +104,10 @@ export default function AuthPanel({ nextPath, lang }: { nextPath: string; lang: 
       void run(
         async () => {
           const { error: err } = await supabase.auth.signInWithPassword({ email, password, options: captchaOpts });
-          if (!err) window.location.assign(nextPath);
+          if (!err) {
+            navigating.current = true;
+            window.location.assign(nextPath);
+          }
           return { error: err };
         },
       );
@@ -151,8 +163,20 @@ export default function AuthPanel({ nextPath, lang }: { nextPath: string; lang: 
 
   return (
     <div className="space-y-4">
-      <button type="button" onClick={() => void google()} className={primary}>
-        {t.google}
+      <button
+        type="button"
+        onClick={() => void google()}
+        disabled={googleBusy || busy}
+        aria-busy={googleBusy}
+        className={`${primary} inline-flex items-center justify-center gap-2`}
+      >
+        {googleBusy && (
+          <span
+            aria-hidden
+            className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white"
+          />
+        )}
+        {googleBusy ? t.oneMoment : t.google}
       </button>
       <div className="flex items-center gap-3 text-xs text-[#8D6E63]">
         <span className="h-px flex-1 bg-ticket-rule" /> {t.orEmail} <span className="h-px flex-1 bg-ticket-rule" />
