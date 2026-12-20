@@ -15,7 +15,7 @@ export type OwnerRestaurant = {
   name: string;
   slug: string;
   role: string;
-  /** The plan includes several menus (enterprise). */
+  /** The plan includes several menus (Pro and up). */
   multi_menu?: boolean;
   max_menus?: number;
   menus: OwnerMenu[];

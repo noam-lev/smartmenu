@@ -2,7 +2,7 @@
 
 Listing is open to every plan (the UI shows a locked "Add menu" button when the plan has no
 `multi_menu` feature); creating, duplicating, reordering, kinds, schedules and the default
-menu are enterprise features. Renaming and showing/hiding the one menu of a smaller plan
+menu are Pro-and-up features. Renaming and showing/hiding the one menu of a smaller plan
 stay free.
 """
 

@@ -7,6 +7,11 @@ from typing import Any
 from db.mappers import _first
 from db.stores.base import Store
 
+# Statuses whose plan_tier counts. Self-signup trials are "trialing"; "inactive" (and anything else)
+# falls back to the free tier. Matching only "active" made a superadmin's plan change invisible
+# whenever the row still said "trialing" (the plan showed as free and paid features stayed locked).
+_TIER_STATUSES = ("active", "trialing", "grace", "expired")
+
 
 class AccountStore(Store):
     async def restaurant_id_by_slug(self, slug: str) -> str | None:
@@ -20,7 +25,7 @@ class AccountStore(Store):
         return await self._run(self._membership_sync, restaurant_id, user_id)
 
     async def active_subscription(self, restaurant_id: str) -> dict[str, Any] | None:
-        """The restaurant's active subscription row (plan_tier, status), if any."""
+        """The restaurant's newest subscription row that grants its tier (plan_tier, status), if any."""
         return await self._run(self._active_subscription_sync, restaurant_id)
 
     async def subscription_status(self, restaurant_id: str) -> tuple[str, str]:
@@ -85,7 +90,8 @@ class AccountStore(Store):
             self._client.table("subscriptions")
             .select("plan_tier, status")
             .eq("restaurant_id", restaurant_id)
-            .eq("status", "active")
+            .in_("status", list(_TIER_STATUSES))
+            .order("created_at", desc=True)
             .limit(1)
             .execute()
         )

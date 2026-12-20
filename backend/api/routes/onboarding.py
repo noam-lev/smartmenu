@@ -337,7 +337,7 @@ async def _add_menu_access(
     access = await verify_restaurant_access(restaurant_slug, request, user_id, accounts)
     tier = "enterprise" if access.get("role") == "superadmin" else str(access.get("plan_tier") or DEFAULT_PLAN_TIER)
     if not plan_meets_feature(tier, "multi_menu"):
-        raise _err(403, "forbidden_plan", "Several menus are available on the Enterprise plan.")
+        raise _err(403, "forbidden_plan", "Several menus are available on the Pro plan and up.")
     max_menus = max_menus_for_tier(tier)
     if len(await menus.list_menus(access["restaurant_id"])) >= max_menus:
         raise _err(403, "menu_limit", "This restaurant reached its number of menus.")

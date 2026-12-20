@@ -106,7 +106,7 @@ def test_empty_scheduled_menu_falls_back_to_default() -> None:
 
 
 def test_downgraded_plan_serves_only_the_default_menu() -> None:
-    store, _ = make_store(MENUS, plan="pro")
+    store, _ = make_store(MENUS, plan="starter")
     p = get(store)
     assert p.menu.id == "main" and p.parallel_menus == []
     assert get(store, "breakfast").menu.id == "main"

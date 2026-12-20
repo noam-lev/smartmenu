@@ -43,6 +43,14 @@ def test_active_subscription_ignores_inactive_rows() -> None:
     assert asyncio.run(store.active_subscription("r1"))["plan_tier"] == "starter"  # type: ignore[index]
 
 
+def test_active_subscription_counts_trialing_and_prefers_newest() -> None:
+    store, db = _store()
+    db.add("subscriptions", restaurant_id="r1", plan_tier="pro", status="trialing", created_at="2026-02-01")
+    assert asyncio.run(store.active_subscription("r1"))["plan_tier"] == "pro"  # type: ignore[index]
+    db.add("subscriptions", restaurant_id="r1", plan_tier="enterprise", status="active", created_at="2026-03-01")
+    assert asyncio.run(store.active_subscription("r1"))["plan_tier"] == "enterprise"  # type: ignore[index]
+
+
 def test_default_locale_falls_back_to_en() -> None:
     store, db = _store()
     db.add("restaurants", id="r1", slug="a", settings={"default_locale": " HE "})
