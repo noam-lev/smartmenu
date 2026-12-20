@@ -2,12 +2,16 @@ import type { LandingLocale } from "@/components/marketing/landingDictionary";
 
 import { API_BASE_URL } from "./apiBase";
 
+export type LeadSource = "general" | "enterprise_plan" | "custom_plan";
+
 export type LeadSubmissionPayload = {
   name: string;
   restaurant: string;
   email: string;
   phone?: string;
   locale: LandingLocale;
+  source?: LeadSource;
+  message?: string;
 };
 
 function readDetailFromBody(text: string): string {

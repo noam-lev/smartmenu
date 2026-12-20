@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import time
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Request, status
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
@@ -79,6 +79,9 @@ class LeadSubmissionBody(BaseModel):
     @classmethod
     def _known_locale(cls, value: object) -> str:
         return str(value).strip().lower() if is_supported_locale(value) else FALLBACK_LOCALE
+    # Which landing-page entry point the form was opened from.
+    source: Literal["general", "enterprise_plan", "custom_plan"] = "general"
+    message: str = Field(default="", max_length=1500)
 
 
 @router.post("/leads", status_code=status.HTTP_201_CREATED)
@@ -102,6 +105,8 @@ async def submit_lead(request: Request, body: LeadSubmissionBody) -> dict[str, A
             email=str(body.email),
             phone=body.phone,
             locale=body.locale,
+            source=body.source,
+            message=body.message,
         )
     except RuntimeError as exc:
         logger.exception("Lead notification failed for IP %s", client_ip)

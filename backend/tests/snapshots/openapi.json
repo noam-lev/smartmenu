@@ -455,6 +455,12 @@
             "title": "Locale",
             "type": "string"
           },
+          "message": {
+            "default": "",
+            "maxLength": 1500,
+            "title": "Message",
+            "type": "string"
+          },
           "name": {
             "maxLength": 120,
             "minLength": 1,
@@ -471,6 +477,16 @@
             "maxLength": 120,
             "minLength": 1,
             "title": "Restaurant",
+            "type": "string"
+          },
+          "source": {
+            "default": "general",
+            "enum": [
+              "general",
+              "enterprise_plan",
+              "custom_plan"
+            ],
+            "title": "Source",
             "type": "string"
           }
         },
