@@ -72,6 +72,9 @@ class LeadSubmissionBody(BaseModel):
     email: EmailStr
     phone: str = Field(default="", max_length=40)
     locale: Literal["he", "en"] = "he"
+    # Which landing-page entry point the form was opened from.
+    source: Literal["general", "enterprise_plan", "custom_plan"] = "general"
+    message: str = Field(default="", max_length=1500)
 
 
 @router.post("/leads", status_code=status.HTTP_201_CREATED)
@@ -95,6 +98,8 @@ async def submit_lead(request: Request, body: LeadSubmissionBody) -> dict[str, A
             email=str(body.email),
             phone=body.phone,
             locale=body.locale,
+            source=body.source,
+            message=body.message,
         )
     except RuntimeError as exc:
         logger.exception("Lead notification failed for IP %s", client_ip)

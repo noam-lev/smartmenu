@@ -47,6 +47,13 @@ def _post_resend(settings: Settings, payload: dict[str, Any]) -> None:
         raise RuntimeError("Failed to send email via Resend.") from exc
 
 
+_SOURCE_LABELS = {
+    "general": ("פנייה כללית", "General contact"),
+    "enterprise_plan": ("חבילת סטודיו (Enterprise)", "Studio (Enterprise) plan"),
+    "custom_plan": ("חבילה אישית", "Custom plan"),
+}
+
+
 def _format_lead_email(
     *,
     name: str,
@@ -54,36 +61,54 @@ def _format_lead_email(
     email: str,
     phone: str,
     locale: str,
+    source: str = "general",
+    message: str = "",
 ) -> tuple[str, str, str]:
+    """Internal notification. The subject is prefixed with the entry point so it
+    can be told apart from ordinary support mail."""
+    label_he, label_en = _SOURCE_LABELS.get(source, _SOURCE_LABELS["general"])
+    label = label_he if locale == "he" else label_en
     phone_line_he = f"טלפון: {phone}\n" if phone.strip() else ""
     phone_line_en = f"Phone: {phone}\n" if phone.strip() else ""
+    message = message.strip()
 
     if locale == "he":
-        subject = f"פנייה חדשה מ-{name} ({restaurant})"
+        subject = f"[{label}] פנייה חדשה מ-{name} ({restaurant})"
         text = (
             "פנייה חדשה מהדף הנחיתה של Tafrito\n\n"
+            f"מקור הפנייה: {label} ({source})\n"
             f"שם: {name}\n"
             f"מסעדה: {restaurant}\n"
             f"אימייל: {email}\n"
             f"{phone_line_he}"
             f"שפה: {locale}\n"
         )
+        if message:
+            text += f"\nהודעה:\n{message}\n"
     else:
-        subject = f"New lead from {name} ({restaurant})"
+        subject = f"[{label}] New lead from {name} ({restaurant})"
         text = (
             "New landing-page lead for Tafrito\n\n"
+            f"Source: {label} ({source})\n"
             f"Name: {name}\n"
             f"Restaurant: {restaurant}\n"
             f"Email: {email}\n"
             f"{phone_line_en}"
             f"Locale: {locale}\n"
         )
+        if message:
+            text += f"\nMessage:\n{message}\n"
 
     phone_html = f"<br/>Phone: {escape(phone)}" if phone.strip() else ""
+    message_html = (
+        f"<p>Message:<br/>{escape(message).replace(chr(10), '<br/>')}</p>" if message else ""
+    )
     html = (
         "<p><strong>New landing-page lead for Tafrito</strong></p>"
+        f"<p>Source: <strong>{escape(label_en)}</strong> ({escape(source)})</p>"
         f"<p>Name: {escape(name)}<br/>Restaurant: {escape(restaurant)}<br/>"
         f"Email: {escape(email)}{phone_html}<br/>Locale: {escape(locale)}</p>"
+        f"{message_html}"
     )
     return subject, text, html
 
@@ -96,6 +121,8 @@ def send_lead_notification(
     email: str,
     phone: str,
     locale: str,
+    source: str = "general",
+    message: str = "",
 ) -> None:
     subject, text, html = _format_lead_email(
         name=name,
@@ -103,6 +130,8 @@ def send_lead_notification(
         email=email,
         phone=phone,
         locale=locale,
+        source=source,
+        message=message,
     )
     reply_to = (settings.lead_reply_to_email or "").strip() or email
 

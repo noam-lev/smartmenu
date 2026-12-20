@@ -9,6 +9,7 @@ import { landingCopy } from "./landingDictionary";
 import { getUiMessage, localeFlagSrc, otherLocale } from "../../utils/i18n";
 import { HeroMagicDemo } from "./HeroMagicDemo";
 import { LeadCaptureDialog } from "./LeadCaptureDialog";
+import type { LeadSource } from "@/lib/marketingApi";
 import { LandingLoginDialog } from "./LandingLoginDialog";
 import { WhatsAppFloatingButton } from "./WhatsAppFloatingButton";
 import { LandingFaq } from "./LandingFaq";
@@ -323,6 +324,11 @@ export function TafritoLandingPage({ initialLocale }: { initialLocale: LandingLo
     router.push(`/${next}`);
   };
   const [leadOpen, setLeadOpen] = useState(false);
+  const [leadSource, setLeadSource] = useState<LeadSource>("general");
+  const openLead = (source: LeadSource) => {
+    setLeadSource(source);
+    setLeadOpen(true);
+  };
   const [loginOpen, setLoginOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const { userId, isLoading: authLoading } = useAuthUser();
@@ -560,7 +566,7 @@ export function TafritoLandingPage({ initialLocale }: { initialLocale: LandingLo
 
   return (
     <div dir={dir} lang={locale} className="min-h-screen bg-kraft font-sans tracking-tight leading-snug text-warm-brown selection:bg-fresh-green/10">
-      <LeadCaptureDialog open={leadOpen} onClose={() => setLeadOpen(false)} locale={locale} />
+      <LeadCaptureDialog open={leadOpen} onClose={() => setLeadOpen(false)} locale={locale} source={leadSource} />
       <LandingLoginDialog open={loginOpen} onClose={() => setLoginOpen(false)} locale={locale} />
       <WhatsAppFloatingButton locale={locale} />
 
@@ -1024,17 +1030,24 @@ export function TafritoLandingPage({ initialLocale }: { initialLocale: LandingLo
                       </li>
                     ))}
                   </ul>
-                  <a href={`/start?lang=${locale}&plan=${plan.key === "studio" ? "enterprise" : plan.key}`} className="w-full cursor-pointer rounded-sm bg-fresh-green py-3 text-xs font-bold uppercase tracking-tight text-kraft transition hover:bg-fresh-green/90 active:translate-y-px inline-block text-center">
-                    {t.planCta}
-                  </a>
+                  {plan.key === "studio" ? (
+                    <button type="button" onClick={() => openLead("enterprise_plan")} className="w-full cursor-pointer rounded-sm bg-fresh-green py-3 text-xs font-bold uppercase tracking-tight text-kraft transition hover:bg-fresh-green/90 active:translate-y-px inline-block text-center">
+                      {t.planTalkCta}
+                    </button>
+                  ) : (
+                    <a href={`/start?lang=${locale}&plan=${plan.key}`} className="w-full cursor-pointer rounded-sm bg-fresh-green py-3 text-xs font-bold uppercase tracking-tight text-kraft transition hover:bg-fresh-green/90 active:translate-y-px inline-block text-center">
+                      {t.planCta}
+                    </a>
+                  )}
                 </div>
               ))}
                 </div>
               </div>
             </div>
           <p className="mt-10 text-center text-sm font-medium text-warm-brown">
-            <button type="button" onClick={() => setLeadOpen(true)} className="cursor-pointer underline underline-offset-4 hover:text-espresso">
-              {t.plansTalk}
+            {t.plansCustom}{" "}
+            <button type="button" onClick={() => openLead("custom_plan")} className="cursor-pointer underline underline-offset-4 hover:text-espresso">
+              {t.plansCustomLink}
             </button>
           </p>
         </section>
