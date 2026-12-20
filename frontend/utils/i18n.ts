@@ -1,13 +1,14 @@
+import { isRtlCode } from "../lib/locales";
 import type { Locale, TranslationsMap } from "../types/menu";
 
 // Inlined as data URIs (under 1 KB each) so the flags render instantly, with no network request.
 // Sources: public/flags/il.svg and public/flags/us.svg.
-export const localeFlagSrc: Record<Locale, string> = {
+export const localeFlagSrc: Record<"he" | "en", string> = {
   he: "data:image/svg+xml,%3Csvg xmlns=\"http://www.w3.org/2000/svg\" width=\"1100\" height=\"800\"%3E%3Cpath d=\"M 0,0 H 1100 V 800 H 0 Z\" fill=\"%23fff\"/%3E%3Cpath d=\"M 0,75 H 1100 V 200 H 0 Z\" fill=\"%230038b8\"/%3E%3Cpath d=\"M 0,600 H 1100 V 725 H 0 Z\" fill=\"%230038b8\"/%3E%3Cpath d=\"M 423.81566,472.85253 H 676.18435 L 550.00001,254.29492 Z m 126.18435,72.85255 126.1843,-218.55765 H 423.81566 Z\" fill=\"none\" stroke=\"%230038b8\" stroke-width=\"27.5\"/%3E%3C/svg%3E",
   en: "data:image/svg+xml,%3Csvg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" width=\"1235\" height=\"650\" viewBox=\"0 0 7410 3900\"%3E%3Cpath d=\"M0,0h7410v3900H0\" fill=\"%23b31942\"/%3E%3Cpath d=\"M0,450H7410m0,600H0m0,600H7410m0,600H0m0,600H7410m0,600H0\" stroke=\"%23FFF\" stroke-width=\"300\"/%3E%3Cpath d=\"M0,0h2964v2100H0\" fill=\"%230a3161\"/%3E%3Cg fill=\"%23FFF\"%3E%3Cg id=\"s18\"%3E%3Cg id=\"s9\"%3E%3Cg id=\"s5\"%3E%3Cg id=\"s4\"%3E%3Cpath id=\"s\" d=\"M247,90 317.534230,307.082039 132.873218,172.917961H361.126782L176.465770,307.082039z\"/%3E%3Cuse xlink:href=\"%23s\" y=\"420\"/%3E%3Cuse xlink:href=\"%23s\" y=\"840\"/%3E%3Cuse xlink:href=\"%23s\" y=\"1260\"/%3E%3C/g%3E%3Cuse xlink:href=\"%23s\" y=\"1680\"/%3E%3C/g%3E%3Cuse xlink:href=\"%23s4\" x=\"247\" y=\"210\"/%3E%3C/g%3E%3Cuse xlink:href=\"%23s9\" x=\"494\"/%3E%3C/g%3E%3Cuse xlink:href=\"%23s18\" x=\"988\"/%3E%3Cuse xlink:href=\"%23s9\" x=\"1976\"/%3E%3Cuse xlink:href=\"%23s5\" x=\"2470\"/%3E%3C/g%3E%3C/svg%3E",
 };
 
-export function otherLocale(locale: Locale): Locale {
+export function otherLocale(locale: Locale): "he" | "en" {
   return locale === "he" ? "en" : "he";
 }
 
@@ -722,8 +723,13 @@ export function getLocalizedText(
 
 export type UiMessageKey = keyof (typeof uiMessages)["en"];
 
+/** Languages that have a full UI dictionary; any other locale shows the English UI. */
+export function uiDictionaryLocale(locale: Locale): "he" | "en" {
+  return locale === "he" ? "he" : "en";
+}
+
 export function getUiMessage(key: UiMessageKey, locale: Locale): string {
-  return uiMessages[locale][key];
+  return uiMessages[uiDictionaryLocale(locale)][key];
 }
 
 /** Replace `{{var}}` placeholders in a UI string (used for aria-labels). */
@@ -732,7 +738,7 @@ export function getUiTemplate(
   locale: Locale,
   vars: Record<string, string>,
 ): string {
-  let result = uiMessages[locale][key] as string;
+  let result = uiMessages[uiDictionaryLocale(locale)][key] as string;
   for (const [varKey, value] of Object.entries(vars)) {
     result = result.replaceAll(`{{${varKey}}}`, value);
   }
@@ -740,5 +746,5 @@ export function getUiTemplate(
 }
 
 export function isRtlLocale(locale: Locale | string): boolean {
-  return locale === "he" || locale === "ar";
+  return isRtlCode(locale);
 }

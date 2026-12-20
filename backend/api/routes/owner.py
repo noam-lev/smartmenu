@@ -19,6 +19,7 @@ from db.repository import MenuRepository
 from db.stores.accounts import AccountStore
 from db.stores.menus import MenuStore
 from db.stores.plan_limits import PlanLimitsStore
+from core.locales import SUPPORTED_LOCALES
 from core.features import DEFAULT_PLAN_TIER, effective_limit
 from core.social_links import SOCIAL_PLATFORMS, SocialLinksValidationError
 from core.exceptions import MenuNotFoundError
@@ -60,7 +61,7 @@ async def _enforce_plan_limit(
             detail=f"Plan limit reached: up to {limit} {kind} on your plan. Upgrade to add more.",
         )
 
-_ALLOWED_UPSELL_LOCALES = frozenset({"en", "he"})
+_ALLOWED_UPSELL_LOCALES = SUPPORTED_LOCALES
 
 
 class MenuItemPatchPayload(BaseModel):
@@ -106,7 +107,7 @@ class TranslateMenuItemRequest(BaseModel):
     def normalize_target_locale(cls, value: str) -> str:
         low = value.strip().lower()
         if low not in _ALLOWED_UPSELL_LOCALES:
-            raise ValueError("target_locale must be 'en' or 'he'.")
+            raise ValueError("target_locale is not a supported language.")
         return low
 
 
@@ -128,7 +129,7 @@ class UpsellRulePatchPayload(BaseModel):
     def normalize_locale(cls, value: str) -> str:
         low = value.strip().lower()
         if low not in _ALLOWED_UPSELL_LOCALES:
-            raise ValueError("locale must be 'en' or 'he'.")
+            raise ValueError("locale is not a supported language.")
         return low
 
 
@@ -234,7 +235,7 @@ class DeleteImagePayload(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
 
-_ALLOWED_RESTAURANT_LOCALES = frozenset({"en", "he"})
+_ALLOWED_RESTAURANT_LOCALES = SUPPORTED_LOCALES
 
 
 class RestaurantPatchPayload(BaseModel):
@@ -263,7 +264,7 @@ class RestaurantPatchPayload(BaseModel):
             return None
         low = value.strip().lower()
         if low not in _ALLOWED_RESTAURANT_LOCALES:
-            raise ValueError("default_locale must be 'en' or 'he'.")
+            raise ValueError("default_locale is not a supported language.")
         return low
 
     @field_validator("banner_url", "qr_logo_url", mode="before")

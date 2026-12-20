@@ -47,7 +47,7 @@ def test_patch_rejects_empty_and_unknown_locale(client) -> None:
     h = auth(OWNER_A)
     assert client.patch("/api/owner/alpha/menu", json={"translations": {}}, headers=h).status_code == 422
     assert (
-        client.patch("/api/owner/alpha/menu", json={"translations": {"fr": "x"}}, headers=h).status_code
+        client.patch("/api/owner/alpha/menu", json={"translations": {"xx": "x"}}, headers=h).status_code
         == 422
     )
 

@@ -19,6 +19,7 @@ from api.dependencies import (
     get_menus,
     verify_restaurant_access,
 )
+from core.locales import SUPPORTED_LOCALES
 from core.features import DEFAULT_PLAN_TIER, max_menus_for_tier, plan_meets_feature
 from db.stores.menus import MenuError, MenuStore
 
@@ -64,8 +65,8 @@ class MenuNames(BaseModel):
         clean: dict[str, str] = {}
         for code, name in value.items():
             low = str(code).strip().lower()
-            if low not in ("en", "he"):
-                raise ValueError("translations keys must be 'en' or 'he'.")
+            if low not in SUPPORTED_LOCALES:
+                raise ValueError("translations keys must be supported language codes.")
             if str(name or "").strip():
                 clean[low] = str(name).strip()
         return clean

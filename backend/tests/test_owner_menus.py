@@ -69,7 +69,7 @@ def test_create_validates_input(client, fake_db) -> None:
     _enterprise(fake_db)
     post = lambda body: client.post("/api/owner/alpha/menus", json=body, headers=H)  # noqa: E731
     assert post({"translations": {}}).status_code == 400
-    assert post({"translations": {"fr": "x"}}).status_code == 422
+    assert post({"translations": {"xx": "x"}}).status_code == 422
     assert post({"translations": {"en": "x"}, "kind": "weird"}).status_code == 422
     bad = post({"translations": {"en": "x"}, "schedule": {"version": 1, "windows": [{"days": [9]}]}})
     assert bad.status_code == 400 and bad.json()["detail"]["code"] == "invalid_schedule"
