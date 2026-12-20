@@ -251,6 +251,21 @@ def available_parallel_menus(
     return sorted(shown, key=lambda m: (m.sort_order, m.id))
 
 
+def switchable_menus(
+    menus: Sequence[MenuInfo],
+    now_utc: datetime,
+    tz_name: str | None,
+) -> list[MenuInfo]:
+    """Menus a diner can switch to right now (the diner chips): the parallel menus on offer plus
+    any rotation menu whose hours also cover this moment. Without the second part, two
+    overlapping "all day" rotation menus would leave the loser reachable only by direct link."""
+    local = to_local(now_utc, tz_name)
+    shown = {m.id: m for m in available_parallel_menus(menus, now_utc, tz_name)}
+    for m in rotation_candidates(menus, local):
+        shown.setdefault(m.id, m)
+    return sorted(shown.values(), key=lambda m: (m.sort_order, m.id))
+
+
 def is_served_now(
     menu: MenuInfo,
     menus: Sequence[MenuInfo],

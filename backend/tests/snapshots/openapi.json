@@ -2516,6 +2516,53 @@
       }
     },
     "/api/onboarding/drafts/{draft_id}": {
+      "delete": {
+        "description": "Discard an unfinished draft (its owner only). Published drafts are history and stay.\n\nA scan that already ran stays counted against the quota, so deleting is not a way to\nget free scans.",
+        "operationId": "delete_draft_api_onboarding_drafts__draft_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "draft_id",
+            "required": true,
+            "schema": {
+              "title": "Draft Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Draft"
+      },
       "get": {
         "operationId": "get_draft_api_onboarding_drafts__draft_id__get",
         "parameters": [

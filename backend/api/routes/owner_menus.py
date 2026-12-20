@@ -105,6 +105,7 @@ async def list_menus(
     return {
         "default_locale": default_locale,
         "supported_locales": locales,
+        "restaurant_id": access["restaurant_id"],
         "menus": rows,
         "multi_menu": not _locked(access),
         "max_menus": max_menus,

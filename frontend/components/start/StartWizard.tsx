@@ -13,6 +13,7 @@ import {
   OnboardingError,
   checkSlug,
   createDraft,
+  deleteDraft,
   errorMessage,
   getDraft,
   listDrafts,
@@ -32,7 +33,7 @@ import {
 import type { ParsedMenu } from "../../lib/superadminApi";
 import ParsedMenuEditor from "../ParsedMenuEditor";
 import AuthPanel from "./AuthPanel";
-import Turnstile, { TURNSTILE_SITE_KEY } from "./Turnstile";
+import DeleteDraft from "./DeleteDraft";
 
 const MAX_FILES = 7;
 const card = "rounded-2xl border border-ticket-rule bg-parchment p-4 shadow-sm sm:p-6";
@@ -84,8 +85,6 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
   const [terms, setTerms] = useState(false);
   // photos
   const [files, setFiles] = useState<File[]>([]);
-  const [captcha, setCaptcha] = useState<string | null>(null);
-  const [captchaReset, setCaptchaReset] = useState(0);
 
   // The landing page passes ?plan=starter|pro|enterprise; keep it for the payments stage.
   useEffect(() => {
@@ -201,11 +200,7 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
         d = await uploadDraftImages(draft.id, ready);
         setDraft(d);
       }
-      try {
-        setDraft(await startParse(d.id, captcha));
-      } finally {
-        setCaptchaReset((n) => n + 1);
-      }
+      setDraft(await startParse(d.id));
     });
 
   const manualMenu = () =>
@@ -275,7 +270,25 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
       setPublished(await publishDraft(draft.id));
     });
 
-  const needsCaptcha = Boolean(TURNSTILE_SITE_KEY);
+  // Where "back" goes from this step: always rendered at the top of the card.
+  const backTo = step === 1 && !addMode ? 0 : step === 2 && draft?.status === "failed" ? 1 : step === 3 ? 1 : null;
+
+  // Discard the draft (wizard footer and the "unfinished sign-up" list). An add-menu draft
+  // returns to that restaurant's menu management page, a new restaurant to a fresh start.
+  const removeDraft = async (id: string, returnTo?: string) => {
+    setError(null);
+    try {
+      await deleteDraft(id);
+    } catch (e) {
+      setError(errorMessage(e, lang));
+      return;
+    }
+    if (returnTo) {
+      window.location.assign(returnTo);
+    } else {
+      setOpenDrafts((list) => list.filter((d) => d.id !== id));
+    }
+  };
   const checkable = !draft && slug.length >= 3;
   const slugBad = checkable && slugHint !== null && slugHint !== "ok";
   const detailsOk = name.trim() && slug.length >= 3 && !slugBad && (draft || terms);
@@ -323,16 +336,22 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
           <p className="font-semibold text-espresso">{t.resumeTitle}</p>
           <ul className="mt-1 space-y-0.5">
             {openDrafts.map((d) => (
-              <li key={d.id}>
+              <li key={d.id} className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
                 <Link href={`/start/${d.id}${qs}`} className="underline">
                   {t.resumeItem(d.menu_name || d.restaurant_name || t.resumeUntitled)}
                 </Link>
+                <DeleteDraft t={t} label={t.deleteDraftNamed(d.menu_name || d.restaurant_name || t.resumeUntitled)} onDelete={() => removeDraft(d.id)} />
               </li>
             ))}
           </ul>
         </aside>
       )}
       <div className={card}>
+        {backTo !== null && (
+          <button type="button" onClick={() => setView(backTo)} disabled={busy} className="mb-3 text-sm text-warm-brown underline">
+            {backArrow} {t.back}
+          </button>
+        )}
         {step <= 0 && (
           <div className="space-y-4">
             <h1 className="text-lg font-semibold text-espresso">{t.detailsTitle}</h1>
@@ -406,7 +425,6 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
 
         {step === 1 && (
           <div className="space-y-4">
-            {!addMode && <button type="button" onClick={() => setView(0)} className="text-sm text-warm-brown underline">{backArrow} {t.back}</button>}
             <h1 className="text-lg font-semibold text-espresso">{t.photosTitle}</h1>
             {addMode && draft?.menu_name && <p className="text-sm font-medium text-espresso">{t.newMenuFor(draft.menu_name)}</p>}
             <p className="text-sm text-warm-brown">{t.photosHelp}</p>
@@ -419,14 +437,13 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
               className="block w-full cursor-pointer rounded-xl border border-[#BCAAA4] bg-ticket/50 px-3 py-2.5 text-sm file:me-3 file:rounded-lg file:border-0 file:bg-fresh-green file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-white"
             />
             {files.length > 0 && <p className="text-xs text-[#795548]">{t.filesSelected(files.length)}</p>}
-            <Turnstile onToken={setCaptcha} resetKey={captchaReset} />
             {status && <p className="text-xs text-[#795548]">{t.scansLeft(Math.max(status.parse_limit - status.parses_used, 0), status.parse_limit_period === "total")}</p>}
             {hasMenu && (
               <button type="button" onClick={() => setView(3)} className={`${secondary} w-full`}>{t.backToMenu} {forwardArrow}</button>
             )}
             <div className="flex flex-wrap items-center justify-between gap-3">
               {!hasMenu && <button type="button" onClick={() => void manualMenu()} disabled={busy} className={secondary}>{t.typeManually}</button>}
-              <button type="button" onClick={() => void uploadAndScan()} disabled={busy || files.length === 0 || (needsCaptcha && !captcha)} className={primary}>
+              <button type="button" onClick={() => void uploadAndScan()} disabled={busy || files.length === 0} className={primary}>
                 {busy ? t.uploading : t.scanMenu}
               </button>
             </div>
@@ -441,11 +458,9 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
               <>
                 <h1 className="text-lg font-semibold text-espresso">{t.scanTitle}</h1>
                 <p className="text-sm text-terracotta">{draft?.error === "parse_timeout" ? t.scanTimeout : t.scanFailed}</p>
-                <Turnstile onToken={setCaptcha} resetKey={captchaReset} />
-                <button type="button" onClick={() => setView(1)} className="text-sm text-warm-brown underline">{backArrow} {t.back}</button>
                 <div className="flex flex-wrap justify-between gap-3">
                   <button type="button" onClick={() => void manualMenu()} disabled={busy} className={secondary}>{t.typeManuallyShort}</button>
-                  <button type="button" onClick={() => void guarded(async () => { if (draft) { try { setDraft(await startParse(draft.id, captcha)); } finally { setCaptchaReset((n) => n + 1); } } })} disabled={busy || (needsCaptcha && !captcha)} className={primary}>
+                  <button type="button" onClick={() => void guarded(async () => { if (draft) setDraft(await startParse(draft.id)); })} disabled={busy} className={primary}>
                     {t.tryAgain}
                   </button>
                 </div>
@@ -484,9 +499,6 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
                 {t.laterItems.map((x) => <li key={x}>{x}</li>)}
               </ul>
             </div>
-            {!addMode && (
-              <button type="button" onClick={() => setView(1)} disabled={busy} className="text-sm text-warm-brown underline">{backArrow} {t.back}</button>
-            )}
             <div className="flex flex-wrap items-center justify-between gap-3">
               {dual ? <span /> : (
                 <div>
@@ -500,6 +512,12 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
                 {busy ? t.publishing : t.publish}
               </button>
             </div>
+          </div>
+        )}
+
+        {draft && step <= 3 && draft.status !== "published" && (
+          <div className="mt-5 border-t border-ticket-rule pt-3">
+            <DeleteDraft t={t} label={t.deleteDraft} disabled={busy} onDelete={() => removeDraft(draft.id, addMode ? `/${draft.slug}/admin/menus` : "/start")} />
           </div>
         )}
 

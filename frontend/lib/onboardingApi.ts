@@ -78,6 +78,7 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
     }
     throw new OnboardingError(reason, message, res.status);
   }
+  if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
 }
 
@@ -121,11 +122,10 @@ export async function uploadDraftMedia(id: string, file: File): Promise<string> 
   const res = await call<{ url: string }>(`/drafts/${id}/media`, { method: "POST", body: form });
   return res.url;
 }
-export const startParse = (id: string, turnstileToken: string | null) =>
-  call<Draft>(`/drafts/${id}/parse`, {
-    method: "POST",
-    body: JSON.stringify({ turnstile_token: turnstileToken }),
-  });
+export const startParse = (id: string) =>
+  call<Draft>(`/drafts/${id}/parse`, { method: "POST", body: JSON.stringify({}) });
+/** Discard an unfinished draft. Only its owner can; published drafts are kept. */
+export const deleteDraft = (id: string) => call<void>(`/drafts/${id}`, { method: "DELETE" });
 export const translateDraft = (id: string) =>
   call<Draft>(`/drafts/${id}/translate`, { method: "POST" });
 

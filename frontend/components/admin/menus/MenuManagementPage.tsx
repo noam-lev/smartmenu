@@ -37,7 +37,13 @@ import {
 } from "../../../lib/ownerMenusApi";
 import type { Schedule } from "../../../lib/menuSchedule";
 import { parseSchedule } from "../../../lib/menuSchedule";
-import { createAddMenuDraft, errorMessage as onboardingErrorMessage } from "../../../lib/onboardingApi";
+import {
+  createAddMenuDraft,
+  deleteDraft,
+  errorMessage as onboardingErrorMessage,
+  listDrafts,
+  type DraftSummary,
+} from "../../../lib/onboardingApi";
 import { localeNativeName } from "../../../lib/locales";
 import { tenantHref } from "../../../lib/tenantLocale";
 import type { Locale } from "../../../types/menu";
@@ -133,6 +139,22 @@ export default function MenuManagementPage({ restaurantSlug }: { restaurantSlug:
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [names, setNames] = useState<Names>(EMPTY_NAMES);
   const [kind, setKind] = useState<"rotation" | "parallel">("parallel");
+
+  // Unfinished "add a menu" drafts of this restaurant (best effort: the page works without).
+  const [drafts, setDrafts] = useState<DraftSummary[]>([]);
+  const restaurantId = data?.restaurant_id;
+  useEffect(() => {
+    if (!restaurantId) return;
+    let cancelled = false;
+    listDrafts()
+      .then((all) => {
+        if (!cancelled) setDrafts(all.filter((d) => d.target_restaurant_id === restaurantId && d.status !== "published"));
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [restaurantId]);
 
   const load = useCallback(async () => {
     try {
@@ -308,6 +330,30 @@ export default function MenuManagementPage({ restaurantSlug }: { restaurantSlug:
     });
     if (!ok) return;
     void run(() => deleteOwnerMenu(restaurantSlug, menu.slug));
+  };
+
+  const removeDraft = async (draft: DraftSummary) => {
+    const name = draft.menu_name || t("ownerMenusDraftUntitled");
+    const ok = await confirm({
+      title: t("ownerMenusDraftDeleteTitle"),
+      message: getUiTemplate("ownerMenusDraftDeleteBody", locale, { name }),
+      variant: "danger",
+      confirmLabel: t("ownerMenusDelete"),
+      cancelLabel: t("ownerMenusCancel"),
+    });
+    if (!ok) return;
+    setBusy(true);
+    try {
+      await deleteDraft(draft.id);
+      setDrafts((list) => list.filter((d) => d.id !== draft.id));
+    } catch (error) {
+      await alert({
+        title: getUiMessage("dialogErrorTitle", locale),
+        message: onboardingErrorMessage(error, uiDictionaryLocale(locale)),
+      });
+    } finally {
+      setBusy(false);
+    }
   };
 
   const adminHref = tenantHref(`/${encodeURIComponent(restaurantSlug)}/admin`, locale);
@@ -499,6 +545,38 @@ export default function MenuManagementPage({ restaurantSlug }: { restaurantSlug:
       </ul>
       </SortableContext>
       </DndContext>
+
+      {drafts.length > 0 ? (
+        <section className="mt-6 rounded-2xl border border-zinc-200 p-3" aria-labelledby="menu-drafts-title">
+          <h2 id="menu-drafts-title" className="text-sm font-bold text-zinc-900">
+            {t("ownerMenusDraftsTitle")}
+          </h2>
+          <p className="mt-1 text-xs text-zinc-500">{t("ownerMenusDraftsHint")}</p>
+          <ul className="mt-2 flex flex-col gap-2">
+            {drafts.map((draft) => (
+              <li key={draft.id} className="flex items-center gap-2 rounded-xl bg-zinc-50 px-3 py-1">
+                <span className="min-w-0 flex-1 truncate text-sm font-medium text-zinc-800">
+                  {draft.menu_name || t("ownerMenusDraftUntitled")}
+                </span>
+                <a
+                  href={`/start/${draft.id}`}
+                  className="inline-flex min-h-[44px] items-center px-2 text-sm font-semibold text-zinc-900 underline"
+                >
+                  {t("ownerMenusDraftContinue")}
+                </a>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void removeDraft(draft)}
+                  className="inline-flex min-h-[44px] items-center px-2 text-sm font-semibold text-red-700 underline disabled:opacity-50"
+                >
+                  {t("ownerMenusDraftDelete")}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
 
       {unlocked && data ? (
         <section className="mt-6 rounded-2xl border border-zinc-200 p-3">
