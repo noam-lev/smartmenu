@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import time
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from core.features import clean_limit_overrides
@@ -76,3 +77,38 @@ class PlanLimitsStore(Store):
         resp = q.execute()
         count: Any = getattr(resp, "count", None)
         return int(count) if count is not None else len(resp.data or [])
+
+    # -- AI translation usage (rolling 24 hours, stored as usage_events) -------------------------
+
+    async def translation_units_used(self, kind: str) -> int:
+        return await self._run(self._units_used_sync, kind)
+
+    def _units_used_sync(self, kind: str) -> int:
+        since = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
+        resp = (
+            self._client.table("usage_events")
+            .select("id", count="exact")
+            .eq("kind", kind)
+            .gte("created_at", since)
+            .execute()
+        )
+        count = getattr(resp, "count", None)
+        return int(count) if count is not None else len(resp.data or [])
+
+    async def record_translation_units(self, kind: str, units: int, user_id: str | None) -> list[Any]:
+        """Count `units` translated texts now; returns the event ids so a failed call can be refunded."""
+        return await self._run(self._record_units_sync, kind, units, user_id)
+
+    def _record_units_sync(self, kind: str, units: int, user_id: str | None) -> list[Any]:
+        if units <= 0:
+            return []
+        rows = [{"kind": kind, "user_id": user_id, "ip": None} for _ in range(units)]
+        resp = self._client.table("usage_events").insert(rows).execute()
+        return [r.get("id") for r in (resp.data or []) if r.get("id") is not None]
+
+    async def refund_translation_units(self, ids: list[Any]) -> None:
+        if ids:
+            await self._run(self._refund_units_sync, ids)
+
+    def _refund_units_sync(self, ids: list[Any]) -> None:
+        self._client.table("usage_events").delete().in_("id", ids).execute()

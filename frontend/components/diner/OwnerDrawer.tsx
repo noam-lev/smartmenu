@@ -30,7 +30,7 @@ import {
 
 } from "lucide-react";
 
-import type { FatMenuPayload, Locale, SlimMenuPayload } from "../../types/menu";
+import type { FatMenuPayload, Locale, MenuCategory, SlimMenuPayload } from "../../types/menu";
 
 import type { OwnerRestaurant } from "../../types/owner";
 
@@ -48,6 +48,8 @@ import SocialLinksEditor from "../SocialLinksEditor";
 
 import OwnerDefaultLanguageSetting from "./OwnerDefaultLanguageSetting";
 import OwnerCurrencySetting from "./OwnerCurrencySetting";
+import OwnerTranslateMissing from "./OwnerTranslateMissing";
+import { getSupportedLocalesFromSettings } from "../../lib/supportedLocales";
 
 import { useLockBodyScroll } from "../../hooks/useLockBodyScroll";
 
@@ -55,7 +57,7 @@ import { useLockBodyScroll } from "../../hooks/useLockBodyScroll";
 
 type OwnerDrawerSection = "menus" | "social-links" | "settings";
 
-type SettingsPanel = "default-language" | "currency" | null;
+type SettingsPanel = "default-language" | "currency" | "translate" | null;
 
 
 
@@ -74,6 +76,10 @@ type OwnerDrawerProps = {
   menuPayload: SlimMenuPayload | FatMenuPayload | null;
 
   onSettingsSaved: (settings: Record<string, unknown>) => void;
+
+  /** Reloads the owner menu; when given, "Translate missing texts" is offered in Settings. */
+
+  onMenuChanged?: () => Promise<void> | void;
 
   onSignOut: () => void;
 
@@ -96,6 +102,7 @@ export default function OwnerDrawer({
   menuPayload,
 
   onSettingsSaved,
+  onMenuChanged,
 
   onSignOut,
 
@@ -373,6 +380,30 @@ export default function OwnerDrawer({
 
               />
 
+            ) : settingsPanel === "translate" && onMenuChanged ? (
+
+              <OwnerTranslateMissing
+
+                locale={locale}
+
+                restaurantSlug={currentSlug}
+
+                categories={menuPayload.menu.categories as MenuCategory[]}
+
+                defaultLocale={menuPayload.restaurant.default_locale ?? "en"}
+
+                languages={getSupportedLocalesFromSettings(
+
+                  menuPayload.restaurant.settings,
+
+                  menuPayload.restaurant.default_locale ?? "en",
+
+                )}
+
+                onMenuChanged={onMenuChanged}
+
+              />
+
             ) : settingsPanel === "currency" ? (
 
               <OwnerCurrencySetting
@@ -410,6 +441,30 @@ export default function OwnerDrawer({
                   {getUiMessage("ownerSettingsCurrency", locale)}
 
                 </button>
+
+                {onMenuChanged ? (
+
+                  <button
+
+                    type="button"
+
+                    onClick={() => setSettingsPanel("translate")}
+
+                    className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-start text-sm font-medium text-zinc-800 hover:bg-zinc-100"
+
+                  >
+
+                    <span className="flex h-5 w-5 shrink-0 items-center justify-center text-xs font-bold text-zinc-600">
+
+                      →
+
+                    </span>
+
+                    {getUiMessage("ownerSettingsTranslate", locale)}
+
+                  </button>
+
+                ) : null}
 
                 <button
 

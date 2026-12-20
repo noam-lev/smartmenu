@@ -254,6 +254,35 @@ export async function autoTranslateMenuItem(
   return response.json() as Promise<AutoTranslateMenuItemResult>;
 }
 
+export type TranslateMissingResult = {
+  categories: Array<{ id: string; name: string }>;
+  items: Array<{ id: string; name: string; description: string }>;
+};
+
+/** Translate texts that have no translation yet (Pro and up, daily cap). Nothing is saved by this call. */
+export async function translateMissingTexts(
+  restaurantSlug: string,
+  payload: {
+    target_locale: Locale;
+    categories: Array<{ id: string; name: string }>;
+    items: Array<{ id: string; name: string; description: string }>;
+  },
+): Promise<TranslateMissingResult> {
+  const response = await fetch(
+    `${API_BASE_URL}/api/owner/${encodeURIComponent(restaurantSlug)}/translate-missing`,
+    {
+      method: "POST",
+      headers: await getOwnerAuthHeaders(true),
+      body: JSON.stringify(payload),
+    },
+  );
+  if (!response.ok) {
+    const body = await parseApiErrorBody(response);
+    throw new Error(body.detail ?? `Translation failed (${response.status})`);
+  }
+  return response.json() as Promise<TranslateMissingResult>;
+}
+
 export async function uploadOwnerImage(
   restaurantSlug: string,
   file: File,

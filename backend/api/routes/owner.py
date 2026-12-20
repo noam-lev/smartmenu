@@ -1,3 +1,4 @@
+import logging
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -26,7 +27,7 @@ from core.locales import (
     clean_locale_list,
     max_languages_for_tier,
 )
-from core.features import DEFAULT_PLAN_TIER, effective_limit
+from core.features import DEFAULT_PLAN_TIER, can_auto_translate, effective_limit
 from core.social_links import SOCIAL_PLATFORMS, SocialLinksValidationError
 from core.exceptions import MenuNotFoundError
 from core.menu_schedule import ScheduleError, validate_timezone
@@ -39,8 +40,18 @@ from models.schemas import (
     MenuUpdateRequest,
     ModifierGroupLibraryResponse,
     ModifierOptionResponse,
+    SourceCategory,
+    SourceItem,
+    SourceMenu,
 )
-from services.ai_service import translate_menu_item_fields
+
+logger = logging.getLogger(__name__)
+from services.ai_service import translate_menu_item_fields, translate_source_menu
+from services.translation_quota import (
+    TranslationLimitError,
+    reserve_translation_units,
+    restaurant_kind,
+)
 from services.image_service import upload_image as cloudinary_upload, delete_image as cloudinary_delete
 
 
@@ -550,18 +561,116 @@ async def patch_menu_item(
     return {"success": True, "item": updated_item}
 
 
+async def _require_auto_translate(access: RestaurantAccessContext) -> None:
+    """Automatic translation is a Pro-and-up feature (the superadmin is exempt)."""
+    if access.get("role") == "superadmin":
+        return
+    if not can_auto_translate(str(access.get("plan_tier") or DEFAULT_PLAN_TIER)):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Automatic translation is available on the Pro plan and up.",
+        )
+
+
+async def _reserve_translation(
+    access: RestaurantAccessContext, limits: PlanLimitsStore, *, units: int
+) -> list[Any]:
+    """Count `units` against the restaurant's daily translation cap (429 when it would be exceeded)."""
+    try:
+        ids, _cap = await reserve_translation_units(
+            limits,
+            kind=restaurant_kind(access["restaurant_id"]),
+            units=units,
+            plan_tier=str(access.get("plan_tier") or DEFAULT_PLAN_TIER),
+            user_id=access.get("user_id"),
+        )
+    except TranslationLimitError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"Daily translation limit reached ({exc.limit} texts per day). Try again tomorrow.",
+        ) from exc
+    return ids
+
+
+class TranslateMissingRequest(BaseModel):
+    target_locale: str
+    categories: list[dict[str, str]] = Field(default_factory=list)
+    items: list[dict[str, str]] = Field(default_factory=list)
+
+
+_TRANSLATE_MISSING_MAX = 300
+_TRANSLATE_CHUNK = 40
+
+
+@router.post("/{restaurant_slug}/translate-missing")
+async def translate_missing(
+    restaurant_slug: str,
+    payload: TranslateMissingRequest,
+    access: RestaurantAccessContext = Depends(verify_restaurant_access),
+    accounts: AccountStore = Depends(get_accounts),
+    limits: PlanLimitsStore = Depends(get_plan_limits),
+) -> dict[str, Any]:
+    """Translate category and dish texts (sent as {id, name[, description]}) into one language.
+
+    Nothing is written here: the owner app saves the results through the normal edit endpoints."""
+    await _require_auto_translate(access)
+    target = payload.target_locale.strip().lower()
+    default_locale = await accounts.default_locale(access["restaurant_id"])
+    if target not in SUPPORTED_LOCALES or target == default_locale:
+        raise HTTPException(status_code=400, detail="Unsupported target language.")
+    categories = [c for c in payload.categories if str(c.get("id") or "") and str(c.get("name") or "").strip()]
+    items = [i for i in payload.items if str(i.get("id") or "") and str(i.get("name") or "").strip()]
+    total = len(categories) + len(items)
+    if total == 0:
+        return {"categories": [], "items": []}
+    if total > _TRANSLATE_MISSING_MAX:
+        raise HTTPException(status_code=400, detail=f"Translate up to {_TRANSLATE_MISSING_MAX} texts at a time.")
+
+    reserved = await _reserve_translation(access, limits, units=total)
+    entries: list[tuple[str, dict[str, str]]] = [("category", c) for c in categories] + [("item", i) for i in items]
+    out_categories: list[dict[str, str]] = []
+    out_items: list[dict[str, str]] = []
+    try:
+        for start in range(0, len(entries), _TRANSLATE_CHUNK):
+            chunk = entries[start : start + _TRANSLATE_CHUNK]
+            menu = SourceMenu(
+                categories=[
+                    SourceCategory(
+                        name="Menu",
+                        items=[
+                            SourceItem(
+                                name=str(e.get("name") or "").strip(),
+                                description=(str(e.get("description") or "").strip() or None),
+                                base_price=0,
+                            )
+                            for _kind, e in chunk
+                        ],
+                    )
+                ]
+            )
+            translated = await translate_source_menu(menu, default_locale, target)
+            result_items = translated.categories[0].items if len(translated.categories) == 1 else []
+            if len(result_items) != len(chunk):
+                raise RuntimeError("Translation returned an unexpected shape.")
+            for (kind, entry), res in zip(chunk, result_items, strict=True):
+                row = {"id": str(entry["id"]), "name": res.name.strip(), "description": (res.description or "").strip()}
+                (out_categories if kind == "category" else out_items).append(row)
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("Bulk translation failed for %s", restaurant_slug)
+        await limits.refund_translation_units(reserved)
+        raise HTTPException(status_code=502, detail="Translation failed, please try again.") from exc
+    return {"categories": out_categories, "items": out_items}
+
+
 @router.post("/{restaurant_slug}/translate")
 async def translate_menu_item(
     restaurant_slug: str,
     payload: TranslateMenuItemRequest,
     access: RestaurantAccessContext = Depends(verify_restaurant_access),
     accounts: AccountStore = Depends(get_accounts),
+    limits: PlanLimitsStore = Depends(get_plan_limits),
 ) -> dict[str, str]:
-    # TODO(Billing): Premium Feature Gating
-    # Require active premium subscription to use the translation endpoint.
-    # if not restaurant.is_premium:
-    #     raise HTTPException(status_code=403, detail="Auto-translation requires a Premium plan")
-
+    await _require_auto_translate(access)
     default_locale = await accounts.default_locale(access["restaurant_id"])
     if payload.target_locale == default_locale:
         raise HTTPException(
@@ -575,6 +684,7 @@ async def translate_menu_item(
             detail="Source name is required for translation.",
         )
 
+    reserved = await _reserve_translation(access, limits, units=1)
     try:
         result = await translate_menu_item_fields(
             name=payload.name,
@@ -582,10 +692,14 @@ async def translate_menu_item(
             target_locale=payload.target_locale,
         )
     except RuntimeError as exc:
+        await limits.refund_translation_units(reserved)
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=str(exc),
         ) from exc
+    except Exception:
+        await limits.refund_translation_units(reserved)
+        raise
 
     return {
         "name": result.name.strip(),

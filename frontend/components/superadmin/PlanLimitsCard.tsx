@@ -12,6 +12,7 @@ const LABELS: Record<string, string> = {
   max_items: "Items per restaurant",
   max_categories: "Categories per restaurant",
   max_scans: "Menu scans (free: total, paid: per day)",
+  max_translations: "Auto-translated texts per day (per restaurant)",
 };
 
 /** Small side card: edit the item/category/scan limits per plan. Empty field = code default. */

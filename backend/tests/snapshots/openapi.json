@@ -1839,6 +1839,39 @@
         "title": "TranslateMenuItemRequest",
         "type": "object"
       },
+      "TranslateMissingRequest": {
+        "properties": {
+          "categories": {
+            "items": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "title": "Categories",
+            "type": "array"
+          },
+          "items": {
+            "items": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "target_locale": {
+            "title": "Target Locale",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target_locale"
+        ],
+        "title": "TranslateMissingRequest",
+        "type": "object"
+      },
       "TranslateRequest": {
         "properties": {
           "target_locale": {
@@ -2867,7 +2900,7 @@
     },
     "/api/onboarding/drafts/{draft_id}/translate": {
       "post": {
-        "description": "Add one more language to a reviewed menu. Not counted as a scan.",
+        "description": "Add one more language to a reviewed menu. Not counted as a scan, but capped per day.",
         "operationId": "translate_draft_api_onboarding_drafts__draft_id__translate_post",
         "parameters": [
           {
@@ -5160,6 +5193,77 @@
           }
         },
         "summary": "Translate Menu Item",
+        "tags": [
+          "owner"
+        ]
+      }
+    },
+    "/api/owner/{restaurant_slug}/translate-missing": {
+      "post": {
+        "description": "Translate category and dish texts (sent as {id, name[, description]}) into one language.\n\nNothing is written here: the owner app saves the results through the normal edit endpoints.",
+        "operationId": "translate_missing_api_owner__restaurant_slug__translate_missing_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "restaurant_slug",
+            "required": true,
+            "schema": {
+              "title": "Restaurant Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TranslateMissingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Translate Missing Api Owner  Restaurant Slug  Translate Missing Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Translate Missing",
         "tags": [
           "owner"
         ]

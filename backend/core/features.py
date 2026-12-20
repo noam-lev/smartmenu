@@ -54,11 +54,21 @@ STALE_PARSE_MINUTES: Final[int] = 5
 
 # Per-restaurant limits by tier (enforcement beyond onboarding comes with billing).
 PLAN_LIMITS: Final[dict[str, dict[str, int | None]]] = {
-    "free": {"max_scans": 2, "max_items": 150, "max_categories": 25, "max_menus": 1},
-    "starter": {"max_scans": 5, "max_items": 300, "max_categories": 40, "max_menus": 1},
-    "pro": {"max_scans": 10, "max_items": 1000, "max_categories": 80, "max_menus": 1},
-    "enterprise": {"max_scans": 20, "max_items": 3000, "max_categories": 200, "max_menus": 10},
+    "free": {"max_scans": 2, "max_items": 150, "max_categories": 25, "max_menus": 1, "max_translations": 200},
+    "starter": {"max_scans": 5, "max_items": 300, "max_categories": 40, "max_menus": 1, "max_translations": 200},
+    "pro": {"max_scans": 10, "max_items": 1000, "max_categories": 80, "max_menus": 1, "max_translations": 500},
+    "enterprise": {"max_scans": 20, "max_items": 3000, "max_categories": 200, "max_menus": 10, "max_translations": 2000},
 }
+
+# Automatic (AI) translation of a live restaurant's menu is a Pro-and-up feature. The sign-up wizard
+# translates before the account has any plan, so it is limited by the daily cap only.
+AUTO_TRANSLATE_MIN_TIER: Final[str] = "pro"
+# "max_translations" counts translated names/descriptions (one dish or category into one language = 1)
+# per restaurant (per account in the wizard) in a rolling 24 hours.
+
+
+def can_auto_translate(plan_tier: str) -> bool:
+    return tier_level(plan_tier) >= tier_level(AUTO_TRANSLATE_MIN_TIER)
 
 
 def scan_period(plan_tier: str) -> str:
@@ -75,7 +85,7 @@ def max_menus_for_tier(plan_tier: str) -> int:
 # --- limits the superadmin can change at runtime ---------------------------------------
 # Stored as overrides of PLAN_LIMITS in platform_settings (key "plan_limits"); the code values
 # above are the defaults when nothing is stored. Only limits that are actually enforced.
-EDITABLE_LIMITS: Final[tuple[str, ...]] = ("max_items", "max_categories", "max_scans")
+EDITABLE_LIMITS: Final[tuple[str, ...]] = ("max_items", "max_categories", "max_scans", "max_translations")
 MAX_LIMIT_VALUE: Final[int] = 100_000
 
 
