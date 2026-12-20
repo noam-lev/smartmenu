@@ -36,7 +36,7 @@ import { LOCALE_CODES, localeNativeName } from "../../lib/locales";
 import type { Locale } from "../../types/menu";
 import { CURRENCY_CODES, currencyLabel, currencySymbol, suggestCurrency } from "../../lib/currencies";
 import DraftMenuEditor from "../DraftMenuEditor";
-import AuthPanel from "./AuthPanel";
+import AuthPanel, { type AuthIntent } from "./AuthPanel";
 import DeleteDraft from "./DeleteDraft";
 
 const MAX_FILES = 7;
@@ -59,7 +59,7 @@ function stepFor(d: Draft | null): number {
   }
 }
 
-export default function StartWizard({ draftId }: { draftId?: string }) {
+export default function StartWizard({ draftId, initialIntent = "signup" }: { draftId?: string; initialIntent?: AuthIntent }) {
   const { userId, isLoading } = useAuthUser();
   const lang = useStartLang();
   const t = START_TEXT[lang];
@@ -70,6 +70,7 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
   const [published, setPublished] = useState<PublishResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [intent, setIntent] = useState<AuthIntent>(initialIntent);
   const [openDrafts, setOpenDrafts] = useState<DraftSummary[]>([]);
 
   // details
@@ -318,9 +319,9 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
   } else if (!userId) {
     body = (
       <div className={card}>
-        <h1 className="text-xl font-bold text-espresso">{t.authTitle}</h1>
-        <p className="mt-1 mb-5 text-sm text-warm-brown">{t.authSubtitle}</p>
-        <AuthPanel nextPath={nextPath} lang={lang} />
+        <h1 className="text-xl font-bold text-espresso">{intent === "login" ? t.loginTitle : t.authTitle}</h1>
+        <p className="mt-1 mb-5 text-sm text-warm-brown">{intent === "login" ? t.loginSubtitle : t.authSubtitle}</p>
+        <AuthPanel nextPath={nextPath} lang={lang} intent={intent} onIntentChange={setIntent} />
       </div>
     );
   } else if (status && !status.can_create && !draft) {
