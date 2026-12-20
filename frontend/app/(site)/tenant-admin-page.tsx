@@ -1451,6 +1451,7 @@ export function TenantAdminPage({
           currentSlug={restaurantSlug}
           menuPayload={menuPayload}
           onSettingsSaved={handleSettingsSaved}
+          onMenuChanged={refreshMenuForDrawer}
           onSignOut={() => {
             const supabase = createSupabaseBrowserClient();
             void supabase.auth.signOut().then(() => {

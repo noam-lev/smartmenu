@@ -432,6 +432,17 @@ MANUAL = {"categories": [{"name": "Mains", "translations": {}, "items": [
     {"name": "Schnitzel", "base_price": 55, "translations": {}}]}]}
 
 
+def test_wizard_translation_respects_the_daily_cap(client, monkeypatch) -> None:
+    from core.features import PLAN_LIMITS
+
+    monkeypatch.setitem(PLAN_LIMITS["free"], "max_translations", 1)
+    monkeypatch.setattr(ob, "translate_source_menu", _fake_translate("he:"))
+    d = _draft(client, default_locale="en").json()
+    client.patch(f"/api/onboarding/drafts/{d['id']}", headers=auth(STRANGER), json={"parsed_menu": MANUAL})
+    r = client.post(f"/api/onboarding/drafts/{d['id']}/translate", json={"target_locale": "he"}, headers=auth(STRANGER))
+    assert r.status_code == 429 and r.json()["detail"]["reason"] == "translate_daily_limit"
+
+
 def test_manual_menu_can_be_translated_and_published_without_a_scan(client, monkeypatch, fake_db) -> None:
     monkeypatch.setattr(ob, "translate_source_menu", _fake_translate("he:"))
     d = _draft(client, default_locale="en").json()

@@ -47,6 +47,7 @@ from db.stores.onboarding import (
 )
 from models.schemas import SourceCategory, SourceItem, SourceMenu
 from services.ai_service import parse_menu_source, translate_source_menu
+from services.translation_quota import TranslationLimitError, account_kind, reserve_translation_units
 from services.image_service import upload_image
 from services.pdf_service import PdfConversionError, pdf_to_jpeg_pages
 from services.signup_email import notify_signup
@@ -444,8 +445,9 @@ async def translate_draft(
     payload: TranslateRequest | None = None,
     user_id: str = Depends(get_current_user),
     store: OnboardingStore = Depends(get_onboarding_store),
+    client: Client = Depends(get_supabase_client),
 ) -> dict[str, Any]:
-    """Add one more language to a reviewed menu. Not counted as a scan."""
+    """Add one more language to a reviewed menu. Not counted as a scan, but capped per day."""
     draft = await _load_draft(store, user_id, draft_id)
     if draft["status"] != "parsed" or not draft.get("parsed_menu"):
         raise _err(409, "not_ready", "Add some dishes to the menu first.")
@@ -473,9 +475,21 @@ async def translate_draft(
             for c in menu["categories"]
         ]
     )
+    limits = PlanLimitsStore(client)
+    try:
+        reserved, _cap = await reserve_translation_units(
+            limits,
+            kind=account_kind(user_id),
+            units=sum(1 + len(c.items) for c in source_menu.categories),
+            plan_tier=await store.paid_tier(user_id),
+            user_id=user_id,
+        )
+    except TranslationLimitError as exc:
+        raise _err(429, "translate_daily_limit", str(exc)) from None
     try:
         translated = await translate_source_menu(source_menu, source, target)
     except Exception:
+        await limits.refund_translation_units(reserved)
         logger.exception("Translation failed for draft %s", draft_id)
         raise _err(502, "translate_failed", "Translation failed, please try again.") from None
     if not merge_translation(menu, translated.model_dump(), target):
