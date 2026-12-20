@@ -34,6 +34,7 @@ import {
 } from "../../lib/onboardingApi";
 import { LOCALE_CODES, localeNativeName } from "../../lib/locales";
 import type { Locale } from "../../types/menu";
+import { CURRENCY_CODES, currencyLabel, currencySymbol, suggestCurrency } from "../../lib/currencies";
 import DraftMenuEditor from "../DraftMenuEditor";
 import AuthPanel from "./AuthPanel";
 import DeleteDraft from "./DeleteDraft";
@@ -44,7 +45,6 @@ const input = "w-full rounded-xl border border-[#BCAAA4] px-3 py-2.5 text-sm out
 const primary = "rounded-xl bg-fresh-green hover:bg-[#256628] px-6 py-2.5 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60";
 const secondary = "rounded-xl border border-[#BCAAA4] px-5 py-2.5 text-sm font-medium text-warm-brown hover:bg-ticket/60";
 
-const CURRENCY_SYMBOLS: Record<string, string> = { ILS: "₪", USD: "$", EUR: "€", GBP: "£", HUF: "Ft" };
 
 function stepFor(d: Draft | null): number {
   if (!d) return 0;
@@ -82,7 +82,11 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
   const [currencyChoice, setCurrencyChoice] = useState<string | null>(null);
   // Defaults follow the visitor's language until they choose otherwise.
   const locale: Locale = localeChoice ?? lang;
-  const currency = currencyChoice ?? (lang === "he" ? "ILS" : "USD");
+  const currency =
+    currencyChoice ??
+    (typeof navigator === "undefined"
+      ? "USD"
+      : suggestCurrency(navigator.languages ?? [navigator.language], Intl.DateTimeFormat().resolvedOptions().timeZone));
   const slug = slugOverride ?? (slugFromName(name) || fallbackSlug);
   const [extraLocale, setExtraLocale] = useState<Locale | "">("");
   const [terms, setTerms] = useState(false);
@@ -412,7 +416,7 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
               <label className="block text-sm font-medium text-warm-brown">
                 {t.currency}
                 <select value={currency} onChange={(e) => setCurrencyChoice(e.target.value)} className={`${input} mt-1`}>
-                  {["USD", "EUR", "GBP", "ILS"].map((c) => <option key={c}>{c}</option>)}
+                  {CURRENCY_CODES.map((c) => <option key={c} value={c}>{currencyLabel(c, lang)}</option>)}
                 </select>
               </label>
             </div>
@@ -498,7 +502,7 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
               lang={lang}
               source={draft.default_locale}
               languages={menuLanguages(draft.parsed_menu, draft.default_locale)}
-              currencySymbol={CURRENCY_SYMBOLS[draft.currency] ?? draft.currency}
+              currencySymbol={currencySymbol(draft.currency, lang)}
             />
             <p className="text-xs text-[#795548]" role="status">
               {saveState === "saving" ? t.autosaving : saveState === "saved" ? t.autosaved : saveState === "error" ? t.autosaveFailed : ""}

@@ -31,6 +31,7 @@ from api.dependencies import (
     verify_restaurant_access,
 )
 from core import features as q
+from core.currencies import DEFAULT_CURRENCY, SUPPORTED_CURRENCIES
 from core.draft_menu import coerce_menu, merge_translation, to_spec_categories, used_languages
 from core.features import DEFAULT_PLAN_TIER, effective_limit, max_menus_for_tier, plan_meets_feature
 from core.locales import SUPPORTED_LOCALES, max_languages_for_tier, restaurant_languages
@@ -55,7 +56,7 @@ router = APIRouter()
 
 _SUPPORTED_LOCALES = SUPPORTED_LOCALES
 
-_SUPPORTED_CURRENCIES = {"ILS", "USD", "EUR", "GBP", "HUF"}
+_SUPPORTED_CURRENCIES = SUPPORTED_CURRENCIES
 # Strong references to running parse tasks (asyncio only keeps weak ones).
 _PARSE_TASKS: set[asyncio.Task[None]] = set()
 
@@ -84,7 +85,7 @@ class DraftCreate(BaseModel):
     restaurant_name: str = Field(min_length=1, max_length=80)
     slug: str
     default_locale: str = "en"
-    currency: str = "ILS"
+    currency: str = DEFAULT_CURRENCY
     accept_terms: bool
     ui_lang: str | None = None
 
@@ -357,7 +358,7 @@ async def create_add_menu_draft(
     basics = await store.restaurant_basics(access["restaurant_id"]) or {}
     settings = basics.get("settings") if isinstance(basics.get("settings"), dict) else {}
     locale = restaurant_languages(settings)[0]
-    currency = settings.get("currency") if settings.get("currency") in _SUPPORTED_CURRENCIES else "ILS"
+    currency = settings.get("currency") if settings.get("currency") in _SUPPORTED_CURRENCIES else DEFAULT_CURRENCY
     draft = await store.create_draft(
         user_id,
         {

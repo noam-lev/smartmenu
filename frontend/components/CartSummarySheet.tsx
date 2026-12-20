@@ -34,7 +34,7 @@ type CartSummarySheetProps = {
 export default function CartSummarySheet({
   isOpen,
   locale,
-  currency = "ILS",
+  currency = "USD",
   items,
   subtotal,
   labels,
@@ -124,14 +124,14 @@ export default function CartSummarySheet({
                             <li key={`${modifier.groupId}-${modifier.optionId}`}>
                               {modifier.optionName}
                               {modifier.priceDelta > 0
-                                ? ` (+${formatCurrency(modifier.priceDelta, currency)})`
+                                ? ` (+${formatCurrency(modifier.priceDelta, currency, locale)})`
                                 : null}
                             </li>
                           ))}
                         </ul>
                       ) : null}
                       <p className="mt-1 text-xs text-zinc-500">
-                        {formatCurrency(line.unitPrice, currency)} {labels.each}
+                        {formatCurrency(line.unitPrice, currency, locale)} {labels.each}
                       </p>
                     </div>
                     <button
@@ -164,7 +164,7 @@ export default function CartSummarySheet({
                       </button>
                     </div>
                     <p className="text-sm font-semibold text-zinc-900">
-                      {formatCurrency(line.unitPrice * line.quantity, currency)}
+                      {formatCurrency(line.unitPrice * line.quantity, currency, locale)}
                     </p>
                   </div>
                 </div>
@@ -175,7 +175,7 @@ export default function CartSummarySheet({
               <div className="flex items-center justify-between">
                 <p className="text-sm text-zinc-600">{labels.subtotal}</p>
                 <p className="text-base font-bold text-zinc-900">
-                  {formatCurrency(subtotal, currency)}
+                  {formatCurrency(subtotal, currency, locale)}
                 </p>
               </div>
               <button

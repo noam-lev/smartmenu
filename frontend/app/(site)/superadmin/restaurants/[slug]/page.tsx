@@ -1,5 +1,6 @@
 "use client";
 
+import { CURRENCY_CODES, currencyLabel } from "../../../../../lib/currencies";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
@@ -246,10 +247,11 @@ function OverviewSection({
                 setForm((f) => ({ ...f, currency: e.target.value }))
               }
             >
-              <option value="ILS">&#8362; Shekel (ILS)</option>
-              <option value="USD">$ Dollar (USD)</option>
-              <option value="EUR">&#8364; Euro (EUR)</option>
-              <option value="HUF">Ft Forint (HUF)</option>
+              {CURRENCY_CODES.map((c) => (
+                <option key={c} value={c}>
+                  {currencyLabel(c)}
+                </option>
+              ))}
             </select>
           </Field>
           <Field label="Default locale">

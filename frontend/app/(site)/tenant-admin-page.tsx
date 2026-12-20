@@ -978,7 +978,7 @@ export function TenantAdminPage({
   };
 
   const bannerUrl = menuPayload?.restaurant.banner_url ?? null;
-  const currency = menuPayload?.restaurant?.currency || "ILS";
+  const currency = menuPayload?.restaurant?.currency || "USD";
   const isBannerBusy = isBannerUploading || isBannerRemoving;
 
   const handleSettingsSaved = (settings: Record<string, unknown>) => {
@@ -1434,6 +1434,7 @@ export function TenantAdminPage({
         categoryId={addingToCategory}
         restaurantDefaultLocale={menuPayload?.restaurant.default_locale ?? "en"}
         supportedLocales={supportedLocales}
+        currency={currency}
         allMenuItems={allMenuItems}
         onRefreshMenu={refreshMenuForDrawer}
         isOpen={isDrawerOpen}

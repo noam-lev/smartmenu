@@ -10,11 +10,18 @@ export function mergeRestaurantSettingsIntoPayload<
       ? (rawDefault as Locale)
       : prev.restaurant.default_locale;
 
+  const rawCurrency = settings.currency;
+  const currency =
+    typeof rawCurrency === "string" && rawCurrency
+      ? rawCurrency.toUpperCase()
+      : prev.restaurant.currency;
+
   return {
     ...prev,
     restaurant: {
       ...prev.restaurant,
       default_locale,
+      currency,
       settings: {
         ...(prev.restaurant.settings ?? {}),
         ...settings,

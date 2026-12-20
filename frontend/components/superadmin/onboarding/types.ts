@@ -31,7 +31,7 @@ export const INITIAL_STATE: WizardState = {
   bannerUrl: null,
   qrLogoUrl: null,
   itemImages: {},
-  currency: "ILS",
+  currency: "USD",
   defaultLocale: "he",
   ownerEmail: "",
   planTier: "free",

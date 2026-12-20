@@ -188,7 +188,7 @@ export function TenantDinerPage({
   };
 
   const upsellRule = isUpsellStep ? activeUpsellRule ?? undefined : undefined;
-  const currency = menuPayload?.restaurant?.currency || "ILS";
+  const currency = menuPayload?.restaurant?.currency || "USD";
   const restaurantName = menuPayload
     ? getLocalizedText(menuPayload.restaurant, "name", locale)
     : "";
@@ -563,7 +563,7 @@ export function TenantDinerPage({
             {totalItems === 1
               ? getUiMessage("itemSingular", locale)
               : getUiMessage("itemPlural", locale)}) -{" "}
-            {formatCurrency(totalPrice, currency)}
+            {formatCurrency(totalPrice, currency, locale)}
           </p>
         </button>
       ) : null}

@@ -30,7 +30,7 @@ type MenuItemCardProps = {
 export default function MenuItemCard({
   item,
   locale,
-  currency = "ILS",
+  currency = "USD",
   unavailableLabel,
   mode = "diner",
   isCreationPending = false,
@@ -44,7 +44,7 @@ export default function MenuItemCard({
 }: MenuItemCardProps) {
   const { hasLoadableImage, createImgErrorHandler } = useImageLoadFailure();
   const isDraftItem = item.id.startsWith("temp-");
-  const formattedPrice = formatCurrency(item.base_price, currency);
+  const formattedPrice = formatCurrency(item.base_price, currency, locale);
   const itemName = getLocalizedText(item, "name", locale);
   const itemDescription = getLocalizedText(item, "description", locale);
   const dietaryIcons = parseDietaryIcons(item.metadata);

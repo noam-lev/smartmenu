@@ -55,6 +55,7 @@ class RestaurantStore(Store):
         timezone: str | None | object = ...,
         supported_locales: list[str] | None | object = ...,
         max_languages: int | None = None,
+        currency: str | None | object = ...,
     ) -> dict[str, Any] | None:
         return await self._run(
             self._patch_restaurant_settings_sync,
@@ -66,6 +67,7 @@ class RestaurantStore(Store):
             timezone,
             supported_locales,
             max_languages,
+            currency,
         )
 
     def _patch_restaurant_settings_sync(
@@ -78,6 +80,7 @@ class RestaurantStore(Store):
         timezone: str | None | object = ...,
         supported_locales: list[str] | None | object = ...,
         max_languages: int | None = None,
+        currency: str | None | object = ...,
     ) -> dict[str, Any] | None:
         from core.locales import LanguageLimitError, clean_locale_list, restaurant_languages
         from core.social_links import (
@@ -127,6 +130,11 @@ class RestaurantStore(Store):
                 raise LanguageLimitError(max_languages)
             settings["supported_locales"] = languages
             settings["default_locale"] = default
+        if currency is not ...:
+            if currency is None:
+                settings.pop("currency", None)
+            else:
+                settings["currency"] = str(currency).strip().upper()
         if timezone is not ...:
             if timezone is None:
                 settings.pop("timezone", None)

@@ -291,7 +291,7 @@
             "type": "boolean"
           },
           "currency": {
-            "default": "ILS",
+            "default": "USD",
             "title": "Currency",
             "type": "string"
           },
@@ -1651,6 +1651,17 @@
               }
             ],
             "title": "Banner Url"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
           },
           "default_locale": {
             "anyOf": [
