@@ -114,11 +114,44 @@ def test_user_can_list_only_their_own_open_drafts(client) -> None:
 def test_unpaid_account_gets_two_parses_then_is_stopped(client, stubs) -> None:
     draft_id = _draft(client).json()["id"]
     _upload(client, draft_id)
-    for _ in range(q.UNPAID_PARSES_TOTAL):
+    for _ in range(q.PLAN_LIMITS["free"]["max_scans"]):
         assert _parse_and_wait(client, draft_id)["status"] == "parsed"
     r = _parse_and_wait(client, draft_id)
     assert r.status_code == 429 and r.json()["detail"]["reason"] == "trial_parse_limit"
-    assert stubs["parses"] == q.UNPAID_PARSES_TOTAL
+    assert stubs["parses"] == q.PLAN_LIMITS["free"]["max_scans"]
+
+
+def test_superadmin_scan_limit_is_the_enforced_limit(client, stubs, fake_db) -> None:
+    from db.stores.plan_limits import reset_cache
+
+    reset_cache()
+    fake_db.add("platform_settings", key="plan_limits", value={"free": {"max_scans": 1}})
+    st = client.get("/api/onboarding/status", headers=auth(STRANGER)).json()
+    assert st["parse_limit"] == 1 and st["parse_limit_period"] == "total"
+    draft_id = _draft(client).json()["id"]
+    _upload(client, draft_id)
+    assert _parse_and_wait(client, draft_id)["status"] == "parsed"
+    r = _parse_and_wait(client, draft_id)
+    assert r.status_code == 429 and r.json()["detail"]["reason"] == "trial_parse_limit"
+    reset_cache()
+
+
+def test_paid_account_uses_its_plan_scans_per_day(client, stubs, fake_db) -> None:
+    from db.stores.plan_limits import reset_cache
+
+    reset_cache()
+    fake_db.add("subscriptions", id="sub-A", restaurant_id="rest-A", plan_tier="pro", status="active",
+                created_at="2026-01-01")
+    fake_db.add("platform_settings", key="plan_limits", value={"pro": {"max_scans": 2}})
+    st = client.get("/api/onboarding/status", headers=auth(OWNER_A)).json()
+    assert st["parse_limit"] == 2 and st["parse_limit_period"] == "day"
+    draft_id = _draft(client, who=OWNER_A, slug="second-place").json()["id"]
+    _upload(client, draft_id, who=OWNER_A)
+    for _ in range(2):
+        assert _parse_and_wait(client, draft_id, who=OWNER_A)["status"] == "parsed"
+    r = _parse_and_wait(client, draft_id, who=OWNER_A)
+    assert r.status_code == 429 and r.json()["detail"]["reason"] == "daily_parse_limit"
+    reset_cache()
 
 
 def test_failed_parse_is_refunded(client, stubs, fake_db) -> None:

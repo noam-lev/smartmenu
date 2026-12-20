@@ -11,9 +11,10 @@ import {
 const LABELS: Record<string, string> = {
   max_items: "Items per restaurant",
   max_categories: "Categories per restaurant",
+  max_scans: "Menu scans (free: total, paid: per day)",
 };
 
-/** Small side card: edit the item/category limits per plan. Empty field = code default. */
+/** Small side card: edit the item/category/scan limits per plan. Empty field = code default. */
 export default function PlanLimitsCard() {
   const [data, setData] = useState<PlanLimitsResponse | null>(null);
   const [draft, setDraft] = useState<Record<string, Record<string, string>>>({});

@@ -11,7 +11,7 @@ from supabase import Client
 from core.features import DEFAULT_PLAN_TIER, plan_meets_feature
 from core.menu_schedule import (
     MenuInfo,
-    available_parallel_menus,
+    switchable_menus,
     default_menu,
     is_served_now,
     resolve_active_menu,
@@ -200,8 +200,8 @@ class MenuReadStore(Store):
             update={
                 "parallel_menus": [
                     self._summary(selection, m.id)
-                    for m in available_parallel_menus(infos, now_utc, selection.timezone)
-                    if m.id != chosen.id
+                    for m in switchable_menus(infos, now_utc, selection.timezone)
+                    if m.id not in (chosen.id, active.id)
                 ],
                 "scheduled_menu_slug": active.slug,
                 "scheduled_menu": self._summary(

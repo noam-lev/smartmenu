@@ -37,7 +37,7 @@ def test_defaults_are_finite_for_every_tier():
 
 
 def test_clean_overrides_drops_junk():
-    raw = {"pro": {"max_items": 5, "parses_per_month": 9, "max_categories": 0}, "bogus": {"max_items": 3},
+    raw = {"pro": {"max_items": 5, "bogus_key": 9, "max_categories": 0}, "bogus": {"max_items": 3},
            "free": {"max_items": True}}
     assert clean_limit_overrides(raw) == {"pro": {"max_items": 5}}
     assert effective_limit("pro", "max_items", {"pro": {"max_items": 5}}) == 5

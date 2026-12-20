@@ -9,6 +9,7 @@ from typing import Any
 
 from postgrest.exceptions import APIError
 
+from core.features import tier_level
 from db.mappers import _first
 from db.stores.base import Store
 
@@ -295,11 +296,11 @@ class OnboardingStore(Store):
     def _refund_sync(self, event_id: Any) -> None:
         self._client.table("usage_events").delete().eq("id", event_id).execute()
 
-    async def has_paid_plan(self, user_id: str) -> bool:
-        """True if any restaurant the user owns has an active paid subscription."""
-        return await self._run(self._paid_sync, user_id)
+    async def paid_tier(self, user_id: str) -> str:
+        """Highest tier among the user's owned restaurants with an active paid subscription, else "free"."""
+        return await self._run(self._paid_tier_sync, user_id)
 
-    def _paid_sync(self, user_id: str) -> bool:
+    def _paid_tier_sync(self, user_id: str) -> str:
         owned = (
             self._client.table("restaurant_members")
             .select("restaurant_id")
@@ -309,14 +310,16 @@ class OnboardingStore(Store):
         )
         ids = [r["restaurant_id"] for r in owned.data or [] if r.get("restaurant_id")]
         if not ids:
-            return False
+            return "free"
         subs = (
             self._client.table("subscriptions")
             .select("plan_tier,status")
             .in_("restaurant_id", ids)
             .execute()
         )
-        return any(
-            r.get("status") == "active" and str(r.get("plan_tier") or "free") != "free"
+        tiers = [
+            str(r.get("plan_tier") or "free").strip().lower()
             for r in subs.data or []
-        )
+            if r.get("status") == "active"
+        ]
+        return max(tiers, key=tier_level, default="free")

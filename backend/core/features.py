@@ -40,10 +40,8 @@ def plan_meets_feature(plan_tier: str, feature_name: str) -> bool:
 # --- self-signup quotas (stage 6) ----------------------------------------------------
 TRIAL_DAYS: Final[int] = 30
 NEW_RESTAURANT_NOINDEX_DAYS: Final[int] = 14
-# Menu parses (GPT-4o) per account before any paid plan, in total.
-UNPAID_PARSES_TOTAL: Final[int] = 2
-# After a paid plan: per account per day.
-PAID_PARSES_PER_DAY: Final[int] = 5
+# Menu scans (GPT-4o) per account: the per-plan number is the "max_scans" limit in PLAN_LIMITS
+# (superadmin-editable). On the free tier it is a lifetime total, on paid tiers it is per day.
 PARSES_PER_IP_PER_DAY: Final[int] = 10
 # Cost circuit breaker for the whole platform.
 GLOBAL_PARSES_PER_DAY: Final[int] = 300
@@ -56,11 +54,16 @@ STALE_PARSE_MINUTES: Final[int] = 5
 
 # Per-restaurant limits by tier (enforcement beyond onboarding comes with billing).
 PLAN_LIMITS: Final[dict[str, dict[str, int | None]]] = {
-    "free": {"max_items": 150, "max_categories": 25, "parses_per_month": None, "max_menus": 1},
-    "starter": {"max_items": 300, "max_categories": 40, "parses_per_month": 5, "max_menus": 1},
-    "pro": {"max_items": 1000, "max_categories": 80, "parses_per_month": 15, "max_menus": 1},
-    "enterprise": {"max_items": 3000, "max_categories": 200, "parses_per_month": 30, "max_menus": 10},
+    "free": {"max_scans": 2, "max_items": 150, "max_categories": 25, "max_menus": 1},
+    "starter": {"max_scans": 5, "max_items": 300, "max_categories": 40, "max_menus": 1},
+    "pro": {"max_scans": 10, "max_items": 1000, "max_categories": 80, "max_menus": 1},
+    "enterprise": {"max_scans": 20, "max_items": 3000, "max_categories": 200, "max_menus": 10},
 }
+
+
+def scan_period(plan_tier: str) -> str:
+    """"total" (lifetime) on the free tier, "day" on paid tiers."""
+    return "total" if tier_level(plan_tier) == 0 else "day"
 
 
 def max_menus_for_tier(plan_tier: str) -> int:
@@ -72,7 +75,7 @@ def max_menus_for_tier(plan_tier: str) -> int:
 # --- limits the superadmin can change at runtime ---------------------------------------
 # Stored as overrides of PLAN_LIMITS in platform_settings (key "plan_limits"); the code values
 # above are the defaults when nothing is stored. Only limits that are actually enforced.
-EDITABLE_LIMITS: Final[tuple[str, ...]] = ("max_items", "max_categories")
+EDITABLE_LIMITS: Final[tuple[str, ...]] = ("max_items", "max_categories", "max_scans")
 MAX_LIMIT_VALUE: Final[int] = 100_000
 
 

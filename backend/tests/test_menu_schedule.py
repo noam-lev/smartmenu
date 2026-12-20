@@ -11,6 +11,7 @@ from core.menu_schedule import (
     MenuInfo,
     ScheduleError,
     available_parallel_menus,
+    switchable_menus,
     is_served_now,
     normalize_schedule,
     resolve_active_menu,
@@ -219,3 +220,15 @@ def test_policy_functions():
     assert menu_policy.pick_on_gap(None) is None
     assert menu_policy.pick_when_empty(a, None) is a
     assert menu_policy.pick_when_empty(a, b) is b
+
+
+def test_overlapping_all_day_rotation_menus_are_both_chips():
+    all_day = sched(([0, 1, 2, 3, 4, 5, 6], "00:00", "00:00"))
+    menus = [
+        menu("main", default=True, schedule=all_day, order=0),
+        menu("second", schedule=all_day, order=1),
+        menu("drinks", kind="parallel", order=2),
+        menu("later", schedule=sched(([1], "20:00", "23:00")), order=3),
+    ]
+    assert resolve_active_menu(menus, at_local(13), TZ).id == "main"
+    assert [m.id for m in switchable_menus(menus, at_local(13), TZ)] == ["main", "second", "drinks"]
