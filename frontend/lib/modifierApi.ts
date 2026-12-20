@@ -154,31 +154,41 @@ export async function detachModifierGroup(
   }
 }
 
-/** Build API name + translations from bilingual name fields. */
+/** Name per language code, as typed in the editor. */
+export type ModifierNames = Partial<Record<Locale, string>>;
+
+/**
+ * Build API name + translations from the per-language name fields. The base `name` follows the
+ * restaurant's default language, then the first filled language in `languages` order.
+ */
 export function buildModifierNamePayload(
-  nameHe: string,
-  nameEn: string,
+  names: ModifierNames,
+  languages: Locale[],
   defaultLocale: Locale,
 ): { name: string; translations: TranslationsMap } {
-  const he = nameHe.trim();
-  const en = nameEn.trim();
   const translations: TranslationsMap = {};
-  if (he) {
-    translations.he = { name: he };
-  }
-  if (en) {
-    translations.en = { name: en };
+  const clean: ModifierNames = {};
+  for (const code of languages) {
+    const value = (names[code] ?? "").trim();
+    if (value) {
+      clean[code] = value;
+      translations[code] = { name: value };
+    }
   }
   const name =
-    defaultLocale === "he" ? he || en : en || he;
+    clean[defaultLocale] ?? languages.map((code) => clean[code]).find(Boolean) ?? "";
   return { name, translations };
 }
 
 export function readModifierNameFields(
   group: { name: string; translations?: TranslationsMap },
-): { nameHe: string; nameEn: string } {
-  return {
-    nameHe: group.translations?.he?.name?.trim() || group.name,
-    nameEn: group.translations?.en?.name?.trim() || group.name,
-  };
+  languages: Locale[],
+  defaultLocale: Locale,
+): ModifierNames {
+  const out: ModifierNames = {};
+  for (const code of languages) {
+    const translated = group.translations?.[code]?.name?.trim();
+    out[code] = translated || (code === defaultLocale ? group.name : "");
+  }
+  return out;
 }
