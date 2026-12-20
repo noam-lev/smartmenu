@@ -691,14 +691,14 @@ export function TafritoLandingPage({ initialLocale }: { initialLocale: LandingLo
       <main className="pt-20">
         <section className="flex min-h-[calc(100vh-80px)] flex-col items-center bg-kraft lg:flex-row">
           <div className="relative z-10 mx-auto flex w-full max-w-[1400px] flex-col items-center justify-between ps-8 pe-8 lg:flex-row lg:ps-12 lg:pe-12">
-            <div className="flex w-full flex-col items-start py-16 lg:w-[45%] lg:py-24">
-              <h1 className="text-5xl font-black leading-tight text-espresso sm:text-6xl lg:text-7xl">
+            <div className="flex w-full flex-col items-start py-10 lg:w-[45%] lg:py-14">
+              <h1 className="text-5xl font-bold leading-tight text-espresso sm:text-6xl lg:text-7xl">
                 {renderHeroTitle(t.heroTitle)}
               </h1>
-              <div className="mt-8 max-w-md border-s-4 border-espresso/20 ps-6">
+              <div className="mt-6 max-w-md">
                 <p className="text-lg font-medium leading-snug text-warm-brown">{t.heroSubtitle}</p>
               </div>
-              <a href={`/start?lang=${locale}`} className="mt-12 cursor-pointer rounded-sm bg-fresh-green py-4 ps-10 pe-10 text-sm font-bold uppercase tracking-tight text-kraft transition hover:bg-fresh-green/90 active:translate-y-px inline-block text-center">
+              <a href={`/start?lang=${locale}`} className="mt-10 cursor-pointer rounded-sm bg-fresh-green py-4 ps-10 pe-10 text-base font-semibold tracking-tight text-kraft transition hover:bg-fresh-green/90 active:translate-y-px inline-block text-center">
                 {t.heroCta}
               </a>
             </div>
@@ -706,8 +706,7 @@ export function TafritoLandingPage({ initialLocale }: { initialLocale: LandingLo
             <div className="flex w-full items-center justify-center pb-16 pt-10 sm:pb-20 sm:pt-8 lg:w-[45%] lg:pb-24 lg:pt-16">
               <div className="hero-phone-anchor-scene relative flex w-full max-w-sm items-center justify-center">
                 <div className="pointer-events-none absolute inset-0 flex items-center justify-center" aria-hidden>
-                  <div className="absolute h-[min(72vw,18rem)] w-[min(72vw,18rem)] rounded-full bg-warm-gold/20 blur-3xl md:h-[min(88vw,26rem)] md:w-[min(88vw,26rem)]" />
-                  <div className="absolute h-[min(56vw,14rem)] w-[min(44vw,12rem)] -translate-y-6 rounded-[50%] bg-fresh-green/10 blur-2xl md:h-[min(72vw,20rem)] md:w-[min(56vw,16rem)]" />
+                  <div className="absolute bottom-0 h-5 w-[78%] rounded-[50%] bg-espresso/15 blur-md" />
                 </div>
                 <img
                   src="/lp/chef-point.webp"
