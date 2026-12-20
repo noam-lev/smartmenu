@@ -137,6 +137,27 @@ async def verify_restaurant_access(
     user_id: str = Depends(get_current_user),
     accounts: AccountStore = Depends(get_accounts),
 ) -> RestaurantAccessContext:
+    return await _verify_access(restaurant_slug, request, user_id, accounts, allow_locked=False)
+
+
+async def verify_billing_access(
+    restaurant_slug: str,
+    request: Request,
+    user_id: str = Depends(get_current_user),
+    accounts: AccountStore = Depends(get_accounts),
+) -> RestaurantAccessContext:
+    """Like verify_restaurant_access, but still allowed once the trial ended (that is when owners pay)."""
+    return await _verify_access(restaurant_slug, request, user_id, accounts, allow_locked=True)
+
+
+async def _verify_access(
+    restaurant_slug: str,
+    request: Request,
+    user_id: str,
+    accounts: AccountStore,
+    *,
+    allow_locked: bool,
+) -> RestaurantAccessContext:
     restaurant_id = await accounts.restaurant_id_by_slug(restaurant_slug)
     if not restaurant_id:
         raise HTTPException(
@@ -171,7 +192,7 @@ async def verify_restaurant_access(
 
     sub_status, sub_tier = (
         await accounts.subscription_status(restaurant_id)
-        if request.method not in ("GET", "HEAD", "OPTIONS")
+        if request.method not in ("GET", "HEAD", "OPTIONS") and not allow_locked
         else ("", "")
     )
     # Only unpaid (free-plan) restaurants whose trial ended are locked; any paid plan never is.

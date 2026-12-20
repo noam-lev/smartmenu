@@ -79,6 +79,11 @@ class Settings:
         # POLAR_PRODUCT_IDS: {"starter": {"month": "<id>", "year": "<id>"}, "pro": {...}, "enterprise": {...}}
         self.polar_webhook_secret = os.getenv("POLAR_WEBHOOK_SECRET", "")
         self.polar_product_ids = os.getenv("POLAR_PRODUCT_IDS", "")
+        # Token for the Polar API; POLAR_SERVER is "sandbox" or "production" (default).
+        self.polar_access_token = os.getenv("POLAR_ACCESS_TOKEN", "")
+        self.polar_server = os.getenv("POLAR_SERVER", "production").strip().lower()
+        # Where Polar sends owners back after paying / leaving the portal (the web app origin).
+        self.app_url = os.getenv("APP_URL", os.getenv("LEAD_SITE_URL", "https://tafrito.com")).rstrip("/")
         # Sender for signup emails; must be on a domain verified in Resend.
         self.signup_from_email = os.getenv("SIGNUP_FROM_EMAIL", "Tafrito <no-reply@tafrito.com>")
 
