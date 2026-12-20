@@ -27,11 +27,14 @@ import {
   translateDraft,
   uploadDraftImages,
   type Draft,
+  type DraftMenu,
+  menuLanguages,
   type OnboardingStatus,
   type PublishResult,
 } from "../../lib/onboardingApi";
-import type { ParsedMenu } from "../../lib/superadminApi";
-import ParsedMenuEditor from "../ParsedMenuEditor";
+import { LOCALE_CODES, localeNativeName } from "../../lib/locales";
+import type { Locale } from "../../types/menu";
+import DraftMenuEditor from "../DraftMenuEditor";
 import AuthPanel from "./AuthPanel";
 import DeleteDraft from "./DeleteDraft";
 
@@ -75,13 +78,13 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
   const [slugEditing, setSlugEditing] = useState(false);
   const [slugHint, setSlugHint] = useState<string | null>(null);
   const [fallbackSlug] = useState(() => `menu-${Math.random().toString(36).slice(2, 6)}`);
-  const [localeChoice, setLocaleChoice] = useState<"he" | "en" | null>(null);
+  const [localeChoice, setLocaleChoice] = useState<Locale | null>(null);
   const [currencyChoice, setCurrencyChoice] = useState<string | null>(null);
   // Defaults follow the visitor's language until they choose otherwise.
-  const locale = localeChoice ?? lang;
+  const locale: Locale = localeChoice ?? lang;
   const currency = currencyChoice ?? (lang === "he" ? "ILS" : "USD");
   const slug = slugOverride ?? (slugFromName(name) || fallbackSlug);
-  const [dual, setDual] = useState(false);
+  const [extraLocale, setExtraLocale] = useState<Locale | "">("");
   const [terms, setTerms] = useState(false);
   // photos
   const [files, setFiles] = useState<File[]>([]);
@@ -206,7 +209,7 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
   const manualMenu = () =>
     guarded(async () => {
       if (!draft) return;
-      const empty: ParsedMenu = { categories: [{ name_he: "", name_en: "", items: [{ name_he: "", name_en: "", description_he: null, description_en: null, base_price: 0 }] }] };
+      const empty: DraftMenu = { categories: [{ name: "", translations: {}, items: [{ name: "", description: null, base_price: 0, translations: {} }] }] };
       setDraft(await patchDraft(draft.id, { parsed_menu: empty }));
       setDraft((d) => (d ? { ...d, status: "parsed" } : d));
     });
@@ -235,7 +238,7 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
     if (menuJson === lastSaved.current) return;
     const timer = setTimeout(() => {
       setSaveState("saving");
-      patchDraft(draftIdForSave, { parsed_menu: JSON.parse(menuJson) as ParsedMenu })
+      patchDraft(draftIdForSave, { parsed_menu: JSON.parse(menuJson) as DraftMenu })
         .then(() => {
           lastSaved.current = menuJson;
           setSaveState("saved");
@@ -245,25 +248,33 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
     return () => clearTimeout(timer);
   }, [menuJson, draftIdForSave]);
 
-  const saveMenu = (menu: ParsedMenu) => setDraft((d) => (d ? { ...d, parsed_menu: menu } : d));
+  const saveMenu = (menu: DraftMenu) => setDraft((d) => (d ? { ...d, parsed_menu: menu } : d));
 
   const addTranslation = () =>
     guarded(async () => {
       if (!draft) return;
+      if (!extraLocale) return;
       await patchDraft(draft.id, { parsed_menu: draft.parsed_menu ?? undefined });
-      setDraft(await translateDraft(draft.id));
-      setDual(true);
+      setDraft(await translateDraft(draft.id, extraLocale));
+      setExtraLocale("");
     });
 
   const publish = () =>
     guarded(async () => {
       if (!draft?.parsed_menu) return;
-      const clean: ParsedMenu = {
+      const filled = (text: string, translations: Partial<Record<Locale, { name: string }>>) =>
+        text.trim() || Object.values(translations).find((x) => x?.name?.trim())?.name.trim() || "";
+      const clean: DraftMenu = {
         banner_image_url: draft.parsed_menu.banner_image_url ?? null,
         categories: draft.parsed_menu.categories
-          .map((c) => ({ ...c, items: c.items.filter((i) => i.name_he.trim() || i.name_en.trim()).map((i) => ({ ...i, name_he: i.name_he.trim() || i.name_en.trim() })) }))
-          .filter((c) => (c.name_he.trim() || c.name_en.trim()) && c.items.length)
-          .map((c) => ({ ...c, name_he: c.name_he.trim() || c.name_en.trim() })),
+          .map((c) => ({
+            ...c,
+            name: filled(c.name, c.translations),
+            items: c.items
+              .filter((i) => filled(i.name, i.translations))
+              .map((i) => ({ ...i, name: filled(i.name, i.translations) })),
+          }))
+          .filter((c) => c.name && c.items.length),
       };
       if (!clean.categories.length) throw new Error(t.addCategoryFirst);
       await patchDraft(draft.id, { parsed_menu: clean });
@@ -394,9 +405,8 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
             <div className="grid grid-cols-2 gap-3">
               <label className="block text-sm font-medium text-warm-brown">
                 {t.menuLanguage}
-                <select value={locale} onChange={(e) => setLocaleChoice(e.target.value as "he" | "en")} className={`${input} mt-1`}>
-                  <option value="en">English</option>
-                  <option value="he">עברית (Hebrew)</option>
+                <select value={locale} onChange={(e) => setLocaleChoice(e.target.value as Locale)} className={`${input} mt-1`}>
+                  {LOCALE_CODES.map((code) => <option key={code} value={code}>{localeNativeName(code)}</option>)}
                 </select>
               </label>
               <label className="block text-sm font-medium text-warm-brown">
@@ -481,12 +491,13 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
                 onChange={(u) => saveMenu({ ...draft.parsed_menu!, banner_image_url: u })}
               />
             )}
-            <ParsedMenuEditor
+            <DraftMenuEditor
               menu={draft.parsed_menu}
               onChange={saveMenu}
               onUploadImage={uploadMedia}
               lang={lang}
-              fields={dual ? "both" : draft.default_locale}
+              source={draft.default_locale}
+              languages={menuLanguages(draft.parsed_menu, draft.default_locale)}
               currencySymbol={CURRENCY_SYMBOLS[draft.currency] ?? draft.currency}
             />
             <p className="text-xs text-[#795548]" role="status">
@@ -500,11 +511,24 @@ export default function StartWizard({ draftId }: { draftId?: string }) {
               </ul>
             </div>
             <div className="flex flex-wrap items-center justify-between gap-3">
-              {dual ? <span /> : (
+              {menuLanguages(draft.parsed_menu, draft.default_locale).length >= 2 ? <span /> : (
                 <div>
-                  <button type="button" onClick={() => void addTranslation()} disabled={busy} className={secondary}>
-                    {busy ? t.translating : t.addLanguage(t.languageName[draft.default_locale === "he" ? "en" : "he"])}
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <select
+                      aria-label={t.translateTo}
+                      value={extraLocale}
+                      onChange={(e) => setExtraLocale(e.target.value as Locale | "")}
+                      className={`${input} w-auto`}
+                    >
+                      <option value="">{t.translateTo}</option>
+                      {LOCALE_CODES.filter((code) => code !== draft.default_locale).map((code) => (
+                        <option key={code} value={code}>{localeNativeName(code)}</option>
+                      ))}
+                    </select>
+                    <button type="button" onClick={() => void addTranslation()} disabled={busy || !extraLocale} className={secondary}>
+                      {busy ? t.translating : extraLocale ? t.addLanguage(localeNativeName(extraLocale)) : t.translateTo}
+                    </button>
+                  </div>
                   <p className="mt-1 text-xs text-[#795548]">{t.translateHelp}</p>
                 </div>
               )}

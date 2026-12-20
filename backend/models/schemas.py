@@ -334,6 +334,25 @@ class ParsedMenu(BaseModel):
     categories: list[ParsedCategory] = Field(default_factory=list)
 
 
+class SourceItem(BaseModel):
+    """A scanned dish in one language (the draft's source language); other languages come later."""
+
+    name: str
+    description: str | None = None
+    base_price: float
+
+
+class SourceCategory(BaseModel):
+    name: str
+    items: list[SourceItem] = Field(default_factory=list)
+
+
+class SourceMenu(BaseModel):
+    """What the scan and the translation return: a single-language menu."""
+
+    categories: list[SourceCategory] = Field(default_factory=list)
+
+
 class MenuItemTranslationResult(BaseModel):
     name: str
     description: str = ""
