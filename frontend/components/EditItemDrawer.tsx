@@ -59,6 +59,8 @@ export type EditItemDrawerProps = {
   categoryId?: string | null;
   /** Canonical locale stored in DB `name` / `description`; other locales live under `translations`. */
   restaurantDefaultLocale?: Locale;
+  /** The restaurant's currency code. */
+  currency?: string;
   supportedLocales?: Locale[];
   /** Flat list of menu items (e.g. for upsell offer picker). */
   allMenuItems?: MenuItem[];
@@ -171,6 +173,7 @@ export default function EditItemDrawer({
   categoryId = null,
   restaurantDefaultLocale = "en",
   supportedLocales = [],
+  currency = "USD",
   allMenuItems = [],
   onRefreshMenu,
   isOpen,
@@ -649,6 +652,7 @@ export default function EditItemDrawer({
                   attachedGroups={item.modifier_groups ?? []}
                   restaurantDefaultLocale={restaurantDefaultLocale}
                   supportedLocales={supportedLocales}
+                  currency={currency}
                   locale={locale}
                   isRtl={isRtl}
                   onRefreshMenu={onRefreshMenu}

@@ -192,6 +192,7 @@ class SupabaseDAL(Store, MenuRepository):
         timezone: str | None | object = ...,
         supported_locales: list[str] | None | object = ...,
         max_languages: int | None = None,
+        currency: str | None | object = ...,
     ) -> dict[str, Any] | None:
         return await self._restaurants.patch_settings(
             restaurant_id,
@@ -202,4 +203,5 @@ class SupabaseDAL(Store, MenuRepository):
             timezone=timezone,
             supported_locales=supported_locales,
             max_languages=max_languages,
+            currency=currency,
         )

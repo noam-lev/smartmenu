@@ -47,6 +47,7 @@ import { updateRestaurantSocialLinks } from "../../lib/menuApi";
 import SocialLinksEditor from "../SocialLinksEditor";
 
 import OwnerDefaultLanguageSetting from "./OwnerDefaultLanguageSetting";
+import OwnerCurrencySetting from "./OwnerCurrencySetting";
 
 import { useLockBodyScroll } from "../../hooks/useLockBodyScroll";
 
@@ -54,7 +55,7 @@ import { useLockBodyScroll } from "../../hooks/useLockBodyScroll";
 
 type OwnerDrawerSection = "menus" | "social-links" | "settings";
 
-type SettingsPanel = "default-language" | null;
+type SettingsPanel = "default-language" | "currency" | null;
 
 
 
@@ -372,9 +373,43 @@ export default function OwnerDrawer({
 
               />
 
+            ) : settingsPanel === "currency" ? (
+
+              <OwnerCurrencySetting
+
+                locale={locale}
+
+                restaurantSlug={currentSlug}
+
+                currency={menuPayload.restaurant.currency || "USD"}
+
+                onSaved={onSettingsSaved}
+
+              />
+
             ) : (
 
               <nav className="flex flex-col gap-1 p-3">
+
+                <button
+
+                  type="button"
+
+                  onClick={() => setSettingsPanel("currency")}
+
+                  className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-start text-sm font-medium text-zinc-800 hover:bg-zinc-100"
+
+                >
+
+                  <span className="flex h-5 w-5 shrink-0 items-center justify-center text-xs font-bold text-zinc-600">
+
+                    $
+
+                  </span>
+
+                  {getUiMessage("ownerSettingsCurrency", locale)}
+
+                </button>
 
                 <button
 

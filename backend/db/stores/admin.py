@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from core.currencies import DEFAULT_CURRENCY
 from db.mappers import _first
 from db.stores.base import Store
 from db.stores.onboarding import RESERVED_SLUGS, CreateFailed, OnboardingStore
@@ -290,7 +291,7 @@ class AdminStore(Store):
                 "is_active": bool(restaurant.get("is_active")),
                 "created_at": restaurant.get("created_at"),
                 "theme_color": str(settings.get("theme_color") or "#111827"),
-                "currency": str(settings.get("currency") or "ILS"),
+                "currency": str(settings.get("currency") or DEFAULT_CURRENCY),
                 "default_locale": settings.get("default_locale"),
                 "translations": settings.get("translations"),
                 "banner_image_url": settings.get("banner_image_url"),

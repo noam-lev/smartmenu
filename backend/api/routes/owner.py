@@ -19,6 +19,7 @@ from db.repository import MenuRepository
 from db.stores.accounts import AccountStore
 from db.stores.menus import MenuStore
 from db.stores.plan_limits import PlanLimitsStore
+from core.currencies import normalize_currency
 from core.locales import (
     SUPPORTED_LOCALES,
     LanguageLimitError,
@@ -251,6 +252,7 @@ class RestaurantPatchPayload(BaseModel):
     social_links: dict[str, str | None] | None = None
     default_locale: str | None = None
     supported_locales: list[str] | None = None
+    currency: str | None = None
     timezone: str | None = None  # IANA name, e.g. "Asia/Jerusalem"; null resets to the default
 
     @field_validator("timezone")
@@ -272,6 +274,16 @@ class RestaurantPatchPayload(BaseModel):
         if low not in _ALLOWED_RESTAURANT_LOCALES:
             raise ValueError("default_locale is not a supported language.")
         return low
+
+    @field_validator("currency")
+    @classmethod
+    def validate_currency(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        code = normalize_currency(value)
+        if code is None:
+            raise ValueError("currency is not a supported currency.")
+        return code
 
     @field_validator("supported_locales")
     @classmethod
@@ -601,6 +613,7 @@ async def patch_restaurant(
     default_locale = patch_fields.get("default_locale", ...)
     timezone = patch_fields.get("timezone", ...)
     supported_locales = patch_fields.get("supported_locales", ...)
+    currency = patch_fields.get("currency", ...)
     max_languages = (
         None
         if access.get("role") == "superadmin"
@@ -616,6 +629,7 @@ async def patch_restaurant(
             timezone=timezone,
             supported_locales=supported_locales,
             max_languages=max_languages,
+            currency=currency,
         )
     except LanguageLimitError as exc:
         raise HTTPException(

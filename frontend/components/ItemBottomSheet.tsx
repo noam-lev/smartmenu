@@ -71,29 +71,29 @@ function groupRequirementHint(group: ModifierGroup, locale: Locale): string {
   });
 }
 
-function formatExtraPrice(priceDelta: number, locale: Locale): string | null {
+function formatExtraPrice(priceDelta: number, locale: Locale, currency: string): string | null {
   if (!Number.isFinite(priceDelta) || priceDelta <= 0) {
     return null;
   }
-  const amount =
-    priceDelta % 1 === 0 ? String(Math.round(priceDelta)) : String(priceDelta);
-  return getUiTemplate("dinerModifierExtraPrice", locale, { amount });
+  return `+${formatCurrency(priceDelta, currency, locale)}`;
 }
 
 function ModifierOptionControl({
   option,
   locale,
+  currency,
   isSelected,
   controlType,
   onSelect,
 }: {
   option: { id: string; name: string; price_delta: number };
   locale: Locale;
+  currency: string;
   isSelected: boolean;
   controlType: "radio" | "checkbox";
   onSelect: () => void;
 }) {
-  const extra = formatExtraPrice(option.price_delta, locale);
+  const extra = formatExtraPrice(option.price_delta, locale, currency);
 
   return (
     <button
@@ -144,12 +144,14 @@ function ModifierOptionControl({
 function ModifierGroupsSection({
   groups,
   locale,
+  currency,
   isRtl,
   selection,
   onSelectionChange,
 }: {
   groups: ModifierGroup[];
   locale: Locale;
+  currency: string;
   isRtl: boolean;
   selection: ModifierSelectionState;
   onSelectionChange: (next: ModifierSelectionState) => void;
@@ -189,6 +191,7 @@ function ModifierGroupsSection({
                   <ModifierOptionControl
                     option={option}
                     locale={locale}
+                    currency={currency}
                     isSelected={selectedIds.has(option.id)}
                     controlType={radio ? "radio" : "checkbox"}
                     onSelect={() => {
@@ -214,7 +217,7 @@ export default function ItemBottomSheet({
   isUpsellStep,
   quantity,
   locale,
-  currency = "ILS",
+  currency = "USD",
   upsellRule,
   labels,
   onClose,
@@ -346,6 +349,7 @@ export default function ItemBottomSheet({
               <ModifierGroupsSection
                 groups={modifierGroups}
                 locale={locale}
+                currency={currency}
                 isRtl={isRtl}
                 selection={modifierSelection}
                 onSelectionChange={setModifierSelection}
@@ -384,7 +388,7 @@ export default function ItemBottomSheet({
               >
                 <span>{labels.addToOrder}</span>
                 <span className="tabular-nums opacity-90">
-                  {formatCurrency(orderTotal, currency)}
+                  {formatCurrency(orderTotal, currency, locale)}
                 </span>
               </button>
             </div>
@@ -414,7 +418,7 @@ export default function ItemBottomSheet({
               <div>
                 <p className="text-sm font-semibold text-zinc-900">{upsellItemName}</p>
                 <p className="text-sm text-zinc-500">
-                  {formatCurrency(upsellPrice, currency)}
+                  {formatCurrency(upsellPrice, currency, locale)}
                 </p>
               </div>
             </div>
@@ -432,7 +436,7 @@ export default function ItemBottomSheet({
                 onClick={() => onUpsellDecision(true)}
                 className="rounded-2xl bg-zinc-900 px-4 py-3 text-sm font-semibold text-white active:scale-[0.99]"
               >
-                {labels.add} {formatCurrency(upsellPrice, currency)}
+                {labels.add} {formatCurrency(upsellPrice, currency, locale)}
               </button>
             </div>
           </div>

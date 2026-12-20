@@ -16,6 +16,7 @@ import {
   type ModifierNames,
   type ModifierOptionInput,
 } from "../lib/modifierApi";
+import { currencySymbol } from "../lib/currencies";
 import { localeNativeName } from "../lib/locales";
 import { getLocalizedText, getUiMessage, getUiTemplate, isRtlLocale } from "../utils/i18n";
 
@@ -196,6 +197,8 @@ export type ModifiersTabProps = {
   restaurantDefaultLocale: Locale;
   /** The restaurant's languages (default first); one name input is shown per language. */
   supportedLocales: Locale[];
+  /** The restaurant's currency code (symbol shown next to extra prices). */
+  currency?: string;
   locale: Locale;
   isRtl: boolean;
   onRefreshMenu: () => Promise<void>;
@@ -356,6 +359,7 @@ function RequirementRulesSection({
 function OptionRow({
   opt,
   languages,
+  currencySymbol,
   locale,
   canRemove,
   onUpdate,
@@ -363,6 +367,7 @@ function OptionRow({
 }: {
   opt: OptionDraft;
   languages: Locale[];
+  currencySymbol: string;
   locale: Locale;
   canRemove: boolean;
   onUpdate: (patch: Partial<OptionDraft>) => void;
@@ -386,7 +391,7 @@ function OptionRow({
           />
         ))}
         <div className="flex w-full shrink-0 items-center gap-1 sm:w-24">
-          <span className="text-xs font-medium text-zinc-400">+₪</span>
+          <span className="text-xs font-medium text-zinc-400">+{currencySymbol}</span>
           <input
             type="number"
             step="any"
@@ -442,12 +447,14 @@ function GroupFormFields({
   draft,
   setDraft,
   languages,
+  currencySymbol,
   locale,
   idPrefix,
 }: {
   draft: GroupDraft;
   setDraft: React.Dispatch<React.SetStateAction<GroupDraft>>;
   languages: Locale[];
+  currencySymbol: string;
   locale: Locale;
   idPrefix: string;
 }) {
@@ -508,6 +515,7 @@ function GroupFormFields({
               key={opt.id ?? `new-${index}`}
               opt={opt}
               languages={languages}
+              currencySymbol={currencySymbol}
               locale={locale}
               canRemove={draft.options.length > 1}
               onUpdate={(patch) => updateOption(index, patch)}
@@ -579,10 +587,12 @@ export default function ModifiersTab({
   attachedGroups,
   restaurantDefaultLocale,
   supportedLocales,
+  currency = "USD",
   locale,
   isRtl,
   onRefreshMenu,
 }: ModifiersTabProps) {
+  const symbol = currencySymbol(currency, locale);
   const languages = useMemo(
     () =>
       supportedLocales.includes(restaurantDefaultLocale)
@@ -832,6 +842,7 @@ export default function ModifiersTab({
           </p>
           <GroupFormFields
             languages={languages}
+            currencySymbol={symbol}
             draft={editDraft}
             setDraft={setEditDraft}
             locale={locale}
@@ -974,6 +985,7 @@ export default function ModifiersTab({
             </div>
             <GroupFormFields
               languages={languages}
+            currencySymbol={symbol}
               draft={createDraft}
               setDraft={setCreateDraft}
               locale={locale}

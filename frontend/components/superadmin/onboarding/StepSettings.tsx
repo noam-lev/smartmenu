@@ -1,13 +1,9 @@
 "use client";
 
+import { CURRENCY_CODES, currencyLabel } from "../../../lib/currencies";
 import type { StepProps } from "./types";
 
-const CURRENCIES = [
-  { value: "ILS", label: "Shekel (₪)" },
-  { value: "USD", label: "Dollar ($)" },
-  { value: "EUR", label: "Euro (€)" },
-  { value: "HUF", label: "Forint (Ft)" },
-] as const;
+const CURRENCIES = CURRENCY_CODES.map((c) => ({ value: c, label: currencyLabel(c) }));
 
 const LOCALES = [
   { value: "he", label: "Hebrew (he)" },
