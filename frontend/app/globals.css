@@ -332,3 +332,31 @@ body {
 @media (min-width: 1024px) {
   [dir="ltr"] .hero-phone-anchor-scene { --hero-rest-offset-x: -130px; }
 }
+
+/* Cookie consent banner */
+@keyframes tf-consent-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes tf-cookie-wobble {
+  0%,
+  100% {
+    transform: rotate(-6deg);
+  }
+  50% {
+    transform: rotate(6deg) translateY(-3px);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .tf-cookie-wobble {
+    animation: tf-cookie-wobble 3.2s ease-in-out infinite;
+  }
+}

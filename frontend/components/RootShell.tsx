@@ -1,7 +1,7 @@
-import { Analytics } from "@vercel/analytics/next";
-import { SpeedInsights } from "@vercel/speed-insights/next";
 import { Assistant, Geist_Mono } from "next/font/google";
 import "../app/globals.css";
+import ConsentAnalytics from "./consent/ConsentAnalytics";
+import CookieConsent from "./consent/CookieConsent";
 
 const assistant = Assistant({
   variable: "--font-assistant",
@@ -28,8 +28,8 @@ export function RootShell({
     >
       <body className="min-h-[100dvh] flex flex-col font-sans tracking-tight leading-snug">
         {children}
-        <Analytics />
-        <SpeedInsights />
+        <ConsentAnalytics />
+        <CookieConsent />
       </body>
     </html>
   );

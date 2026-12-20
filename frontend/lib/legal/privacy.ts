@@ -36,7 +36,7 @@ export const PRIVACY_HE: Section[] = [
     `למימוש זכויות פנו אלינו: ${L.email}. נשיב בתוך 30 יום.`,
   ]},
   { h: "8. עוגיות ואחסון מקומי", p: [
-    "אנחנו משתמשים בעוגיות ואחסון מקומי הכרחיים בלבד, לצורך התחברות וזיכרון העדפת שפה. איננו משתמשים בעוגיות פרסום או מעקב. Cloudflare Turnstile עשוי להציב אותות טכניים לזיהוי בוטים.",
+    "אנחנו משתמשים בעוגיות ואחסון מקומי הכרחיים, לצורך התחברות, זיכרון העדפת שפה ועגלת הקניות. איננו משתמשים בעוגיות פרסום או מעקב. Cloudflare Turnstile עשוי להציב אותות טכניים לזיהוי בוטים. סטטיסטיקה אנונימית של ביקורים ומהירות טעינה (Vercel Analytics ו-Speed Insights) נטענת רק אם אישרת זאת, וניתן לשנות את הבחירה בכל עת דרך \"הגדרות עוגיות\" בתחתית העמוד.",
   ]},
   { h: "9. אבטחה", p: [
     "אנחנו נוקטים אמצעים סבירים: הצפנה בתעבורה, הרשאות לפי חשבון והפרדה בין מסעדות. אין מערכת חסינה לחלוטין. במקרה של אירוע אבטחה נודיע לפי הדין.",
@@ -84,7 +84,7 @@ export const PRIVACY_EN: Section[] = [
     `To exercise your rights contact ${L.email}. We respond within 30 days.`,
   ]},
   { h: "8. Cookies and local storage", p: [
-    "We use only strictly necessary cookies and local storage, for sign-in and remembering your language. We use no advertising or tracking cookies. Cloudflare Turnstile may set technical signals to detect bots.",
+    "We use strictly necessary cookies and local storage, for sign-in, remembering your language and your cart. We use no advertising or tracking cookies. Cloudflare Turnstile may set technical signals to detect bots. Anonymous statistics on visits and page speed (Vercel Analytics and Speed Insights) load only if you accept them, and you can change your choice at any time via \"Cookie settings\" at the bottom of the page.",
   ]},
   { h: "9. Security", p: [
     "We take reasonable measures: encryption in transit, per-account permissions and separation between restaurants. No system is perfectly secure. We will notify of security incidents as the law requires.",

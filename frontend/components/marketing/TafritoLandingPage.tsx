@@ -3,6 +3,7 @@
 import { useState, useEffect, useLayoutEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { Miriam_Libre } from "next/font/google";
+import CookieSettingsLink from "../consent/CookieSettingsLink";
 import { Languages, Menu, Palette, Play, SlidersHorizontal, Smartphone, TrendingUp, Zap } from "lucide-react";
 import type { LandingLocale } from "./landingDictionary";
 import { landingCopy } from "./landingDictionary";
@@ -1047,6 +1048,7 @@ export function TafritoLandingPage({ initialLocale }: { initialLocale: LandingLo
           <nav className="flex gap-6 text-xs font-medium tracking-tight">
             <a href="/terms" className="hover:text-kraft">{t.footerTerms}</a>
             <a href="/privacy" className="hover:text-kraft">{t.footerPrivacy}</a>
+            <CookieSettingsLink className="hover:text-kraft" />
           </nav>
           <p className="text-xs font-medium tracking-tight">
             © {new Date().getFullYear()} — בנוי למסעדנים שאוהבים לארח.

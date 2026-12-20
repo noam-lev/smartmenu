@@ -1,4 +1,5 @@
 import Link from "next/link";
+import CookieSettingsLink from "../consent/CookieSettingsLink";
 import { LEGAL } from "../../lib/legal/config";
 import type { Section } from "../../lib/legal/terms";
 
@@ -36,6 +37,9 @@ export default function LegalPage({
           </section>
         ))}
       </div>
+      <p className="mt-10 border-t border-zinc-200 pt-4 text-sm">
+        <CookieSettingsLink lang={lang} className="text-zinc-500 underline hover:text-zinc-900" />
+      </p>
     </main>
   );
 }
