@@ -18,6 +18,7 @@ export type OwnerMenuRow = {
 };
 
 export type OwnerMenusList = {
+  restaurant_id: string;
   menus: OwnerMenuRow[];
   /** The plan includes several menus (enterprise). */
   multi_menu: boolean;
