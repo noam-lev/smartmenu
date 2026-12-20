@@ -1,8 +1,8 @@
-from functools import lru_cache
 import logging
+from functools import lru_cache
 from typing import TypedDict
 
-from fastapi import Depends, Header, HTTPException, status
+from fastapi import Depends, Header, HTTPException, Request, status
 from supabase import Client, create_client
 
 from core.config import get_settings
@@ -13,6 +13,7 @@ from core.features import (
 )
 from db.repository import MenuRepository
 from db.stores.accounts import AccountStore
+from db.stores.menus import MenuStore
 from db.stores.base import Store
 from db.supabase_dal import SupabaseDAL
 
@@ -42,6 +43,10 @@ def get_supabase_client() -> Client:
 
 def get_db() -> MenuRepository:
     return SupabaseDAL(client=get_supabase_client())
+
+
+def get_menus(supabase_client: Client = Depends(get_supabase_client)) -> MenuStore:
+    return MenuStore(supabase_client)
 
 
 def get_accounts(supabase_client: Client = Depends(get_supabase_client)) -> AccountStore:
@@ -123,8 +128,12 @@ async def get_current_user(
     return user_id
 
 
+_READ_ONLY_STATUSES = frozenset({"grace", "expired"})
+
+
 async def verify_restaurant_access(
     restaurant_slug: str,
+    request: Request,
     user_id: str = Depends(get_current_user),
     accounts: AccountStore = Depends(get_accounts),
 ) -> RestaurantAccessContext:
@@ -158,6 +167,21 @@ async def verify_restaurant_access(
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="You do not have access to this restaurant.",
+        )
+
+    sub_status, sub_tier = (
+        await accounts.subscription_status(restaurant_id)
+        if request.method not in ("GET", "HEAD", "OPTIONS")
+        else ("", "")
+    )
+    # Only unpaid (free-plan) restaurants whose trial ended are locked; any paid plan never is.
+    if sub_status in _READ_ONLY_STATUSES and sub_tier == DEFAULT_PLAN_TIER:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "reason": "read_only_grace",
+                "message": "The trial has ended: this restaurant is read-only. Contact us to continue.",
+            },
         )
 
     return _build_access_context(

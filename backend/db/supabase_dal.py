@@ -25,8 +25,14 @@ class SupabaseDAL(Store, MenuRepository):
         self._restaurants = RestaurantStore(client)
         self._menu_read = MenuReadStore(client, self._modifiers)
 
-    async def get_fat_menu_by_slug(self, slug: str) -> MenuPayload | None:
-        return await self._menu_read.get_fat_menu_by_slug(slug)
+    async def get_fat_menu_by_slug(
+        self,
+        slug: str,
+        menu_slug: str | None = None,
+        *,
+        scheduled: bool = False,
+    ) -> MenuPayload | None:
+        return await self._menu_read.get_fat_menu_by_slug(slug, menu_slug, scheduled=scheduled)
 
     async def diagnose_menu_not_found_reason(self, slug: str) -> str:
         return await self._menu_read.diagnose_not_found_reason(slug)
@@ -118,13 +124,6 @@ class SupabaseDAL(Store, MenuRepository):
             update_header_color=update_header_color,
         )
 
-    async def update_active_menu_name(
-        self,
-        restaurant_id: str,
-        names: dict[str, str],
-    ) -> dict[str, Any] | None:
-        return await self._categories.update_active_menu_name(restaurant_id, names)
-
     async def delete_category(self, category_id: str, restaurant_id: str) -> bool:
         return await self._categories.delete(category_id, restaurant_id)
 
@@ -132,8 +131,9 @@ class SupabaseDAL(Store, MenuRepository):
         self,
         restaurant_id: str,
         category_ids: list[str],
+        menu_slug: str | None = None,
     ) -> bool:
-        return await self._categories.reorder(restaurant_id, category_ids)
+        return await self._categories.reorder(restaurant_id, category_ids, menu_slug)
 
     async def update_item_availability(
         self,
@@ -189,6 +189,10 @@ class SupabaseDAL(Store, MenuRepository):
         qr_logo_url: str | None | object = ...,
         social_links: dict[str, object] | None | object = ...,
         default_locale: str | None | object = ...,
+        timezone: str | None | object = ...,
+        supported_locales: list[str] | None | object = ...,
+        max_languages: int | None = None,
+        currency: str | None | object = ...,
     ) -> dict[str, Any] | None:
         return await self._restaurants.patch_settings(
             restaurant_id,
@@ -196,4 +200,8 @@ class SupabaseDAL(Store, MenuRepository):
             qr_logo_url=qr_logo_url,
             social_links=social_links,
             default_locale=default_locale,
+            timezone=timezone,
+            supported_locales=supported_locales,
+            max_languages=max_languages,
+            currency=currency,
         )

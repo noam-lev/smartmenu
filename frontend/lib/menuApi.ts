@@ -24,7 +24,7 @@ function getSupabaseClient() {
   return supabaseClient;
 }
 
-async function getOwnerAuthHeaders(includeJsonContentType = true): Promise<HeadersInit> {
+export async function getOwnerAuthHeaders(includeJsonContentType = true): Promise<HeadersInit> {
   const supabase = getSupabaseClient();
   const {
     data: { session },
@@ -97,17 +97,25 @@ async function fetchMenuFromUrl(
 export async function fetchDinerMenu(
   slug: string,
   lang?: Locale,
+  menuSlug?: string | null,
 ): Promise<SlimMenuPayload> {
   const url = buildApiUrl(`/api/diner/menus/${encodeURIComponent(slug)}`, {
     lang,
+    menu: menuSlug ?? undefined,
   });
   const response = await fetchMenuFromUrl(slug, url);
   return response.json() as Promise<SlimMenuPayload>;
 }
 
 /** Owner admin menu — full multilingual tree (requires auth). */
-export async function fetchOwnerMenu(slug: string): Promise<FatMenuPayload> {
-  const url = `${API_BASE_URL}/api/owner/${encodeURIComponent(slug)}/menu`;
+/** `menuSlug` omitted = the restaurant's default menu (never the schedule-selected one). */
+export async function fetchOwnerMenu(
+  slug: string,
+  menuSlug?: string | null,
+): Promise<FatMenuPayload> {
+  const url = buildApiUrl(`/api/owner/${encodeURIComponent(slug)}/menu`, {
+    menu: menuSlug ?? undefined,
+  });
   const response = await fetchMenuFromUrl(slug, url, {
     headers: await getOwnerAuthHeaders(false),
   });
@@ -123,9 +131,12 @@ export async function updateMenu(
   restaurantSlug: string,
   locale: Locale,
   data: { name?: string; translations?: Partial<Record<Locale, string>> },
+  menuSlug?: string | null,
 ): Promise<Pick<MenuInfo, "id" | "name" | "slug" | "last_updated" | "translations">> {
   const response = await fetch(
-    `${API_BASE_URL}/api/owner/${encodeURIComponent(restaurantSlug)}/menu`,
+    buildApiUrl(`/api/owner/${encodeURIComponent(restaurantSlug)}/menu`, {
+      menu: menuSlug ?? undefined,
+    }),
     {
       method: "PATCH",
       headers: await getOwnerAuthHeaders(true),
@@ -243,6 +254,35 @@ export async function autoTranslateMenuItem(
   return response.json() as Promise<AutoTranslateMenuItemResult>;
 }
 
+export type TranslateMissingResult = {
+  categories: Array<{ id: string; name: string }>;
+  items: Array<{ id: string; name: string; description: string }>;
+};
+
+/** Translate texts that have no translation yet (Pro and up, daily cap). Nothing is saved by this call. */
+export async function translateMissingTexts(
+  restaurantSlug: string,
+  payload: {
+    target_locale: Locale;
+    categories: Array<{ id: string; name: string }>;
+    items: Array<{ id: string; name: string; description: string }>;
+  },
+): Promise<TranslateMissingResult> {
+  const response = await fetch(
+    `${API_BASE_URL}/api/owner/${encodeURIComponent(restaurantSlug)}/translate-missing`,
+    {
+      method: "POST",
+      headers: await getOwnerAuthHeaders(true),
+      body: JSON.stringify(payload),
+    },
+  );
+  if (!response.ok) {
+    const body = await parseApiErrorBody(response);
+    throw new Error(body.detail ?? `Translation failed (${response.status})`);
+  }
+  return response.json() as Promise<TranslateMissingResult>;
+}
+
 export async function uploadOwnerImage(
   restaurantSlug: string,
   file: File,
@@ -339,32 +379,78 @@ export async function updateRestaurantSocialLinks(
   return data.restaurant?.settings ?? {};
 }
 
-export async function updateRestaurantDefaultLocale(
+export class RestaurantLanguagesError extends Error {
+  constructor(
+    readonly code: "languages_limit" | "unknown",
+    message: string,
+    readonly limit?: number,
+  ) {
+    super(message);
+    this.name = "RestaurantLanguagesError";
+  }
+}
+
+/** Save the restaurant's default language and the full list of languages it operates in. */
+export async function updateRestaurantLanguages(
   restaurantSlug: string,
-  defaultLocale: Locale,
+  input: { defaultLocale: Locale; supportedLocales: Locale[] },
 ): Promise<Record<string, unknown>> {
   const response = await fetch(
     `${API_BASE_URL}/api/owner/${encodeURIComponent(restaurantSlug)}/restaurant`,
     {
       method: "PATCH",
       headers: await getOwnerAuthHeaders(true),
-      body: JSON.stringify({ default_locale: defaultLocale }),
+      body: JSON.stringify({
+        default_locale: input.defaultLocale,
+        supported_locales: input.supportedLocales,
+      }),
     },
   );
 
   if (!response.ok) {
-    let detail = `Failed to update default language (${response.status})`;
+    let message = `Failed to update languages (${response.status})`;
+    let code: "languages_limit" | "unknown" = "unknown";
+    let limit: number | undefined;
     try {
-      const body = (await response.json()) as { detail?: string };
+      const body = (await response.json()) as {
+        detail?: string | { code?: string; message?: string; limit?: number };
+      };
       if (typeof body.detail === "string" && body.detail.trim()) {
-        detail = body.detail;
+        message = body.detail;
+      } else if (body.detail && typeof body.detail === "object") {
+        if (body.detail.code === "languages_limit") {
+          code = "languages_limit";
+          limit = body.detail.limit;
+        }
+        if (body.detail.message) message = body.detail.message;
       }
     } catch {
       // ignore parse errors
     }
-    throw new Error(detail);
+    throw new RestaurantLanguagesError(code, message, limit);
   }
 
+  const data = (await response.json()) as {
+    restaurant?: { settings?: Record<string, unknown> };
+  };
+  return data.restaurant?.settings ?? {};
+}
+
+export async function updateRestaurantCurrency(
+  restaurantSlug: string,
+  currency: string,
+): Promise<Record<string, unknown>> {
+  const response = await fetch(
+    `${API_BASE_URL}/api/owner/${encodeURIComponent(restaurantSlug)}/restaurant`,
+    {
+      method: "PATCH",
+      headers: await getOwnerAuthHeaders(true),
+      body: JSON.stringify({ currency }),
+    },
+  );
+  if (!response.ok) {
+    throw new Error(`Failed to update currency (${response.status})`);
+  }
   const data = (await response.json()) as {
     restaurant?: { settings?: Record<string, unknown> };
   };
@@ -567,9 +653,12 @@ export async function createCategory(data: {
   name: string;
   locale: Locale;
   header_color?: string | null;
+  menuSlug?: string | null;
 }): Promise<MenuCategory> {
   const response = await fetch(
-    `${API_BASE_URL}/api/owner/${encodeURIComponent(data.restaurantSlug)}/categories`,
+    buildApiUrl(`/api/owner/${encodeURIComponent(data.restaurantSlug)}/categories`, {
+      menu: data.menuSlug ?? undefined,
+    }),
     {
     method: "POST",
     headers: await getOwnerAuthHeaders(true),
@@ -697,9 +786,12 @@ export async function reorderCategoryItems(
 export async function reorderCategories(
   restaurantSlug: string,
   categoryIds: string[],
+  menuSlug?: string | null,
 ): Promise<void> {
   const response = await fetch(
-    `${API_BASE_URL}/api/owner/${encodeURIComponent(restaurantSlug)}/categories/reorder`,
+    buildApiUrl(`/api/owner/${encodeURIComponent(restaurantSlug)}/categories/reorder`, {
+      menu: menuSlug ?? undefined,
+    }),
     {
       method: "PUT",
       headers: await getOwnerAuthHeaders(true),

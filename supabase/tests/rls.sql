@@ -295,4 +295,313 @@ do $$ begin
   end if;
 end $$;
 reset role;
+-- multi-menu: defaults, kinds, schedule shape ----------------------------------------
+do $$
+declare
+  rid uuid := '10000000-0000-0000-0000-00000000000a';
+  mid uuid := '20000000-0000-0000-0000-00000000000a';
+  m2 uuid;
+  m3 uuid;
+  n int;
+begin
+  -- the fixture menu became the default through the insert trigger
+  if not (select is_default from menus where id = mid) then
+    raise exception 'first menu is not default';
+  end if;
+
+  insert into menus (restaurant_id, name, slug, sort_order) values (rid, 'Lunch', 'lunch', 1)
+    returning id into m2;
+  if (select is_default from menus where id = m2) then
+    raise exception 'second menu must not become default';
+  end if;
+  insert into menus (restaurant_id, name, slug, kind, schedule)
+    values (rid, 'Drinks', 'drinks', 'parallel', '{"version":1,"windows":[]}')
+    returning id into m3;
+
+  -- only one default per restaurant
+  begin
+    update menus set is_default = true where id = m2;
+    raise exception 'two defaults allowed';
+  exception when unique_violation then null;
+  end;
+
+  -- default must be visible rotation
+  begin
+    update menus set is_active = false where id = mid;
+    raise exception 'hidden default allowed';
+  exception when check_violation then null;
+  end;
+  begin
+    update menus set kind = 'parallel' where id = mid;
+    raise exception 'parallel default allowed';
+  exception when check_violation then null;
+  end;
+
+  -- schedule shape and kind values
+  begin
+    update menus set schedule = '{"version":2,"windows":[]}' where id = m2;
+    raise exception 'bad schedule version allowed';
+  exception when check_violation then null;
+  end;
+  begin
+    update menus set kind = 'weird' where id = m2;
+    raise exception 'bad kind allowed';
+  exception when check_violation then null;
+  end;
+
+  -- default cannot be deleted
+  begin
+    delete from menus where id = mid;
+    raise exception 'default menu deleted';
+  exception when raise_exception then
+    if sqlerrm <> 'cannot_delete_default_menu' then raise; end if;
+  end;
+
+  -- set_default_menu: rejects parallel, swaps for rotation
+  begin
+    perform public.set_default_menu(rid, m3);
+    raise exception 'parallel menu set as default';
+  exception when raise_exception then
+    if sqlerrm <> 'invalid_default' then raise; end if;
+  end;
+  begin
+    perform public.set_default_menu(rid, '20000000-0000-0000-0000-00000000000b');
+    raise exception 'foreign menu set as default';
+  exception when raise_exception then
+    if sqlerrm <> 'menu_not_found' then raise; end if;
+  end;
+  perform public.set_default_menu(rid, m2);
+  select count(*) into n from menus where restaurant_id = rid and is_default;
+  if n <> 1 or not (select is_default from menus where id = m2) then
+    raise exception 'default swap failed';
+  end if;
+  delete from menus where id = mid;  -- no longer the default: deletable
+
+  -- a change to an item moves only its own menu's stamp
+  insert into menus (restaurant_id, name, slug, sort_order) values (rid, 'Other', 'other', 5)
+    returning id into mid;
+  alter table menus disable trigger menus_set_updated_at;
+  update menus set updated_at = '2020-01-01' where restaurant_id = rid;
+  alter table menus enable trigger menus_set_updated_at;
+  insert into categories (menu_id, name) values (m2, 'c2');
+  if (select updated_at from menus where id = mid) <> '2020-01-01' then
+    raise exception 'untouched menu stamp moved';
+  end if;
+  if (select updated_at from menus where id = m2) = '2020-01-01' then
+    raise exception 'touched menu stamp did not move';
+  end if;
+
+  -- deleting the restaurant removes its default menu through the cascade
+  delete from restaurants where id = rid;
+  if exists (select 1 from menus where restaurant_id = rid) then
+    raise exception 'menus left after restaurant delete';
+  end if;
+end $$;
+-- multi-menu functions: create_menu limit/slug, duplicate_menu copies the tree ---------
+do $$
+declare
+  rid uuid;
+  m1 uuid;
+  m2 uuid;
+  c1 uuid;
+  i1 uuid;
+  i2 uuid;
+  copy_id uuid;
+  n int;
+begin
+  insert into restaurants (name, slug) values ('MM', 'mm-fn') returning id into rid;
+  insert into menus (restaurant_id, name, slug) values (rid, 'Main', 'main-menu') returning id into m1;
+  insert into categories (menu_id, name, header_color) values (m1, 'Starters', '#112233') returning id into c1;
+  insert into menu_items (restaurant_id, menu_id, category_id, name, base_price)
+    values (rid, m1, c1, 'Soup', 20) returning id into i1;
+  insert into menu_items (restaurant_id, menu_id, category_id, name, base_price)
+    values (rid, m1, c1, 'Bread', 5) returning id into i2;
+  insert into item_variants (menu_item_id, name, price) values (i1, 'Regular', 20), (i1, 'Large', 30);
+  insert into upsell_rules (restaurant_id, trigger_item_id, offer_item_id) values (rid, i1, i2);
+
+  -- limit
+  begin
+    perform public.create_menu(rid, '{"name":"X","slug":"x"}', 1);
+    raise exception 'menu_limit not raised';
+  exception when raise_exception then
+    if sqlerrm <> 'menu_limit' then raise; end if;
+  end;
+
+  m2 := public.create_menu(rid, '{"name":"Drinks","slug":"drinks","kind":"parallel"}', 3);
+  if (select kind from menus where id = m2) <> 'parallel' or (select is_default from menus where id = m2) then
+    raise exception 'create_menu result wrong';
+  end if;
+  if (select sort_order from menus where id = m2) <> 1 then raise exception 'sort_order wrong'; end if;
+
+  begin
+    perform public.create_menu(rid, '{"name":"Again","slug":"drinks"}', 3);
+    raise exception 'slug_taken not raised';
+  exception when raise_exception then
+    if sqlerrm <> 'slug_taken' then raise; end if;
+  end;
+  begin
+    perform public.create_menu(rid, '{"name":"","slug":"y"}', 3);
+    raise exception 'invalid_spec not raised';
+  exception when raise_exception then
+    if sqlerrm <> 'invalid_spec' then raise; end if;
+  end;
+
+  -- duplicate
+  copy_id := public.duplicate_menu(m1, '{"name":"Main copy","slug":"main-copy"}', 3);
+  if (select is_default or is_active from menus where id = copy_id) then
+    raise exception 'copy must start hidden and not default';
+  end if;
+  select count(*) into n from menu_items where menu_id = copy_id and category_id in
+    (select id from categories where menu_id = copy_id);
+  if n <> 2 then raise exception 'items not copied (%)', n; end if;
+  select count(*) into n from item_variants v join menu_items i on i.id = v.menu_item_id where i.menu_id = copy_id;
+  if n <> 2 then raise exception 'variants not copied (%)', n; end if;
+  select count(*) into n from upsell_rules u join menu_items i on i.id = u.trigger_item_id where i.menu_id = copy_id;
+  if n <> 1 then raise exception 'upsell not copied (%)', n; end if;
+  if (select header_color from categories where menu_id = copy_id) <> '#112233' then
+    raise exception 'category color not copied';
+  end if;
+  -- the source is untouched
+  select count(*) into n from menu_items where menu_id = m1;
+  if n <> 2 then raise exception 'source changed'; end if;
+
+  begin
+    perform public.duplicate_menu(m1, '{"slug":"more"}', 3);
+    raise exception 'limit not enforced on duplicate';
+  exception when raise_exception then
+    if sqlerrm <> 'menu_limit' then raise; end if;
+  end;
+  begin
+    perform public.duplicate_menu('99999999-0000-0000-0000-000000000000', '{"slug":"q"}', 3);
+    raise exception 'menu_not_found not raised';
+  exception when raise_exception then
+    if sqlerrm <> 'menu_not_found' then raise; end if;
+  end;
+  delete from restaurants where id = rid;
+end $$;
+-- cache stamps: modifier groups/options/links and upsell rules move only the menus they touch
+do $$
+declare
+  rid uuid;
+  m1 uuid;
+  m2 uuid;
+  i1 uuid;
+  i2 uuid;
+  g uuid;
+  o uuid;
+  function_ok boolean;
+begin
+  insert into restaurants (name, slug) values ('MM', 'mm-stamps') returning id into rid;
+  insert into menus (restaurant_id, name, slug) values (rid, 'Main', 'main-menu') returning id into m1;
+  insert into menus (restaurant_id, name, slug, sort_order) values (rid, 'Drinks', 'drinks', 1) returning id into m2;
+  insert into menu_items (restaurant_id, menu_id, name, base_price) values (rid, m1, 'Soup', 20) returning id into i1;
+  insert into menu_items (restaurant_id, menu_id, name, base_price) values (rid, m2, 'Cola', 8) returning id into i2;
+  insert into modifier_groups (restaurant_id, name) values (rid, 'Size') returning id into g;
+  insert into modifier_options (modifier_group_id, name) values (g, 'Big') returning id into o;
+  insert into menu_item_modifier_groups (menu_item_id, modifier_group_id) values (i1, g);
+
+  -- group edit: only the menu whose item uses it
+  alter table menus disable trigger menus_set_updated_at;
+  update menus set updated_at = '2020-01-01' where restaurant_id = rid;
+  alter table menus enable trigger menus_set_updated_at;
+  update modifier_groups set name = 'Size2' where id = g;
+  if (select updated_at from menus where id = m1) = '2020-01-01' then
+    raise exception 'modifier group edit did not move the menu that uses it';
+  end if;
+  if (select updated_at from menus where id = m2) <> '2020-01-01' then
+    raise exception 'modifier group edit moved a menu that does not use it';
+  end if;
+
+  -- option edit: same
+  alter table menus disable trigger menus_set_updated_at;
+  update menus set updated_at = '2020-01-01' where restaurant_id = rid;
+  alter table menus enable trigger menus_set_updated_at;
+  update modifier_options set price_delta = 3 where id = o;
+  if (select updated_at from menus where id = m1) = '2020-01-01'
+     or (select updated_at from menus where id = m2) <> '2020-01-01' then
+    raise exception 'modifier option edit stamps are wrong';
+  end if;
+
+  -- linking a group to an item of the other menu moves that menu only
+  alter table menus disable trigger menus_set_updated_at;
+  update menus set updated_at = '2020-01-01' where restaurant_id = rid;
+  alter table menus enable trigger menus_set_updated_at;
+  insert into menu_item_modifier_groups (menu_item_id, modifier_group_id) values (i2, g);
+  if (select updated_at from menus where id = m2) = '2020-01-01'
+     or (select updated_at from menus where id = m1) <> '2020-01-01' then
+    raise exception 'item link stamps are wrong';
+  end if;
+
+  -- upsell rule between two items of one menu: only that menu
+  insert into menu_items (restaurant_id, menu_id, name, base_price) values (rid, m1, 'Bread', 5) returning id into i2;
+  alter table menus disable trigger menus_set_updated_at;
+  update menus set updated_at = '2020-01-01' where restaurant_id = rid;
+  alter table menus enable trigger menus_set_updated_at;
+  insert into upsell_rules (restaurant_id, trigger_item_id, offer_item_id) values (rid, i1, i2);
+  if (select updated_at from menus where id = m1) = '2020-01-01'
+     or (select updated_at from menus where id = m2) <> '2020-01-01' then
+    raise exception 'upsell rule stamps are wrong';
+  end if;
+
+  -- deleting a group is conservative: every active menu moves
+  alter table menus disable trigger menus_set_updated_at;
+  update menus set updated_at = '2020-01-01' where restaurant_id = rid;
+  alter table menus enable trigger menus_set_updated_at;
+  delete from modifier_groups where id = g;
+  if (select count(*) from menus where restaurant_id = rid and updated_at = '2020-01-01') <> 0 then
+    raise exception 'group delete should move every active menu';
+  end if;
+
+  delete from restaurants where id = rid;
+end $$;
+-- add a menu to an existing restaurant with its content (wizard add-menu mode) ----------
+do $$
+declare
+  rid uuid;
+  res jsonb;
+  mid uuid;
+  caught text;
+begin
+  insert into restaurants (name, slug) values ('AM', 'am-wizard') returning id into rid;
+  insert into menus (restaurant_id, name, slug) values (rid, 'Main', 'main-menu');
+
+  res := public.create_menu_with_content(
+    rid,
+    '{"name":"Brunch","slug":"brunch","kind":"parallel","translations":{"en":{"name":"Brunch"}}}'::jsonb,
+    '{"categories":[{"name_he":"ביצים","name_en":"Eggs","items":[
+        {"name_he":"שקשוקה","name_en":"Shakshuka","base_price":42},
+        {"name_he":"חביתה","name_en":"Omelette","base_price":38}]}],
+      "item_images":{"0-1":"https://res.cloudinary.com/x/omelette.jpg"}}'::jsonb,
+    3);
+  mid := (res->>'menu_id')::uuid;
+  if (res->>'items_imported')::int <> 2 or (res->>'categories_imported')::int <> 1 then
+    raise exception 'wrong counts: %', res;
+  end if;
+  if (select count(*) from menu_items where menu_id = mid) <> 2
+     or (select count(*) from item_variants v join menu_items i on i.id = v.menu_item_id where i.menu_id = mid) <> 2 then
+    raise exception 'tree not inserted';
+  end if;
+  if not exists (select 1 from menu_items where menu_id = mid and image_url like '%omelette%') then
+    raise exception 'item image not set';
+  end if;
+  if (select is_default from menus where id = mid) then
+    raise exception 'added menu must not become the default';
+  end if;
+
+  -- over the limit: error, and nothing is left behind (one transaction)
+  begin
+    perform public.create_menu_with_content(rid, '{"name":"Third","slug":"third"}'::jsonb,
+      '{"categories":[{"name_he":"א","items":[{"name_he":"ב","base_price":1}]}]}'::jsonb, 2);
+  exception when others then
+    get stacked diagnostics caught = message_text;
+  end;
+  if caught is distinct from 'menu_limit' then
+    raise exception 'expected menu_limit, got %', caught;
+  end if;
+  if exists (select 1 from menu_items where restaurant_id = rid and name = 'ב') then
+    raise exception 'items left behind after a refused create';
+  end if;
+  delete from restaurants where id = rid;
+end $$;
+select 'multi-menu tests passed' as result;
 select 'self-signup tests passed' as result;

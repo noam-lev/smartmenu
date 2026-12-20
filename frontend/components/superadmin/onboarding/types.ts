@@ -1,12 +1,12 @@
 import type { ParsedMenu } from "../../../lib/superadminApi";
 
 export const STEPS = [
-  { label: "Restaurant Info" },
-  { label: "Menu" },
-  { label: "Images" },
-  { label: "Settings" },
-  { label: "Owner + Plan" },
-  { label: "Review" },
+  { labelKey: "onb.step.info" },
+  { labelKey: "onb.step.menu" },
+  { labelKey: "onb.step.images" },
+  { labelKey: "onb.step.settings" },
+  { labelKey: "onb.step.owner" },
+  { labelKey: "onb.step.review" },
 ] as const;
 
 export type WizardState = {
@@ -31,7 +31,7 @@ export const INITIAL_STATE: WizardState = {
   bannerUrl: null,
   qrLogoUrl: null,
   itemImages: {},
-  currency: "ILS",
+  currency: "USD",
   defaultLocale: "he",
   ownerEmail: "",
   planTier: "free",

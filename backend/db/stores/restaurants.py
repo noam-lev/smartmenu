@@ -5,6 +5,11 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from core.features import (
+    DEFAULT_PLAN_TIER,
+    max_menus_for_tier,
+    plan_meets_feature,
+)
 from db.cleanup import rollback_restaurant
 from db.mappers import (
     _as_dict,
@@ -19,7 +24,10 @@ logger = logging.getLogger(__name__)
 
 
 # Menus come back embedded: one query for the restaurants and their menus, not one per restaurant.
-_OWNER_LIST_SELECT = "id,name,slug,is_active,settings,menus(id,name,is_active,translations)"
+_OWNER_LIST_SELECT = (
+    "id,name,slug,is_active,settings,subscriptions(plan_tier,created_at),"
+    "menus(id,name,slug,kind,sort_order,is_default,is_active,translations)"
+)
 
 
 class RestaurantStore(Store):
@@ -44,6 +52,10 @@ class RestaurantStore(Store):
         qr_logo_url: str | None | object = ...,
         social_links: dict[str, object] | None | object = ...,
         default_locale: str | None | object = ...,
+        timezone: str | None | object = ...,
+        supported_locales: list[str] | None | object = ...,
+        max_languages: int | None = None,
+        currency: str | None | object = ...,
     ) -> dict[str, Any] | None:
         return await self._run(
             self._patch_restaurant_settings_sync,
@@ -52,6 +64,10 @@ class RestaurantStore(Store):
             qr_logo_url,
             social_links,
             default_locale,
+            timezone,
+            supported_locales,
+            max_languages,
+            currency,
         )
 
     def _patch_restaurant_settings_sync(
@@ -61,7 +77,12 @@ class RestaurantStore(Store):
         qr_logo_url: str | None | object,
         social_links: dict[str, object] | None | object,
         default_locale: str | None | object,
+        timezone: str | None | object = ...,
+        supported_locales: list[str] | None | object = ...,
+        max_languages: int | None = None,
+        currency: str | None | object = ...,
     ) -> dict[str, Any] | None:
+        from core.locales import LanguageLimitError, clean_locale_list, restaurant_languages
         from core.social_links import (
             apply_social_links_patch,
             parse_social_links_from_settings,
@@ -97,6 +118,28 @@ class RestaurantStore(Store):
                 settings.pop("default_locale", None)
             else:
                 settings["default_locale"] = str(default_locale).strip().lower()
+        if supported_locales is not ... or default_locale is not ...:
+            # The default language is always one of the restaurant's languages.
+            requested = (
+                clean_locale_list(supported_locales)
+                if supported_locales is not ... and supported_locales is not None
+                else restaurant_languages(settings)[1]
+            )
+            default, languages = restaurant_languages({**settings, "supported_locales": requested})
+            if max_languages is not None and len(languages) > max_languages:
+                raise LanguageLimitError(max_languages)
+            settings["supported_locales"] = languages
+            settings["default_locale"] = default
+        if currency is not ...:
+            if currency is None:
+                settings.pop("currency", None)
+            else:
+                settings["currency"] = str(currency).strip().upper()
+        if timezone is not ...:
+            if timezone is None:
+                settings.pop("timezone", None)
+            else:
+                settings["timezone"] = str(timezone).strip()
 
         response = (
             self._client.table("restaurants")
@@ -170,20 +213,32 @@ class RestaurantStore(Store):
                 continue
 
             menus = sorted(
-                _as_list(restaurant.get("menus")), key=lambda m: str(m.get("name") or "")
+                _as_list(restaurant.get("menus")),
+                key=lambda m: (int(m.get("sort_order") or 0), str(m.get("name") or "")),
             )
 
             member_role = role if is_superadmin else membership_map.get(rid, "member")
+            subs = sorted(
+                _as_list(restaurant.get("subscriptions")),
+                key=lambda r: str(r.get("created_at") or ""),
+                reverse=True,
+            )
+            plan_tier = str((subs[0] if subs else {}).get("plan_tier") or DEFAULT_PLAN_TIER)
 
             result.append({
                 "id": rid,
                 "name": str(restaurant.get("name") or ""),
                 "slug": str(restaurant.get("slug") or ""),
                 "role": member_role,
+                "multi_menu": is_superadmin or plan_meets_feature(plan_tier, "multi_menu"),
+                "max_menus": max_menus_for_tier("enterprise" if is_superadmin else plan_tier),
                 "menus": [
                     {
                         "id": str(m.get("id") or ""),
                         "name": str(m.get("name") or ""),
+                        "slug": str(m.get("slug") or ""),
+                        "kind": str(m.get("kind") or "rotation"),
+                        "is_default": bool(m.get("is_default")),
                         "is_active": bool(m.get("is_active")),
                         "translations": _as_optional_dict(m.get("translations")),
                     }

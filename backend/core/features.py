@@ -14,8 +14,11 @@ DEFAULT_SUBSCRIPTION_STATUS: Final[str] = "none"
 
 # Map feature names to the minimum tier required.
 FEATURE_FLAGS: Final[dict[str, str]] = {
-    "custom_domain": "pro",
-    "advanced_analytics": "starter",
+    # Decision 14: custom domain and advanced analytics are enterprise features.
+    "custom_domain": "enterprise",
+    "advanced_analytics": "enterprise",
+    # Several menus: Pro and up (decision 16 originally said enterprise only; changed 2026-12-20).
+    "multi_menu": "pro",
 }
 
 
@@ -38,23 +41,75 @@ def plan_meets_feature(plan_tier: str, feature_name: str) -> bool:
 # --- self-signup quotas (stage 6) ----------------------------------------------------
 TRIAL_DAYS: Final[int] = 30
 NEW_RESTAURANT_NOINDEX_DAYS: Final[int] = 14
-# Menu parses (GPT-4o) per account before any paid plan, in total.
-UNPAID_PARSES_TOTAL: Final[int] = 2
-# After a paid plan: per account per day.
-PAID_PARSES_PER_DAY: Final[int] = 5
+# Menu scans (GPT-4o) per account: the per-plan number is the "max_scans" limit in PLAN_LIMITS
+# (superadmin-editable). On the free tier it is a lifetime total, on paid tiers it is per day.
 PARSES_PER_IP_PER_DAY: Final[int] = 10
 # Cost circuit breaker for the whole platform.
 GLOBAL_PARSES_PER_DAY: Final[int] = 300
 MAX_OPEN_DRAFTS: Final[int] = 3
 SLUG_CHECKS_PER_MINUTE: Final[int] = 30
 MAX_PARSE_PAGES: Final[int] = 7
+MEDIA_UPLOADS_PER_DAY: Final[int] = 200
 MAX_UPLOAD_BYTES: Final[int] = 10 * 1024 * 1024
 STALE_PARSE_MINUTES: Final[int] = 5
 
 # Per-restaurant limits by tier (enforcement beyond onboarding comes with billing).
 PLAN_LIMITS: Final[dict[str, dict[str, int | None]]] = {
-    "free": {"max_items": 300, "parses_per_month": None},
-    "starter": {"max_items": 300, "parses_per_month": 5},
-    "pro": {"max_items": 1000, "parses_per_month": 15},
-    "enterprise": {"max_items": None, "parses_per_month": 30},
+    "free": {"max_scans": 2, "max_items": 150, "max_categories": 25, "max_menus": 1, "max_translations": 200},
+    "starter": {"max_scans": 5, "max_items": 300, "max_categories": 40, "max_menus": 1, "max_translations": 200},
+    "pro": {"max_scans": 10, "max_items": 1000, "max_categories": 80, "max_menus": 10, "max_translations": 500},
+    "enterprise": {"max_scans": 20, "max_items": 3000, "max_categories": 200, "max_menus": 10, "max_translations": 2000},
 }
+
+# Automatic (AI) translation of a live restaurant's menu is a Pro-and-up feature. The sign-up wizard
+# translates before the account has any plan, so it is limited by the daily cap only.
+AUTO_TRANSLATE_MIN_TIER: Final[str] = "pro"
+# "max_translations" counts translated names/descriptions (one dish or category into one language = 1)
+# per restaurant (per account in the wizard) in a rolling 24 hours.
+
+
+def can_auto_translate(plan_tier: str) -> bool:
+    return tier_level(plan_tier) >= tier_level(AUTO_TRANSLATE_MIN_TIER)
+
+
+def scan_period(plan_tier: str) -> str:
+    """"total" (lifetime) on the free tier, "day" on paid tiers."""
+    return "total" if tier_level(plan_tier) == 0 else "day"
+
+
+def max_menus_for_tier(plan_tier: str) -> int:
+    """How many menus a restaurant on this tier may have (unknown tiers get the free limit)."""
+    limits = PLAN_LIMITS.get(plan_tier.strip().lower(), PLAN_LIMITS[DEFAULT_PLAN_TIER])
+    return int(limits["max_menus"] or 1)
+
+
+# --- limits the superadmin can change at runtime ---------------------------------------
+# Stored as overrides of PLAN_LIMITS in platform_settings (key "plan_limits"); the code values
+# above are the defaults when nothing is stored. Only limits that are actually enforced.
+EDITABLE_LIMITS: Final[tuple[str, ...]] = ("max_items", "max_categories", "max_scans", "max_translations")
+MAX_LIMIT_VALUE: Final[int] = 100_000
+
+
+def clean_limit_overrides(raw: object) -> dict[str, dict[str, int]]:
+    """Keep only known tiers, editable keys and sane positive integers (drops the rest)."""
+    out: dict[str, dict[str, int]] = {}
+    if not isinstance(raw, dict):
+        return out
+    for tier, limits in raw.items():
+        if tier not in PLAN_LIMITS or not isinstance(limits, dict):
+            continue
+        for key in EDITABLE_LIMITS:
+            value = limits.get(key)
+            if isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= MAX_LIMIT_VALUE:
+                out.setdefault(tier, {})[key] = value
+    return out
+
+
+def effective_limit(plan_tier: str, key: str, overrides: dict[str, dict[str, int]]) -> int:
+    tier = plan_tier.strip().lower()
+    if tier not in PLAN_LIMITS:
+        tier = DEFAULT_PLAN_TIER
+    value = overrides.get(tier, {}).get(key)
+    if value is None:
+        value = PLAN_LIMITS[tier][key]
+    return int(value)  # type: ignore[arg-type]

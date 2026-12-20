@@ -1,8 +1,10 @@
+import logging
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from core.dietary_icons import normalize_dietary_icons
+from supabase import Client
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 
 from api.dependencies import (
@@ -10,12 +12,25 @@ from api.dependencies import (
     get_accounts,
     get_current_user,
     get_db,
+    get_menus,
+    get_supabase_client,
     verify_restaurant_access,
 )
 from db.repository import MenuRepository
 from db.stores.accounts import AccountStore
+from db.stores.menus import MenuStore
+from db.stores.plan_limits import PlanLimitsStore
+from core.currencies import normalize_currency
+from core.locales import (
+    SUPPORTED_LOCALES,
+    LanguageLimitError,
+    clean_locale_list,
+    max_languages_for_tier,
+)
+from core.features import DEFAULT_PLAN_TIER, can_auto_translate, effective_limit
 from core.social_links import SOCIAL_PLATFORMS, SocialLinksValidationError
 from core.exceptions import MenuNotFoundError
+from core.menu_schedule import ScheduleError, validate_timezone
 from models.schemas import (
     CategoryCreateRequest,
     CategoryPatchRequest,
@@ -25,14 +40,45 @@ from models.schemas import (
     MenuUpdateRequest,
     ModifierGroupLibraryResponse,
     ModifierOptionResponse,
+    SourceCategory,
+    SourceItem,
+    SourceMenu,
 )
-from services.ai_service import translate_menu_item_fields
+
+logger = logging.getLogger(__name__)
+from services.ai_service import translate_menu_item_fields, translate_source_menu
+from services.translation_quota import (
+    TranslationLimitError,
+    reserve_translation_units,
+    restaurant_kind,
+)
 from services.image_service import upload_image as cloudinary_upload, delete_image as cloudinary_delete
 
 
 router = APIRouter(tags=["owner"])
 
-_ALLOWED_UPSELL_LOCALES = frozenset({"en", "he"})
+
+def get_plan_limits(client: Client = Depends(get_supabase_client)) -> PlanLimitsStore:
+    return PlanLimitsStore(client)
+
+
+async def _enforce_plan_limit(
+    access: RestaurantAccessContext, limits: PlanLimitsStore, kind: str
+) -> None:
+    """403 when adding one more `kind` ("items" or "categories") would exceed the plan limit.
+    Superadmins are exempt."""
+    if access.get("role") == "superadmin":
+        return
+    key = f"max_{kind}"
+    limit = effective_limit(str(access.get("plan_tier") or DEFAULT_PLAN_TIER), key, await limits.overrides())
+    count = await (limits.count_items if kind == "items" else limits.count_categories)(access["restaurant_id"])
+    if count >= limit:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Plan limit reached: up to {limit} {kind} on your plan. Upgrade to add more.",
+        )
+
+_ALLOWED_UPSELL_LOCALES = SUPPORTED_LOCALES
 
 
 class MenuItemPatchPayload(BaseModel):
@@ -78,7 +124,7 @@ class TranslateMenuItemRequest(BaseModel):
     def normalize_target_locale(cls, value: str) -> str:
         low = value.strip().lower()
         if low not in _ALLOWED_UPSELL_LOCALES:
-            raise ValueError("target_locale must be 'en' or 'he'.")
+            raise ValueError("target_locale is not a supported language.")
         return low
 
 
@@ -100,7 +146,7 @@ class UpsellRulePatchPayload(BaseModel):
     def normalize_locale(cls, value: str) -> str:
         low = value.strip().lower()
         if low not in _ALLOWED_UPSELL_LOCALES:
-            raise ValueError("locale must be 'en' or 'he'.")
+            raise ValueError("locale is not a supported language.")
         return low
 
 
@@ -206,7 +252,7 @@ class DeleteImagePayload(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
 
-_ALLOWED_RESTAURANT_LOCALES = frozenset({"en", "he"})
+_ALLOWED_RESTAURANT_LOCALES = SUPPORTED_LOCALES
 
 
 class RestaurantPatchPayload(BaseModel):
@@ -216,6 +262,19 @@ class RestaurantPatchPayload(BaseModel):
     qr_logo_url: str | None = None
     social_links: dict[str, str | None] | None = None
     default_locale: str | None = None
+    supported_locales: list[str] | None = None
+    currency: str | None = None
+    timezone: str | None = None  # IANA name, e.g. "Asia/Jerusalem"; null resets to the default
+
+    @field_validator("timezone")
+    @classmethod
+    def validate_timezone_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        try:
+            return validate_timezone(value)
+        except ScheduleError as exc:
+            raise ValueError(str(exc)) from exc
 
     @field_validator("default_locale")
     @classmethod
@@ -224,8 +283,28 @@ class RestaurantPatchPayload(BaseModel):
             return None
         low = value.strip().lower()
         if low not in _ALLOWED_RESTAURANT_LOCALES:
-            raise ValueError("default_locale must be 'en' or 'he'.")
+            raise ValueError("default_locale is not a supported language.")
         return low
+
+    @field_validator("currency")
+    @classmethod
+    def validate_currency(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        code = normalize_currency(value)
+        if code is None:
+            raise ValueError("currency is not a supported currency.")
+        return code
+
+    @field_validator("supported_locales")
+    @classmethod
+    def validate_supported_locales(cls, value: list[str] | None) -> list[str] | None:
+        if value is None:
+            return None
+        cleaned = clean_locale_list(value)
+        if not cleaned or len(cleaned) != len({str(v).strip().lower() for v in value}):
+            raise ValueError("supported_locales must be a non-empty list of supported languages.")
+        return cleaned
 
     @field_validator("banner_url", "qr_logo_url", mode="before")
     @classmethod
@@ -275,11 +354,12 @@ async def ping_owner(_user_id: str = Depends(get_current_user)) -> dict[str, str
 @router.get("/{restaurant_slug}/menu", response_model=MenuPayload)
 async def get_owner_menu(
     restaurant_slug: str,
+    menu: str | None = Query(default=None, description="Menu slug; omit for the default menu."),
     _access: RestaurantAccessContext = Depends(verify_restaurant_access),
     db: MenuRepository = Depends(get_db),
 ) -> MenuPayload:
-    """Full multilingual menu tree for owner admin / editors."""
-    menu = await db.get_fat_menu_by_slug(restaurant_slug)
+    """Full multilingual menu tree for owner admin / editors (never schedule-dependent)."""
+    menu = await db.get_fat_menu_by_slug(restaurant_slug, menu)
     if menu is None:
         code = await db.diagnose_menu_not_found_reason(restaurant_slug)
         raise MenuNotFoundError(code=code)
@@ -290,10 +370,16 @@ async def get_owner_menu(
 async def patch_menu(
     restaurant_slug: str,
     payload: MenuUpdateRequest,
+    menu: str | None = Query(default=None, description="Menu slug; omit for the default menu."),
     access: RestaurantAccessContext = Depends(verify_restaurant_access),
-    db: MenuRepository = Depends(get_db),
+    menus: MenuStore = Depends(get_menus),
 ) -> dict[str, object]:
-    updated = await db.update_active_menu_name(access["restaurant_id"], payload.names())
+    row = await menus.update(access["restaurant_id"], menu or "", {"names": payload.names()})
+    updated = (
+        {k: row[k] for k in ("id", "name", "slug", "last_updated", "translations")}
+        if row
+        else None
+    )
     if updated is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -324,12 +410,15 @@ async def list_my_restaurants(
 async def create_category(
     restaurant_slug: str,
     payload: CategoryCreateRequest,
+    menu: str | None = Query(default=None, description="Menu slug; omit for the default menu."),
     access: RestaurantAccessContext = Depends(verify_restaurant_access),
     db: MenuRepository = Depends(get_db),
+    limits: PlanLimitsStore = Depends(get_plan_limits),
 ) -> dict[str, object]:
+    await _enforce_plan_limit(access, limits, "categories")
     created = await db.create_category(
         access["restaurant_id"],
-        payload.model_dump(),
+        {**payload.model_dump(), "menu_slug": menu},
     )
     if created is None:
         raise HTTPException(
@@ -369,12 +458,14 @@ async def patch_category(
 async def reorder_categories(
     restaurant_slug: str,
     payload: CategoryReorderPayload,
+    menu: str | None = Query(default=None, description="Menu slug; omit for the default menu."),
     access: RestaurantAccessContext = Depends(verify_restaurant_access),
     db: MenuRepository = Depends(get_db),
 ) -> dict[str, object]:
     ok = await db.update_categories_order(
         access["restaurant_id"],
         payload.category_ids,
+        menu,
     )
     if not ok:
         raise HTTPException(
@@ -427,7 +518,9 @@ async def create_menu_item(
     payload: MenuItemCreateRequest,
     access: RestaurantAccessContext = Depends(verify_restaurant_access),
     db: MenuRepository = Depends(get_db),
+    limits: PlanLimitsStore = Depends(get_plan_limits),
 ) -> dict[str, object]:
+    await _enforce_plan_limit(access, limits, "items")
     created = await db.create_menu_item(
         category_id,
         payload.model_dump(exclude_none=True),
@@ -468,18 +561,116 @@ async def patch_menu_item(
     return {"success": True, "item": updated_item}
 
 
+async def _require_auto_translate(access: RestaurantAccessContext) -> None:
+    """Automatic translation is a Pro-and-up feature (the superadmin is exempt)."""
+    if access.get("role") == "superadmin":
+        return
+    if not can_auto_translate(str(access.get("plan_tier") or DEFAULT_PLAN_TIER)):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Automatic translation is available on the Pro plan and up.",
+        )
+
+
+async def _reserve_translation(
+    access: RestaurantAccessContext, limits: PlanLimitsStore, *, units: int
+) -> list[Any]:
+    """Count `units` against the restaurant's daily translation cap (429 when it would be exceeded)."""
+    try:
+        ids, _cap = await reserve_translation_units(
+            limits,
+            kind=restaurant_kind(access["restaurant_id"]),
+            units=units,
+            plan_tier=str(access.get("plan_tier") or DEFAULT_PLAN_TIER),
+            user_id=access.get("user_id"),
+        )
+    except TranslationLimitError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"Daily translation limit reached ({exc.limit} texts per day). Try again tomorrow.",
+        ) from exc
+    return ids
+
+
+class TranslateMissingRequest(BaseModel):
+    target_locale: str
+    categories: list[dict[str, str]] = Field(default_factory=list)
+    items: list[dict[str, str]] = Field(default_factory=list)
+
+
+_TRANSLATE_MISSING_MAX = 300
+_TRANSLATE_CHUNK = 40
+
+
+@router.post("/{restaurant_slug}/translate-missing")
+async def translate_missing(
+    restaurant_slug: str,
+    payload: TranslateMissingRequest,
+    access: RestaurantAccessContext = Depends(verify_restaurant_access),
+    accounts: AccountStore = Depends(get_accounts),
+    limits: PlanLimitsStore = Depends(get_plan_limits),
+) -> dict[str, Any]:
+    """Translate category and dish texts (sent as {id, name[, description]}) into one language.
+
+    Nothing is written here: the owner app saves the results through the normal edit endpoints."""
+    await _require_auto_translate(access)
+    target = payload.target_locale.strip().lower()
+    default_locale = await accounts.default_locale(access["restaurant_id"])
+    if target not in SUPPORTED_LOCALES or target == default_locale:
+        raise HTTPException(status_code=400, detail="Unsupported target language.")
+    categories = [c for c in payload.categories if str(c.get("id") or "") and str(c.get("name") or "").strip()]
+    items = [i for i in payload.items if str(i.get("id") or "") and str(i.get("name") or "").strip()]
+    total = len(categories) + len(items)
+    if total == 0:
+        return {"categories": [], "items": []}
+    if total > _TRANSLATE_MISSING_MAX:
+        raise HTTPException(status_code=400, detail=f"Translate up to {_TRANSLATE_MISSING_MAX} texts at a time.")
+
+    reserved = await _reserve_translation(access, limits, units=total)
+    entries: list[tuple[str, dict[str, str]]] = [("category", c) for c in categories] + [("item", i) for i in items]
+    out_categories: list[dict[str, str]] = []
+    out_items: list[dict[str, str]] = []
+    try:
+        for start in range(0, len(entries), _TRANSLATE_CHUNK):
+            chunk = entries[start : start + _TRANSLATE_CHUNK]
+            menu = SourceMenu(
+                categories=[
+                    SourceCategory(
+                        name="Menu",
+                        items=[
+                            SourceItem(
+                                name=str(e.get("name") or "").strip(),
+                                description=(str(e.get("description") or "").strip() or None),
+                                base_price=0,
+                            )
+                            for _kind, e in chunk
+                        ],
+                    )
+                ]
+            )
+            translated = await translate_source_menu(menu, default_locale, target)
+            result_items = translated.categories[0].items if len(translated.categories) == 1 else []
+            if len(result_items) != len(chunk):
+                raise RuntimeError("Translation returned an unexpected shape.")
+            for (kind, entry), res in zip(chunk, result_items, strict=True):
+                row = {"id": str(entry["id"]), "name": res.name.strip(), "description": (res.description or "").strip()}
+                (out_categories if kind == "category" else out_items).append(row)
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("Bulk translation failed for %s", restaurant_slug)
+        await limits.refund_translation_units(reserved)
+        raise HTTPException(status_code=502, detail="Translation failed, please try again.") from exc
+    return {"categories": out_categories, "items": out_items}
+
+
 @router.post("/{restaurant_slug}/translate")
 async def translate_menu_item(
     restaurant_slug: str,
     payload: TranslateMenuItemRequest,
     access: RestaurantAccessContext = Depends(verify_restaurant_access),
     accounts: AccountStore = Depends(get_accounts),
+    limits: PlanLimitsStore = Depends(get_plan_limits),
 ) -> dict[str, str]:
-    # TODO(Billing): Premium Feature Gating
-    # Require active premium subscription to use the translation endpoint.
-    # if not restaurant.is_premium:
-    #     raise HTTPException(status_code=403, detail="Auto-translation requires a Premium plan")
-
+    await _require_auto_translate(access)
     default_locale = await accounts.default_locale(access["restaurant_id"])
     if payload.target_locale == default_locale:
         raise HTTPException(
@@ -493,6 +684,7 @@ async def translate_menu_item(
             detail="Source name is required for translation.",
         )
 
+    reserved = await _reserve_translation(access, limits, units=1)
     try:
         result = await translate_menu_item_fields(
             name=payload.name,
@@ -500,10 +692,14 @@ async def translate_menu_item(
             target_locale=payload.target_locale,
         )
     except RuntimeError as exc:
+        await limits.refund_translation_units(reserved)
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=str(exc),
         ) from exc
+    except Exception:
+        await limits.refund_translation_units(reserved)
+        raise
 
     return {
         "name": result.name.strip(),
@@ -529,6 +725,14 @@ async def patch_restaurant(
     qr_logo_url = patch_fields.get("qr_logo_url", ...)
     social_links = patch_fields.get("social_links", ...)
     default_locale = patch_fields.get("default_locale", ...)
+    timezone = patch_fields.get("timezone", ...)
+    supported_locales = patch_fields.get("supported_locales", ...)
+    currency = patch_fields.get("currency", ...)
+    max_languages = (
+        None
+        if access.get("role") == "superadmin"
+        else max_languages_for_tier(str(access.get("plan_tier") or DEFAULT_PLAN_TIER))
+    )
     try:
         updated = await db.patch_restaurant_settings(
             access["restaurant_id"],
@@ -536,7 +740,16 @@ async def patch_restaurant(
             qr_logo_url=qr_logo_url,
             social_links=social_links,
             default_locale=default_locale,
+            timezone=timezone,
+            supported_locales=supported_locales,
+            max_languages=max_languages,
+            currency=currency,
         )
+    except LanguageLimitError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"code": "languages_limit", "message": str(exc), "limit": exc.limit},
+        ) from exc
     except SocialLinksValidationError as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

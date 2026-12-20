@@ -1,5 +1,6 @@
 from typing import Any
 
+from core.locales import SUPPORTED_LOCALES
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 
@@ -105,9 +106,28 @@ class MenuResponse(BaseModel):
     categories: list[CategoryResponse] = Field(default_factory=list)
 
 
+class MenuSummary(BaseModel):
+    """A menu as a switcher chip: enough to render a name and link to it."""
+
+    id: str
+    slug: str
+    name: str
+    kind: str = "rotation"
+    translations: dict[str, Any] | None = None
+
+
 class MenuPayload(BaseModel):
     restaurant: RestaurantResponse
     menu: MenuResponse
+    # Diner reads only (computed per request, never cached with the menu):
+    # parallel menus on offer right now, the menu the QR code opens right now, and
+    # whether `menu` is being served at this moment (False = opened by direct link
+    # outside its hours).
+    parallel_menus: list[MenuSummary] = Field(default_factory=list)
+    scheduled_menu_slug: str | None = None
+    # What the QR code opens right now (the chip that stands for the main menu).
+    scheduled_menu: MenuSummary | None = None
+    served_now: bool = True
 
 
 class CategoryCreateRequest(BaseModel):
@@ -129,8 +149,8 @@ class CategoryCreateRequest(BaseModel):
     @classmethod
     def normalize_locale(cls, value: str) -> str:
         low = value.strip().lower()
-        if low not in ("en", "he"):
-            raise ValueError("locale must be 'en' or 'he'.")
+        if low not in SUPPORTED_LOCALES:
+            raise ValueError("locale is not a supported language.")
         return low
 
     @field_validator("header_color")
@@ -169,8 +189,8 @@ class CategoryPatchRequest(BaseModel):
         if value is None:
             return None
         low = value.strip().lower()
-        if low not in ("en", "he"):
-            raise ValueError("locale must be 'en' or 'he'.")
+        if low not in SUPPORTED_LOCALES:
+            raise ValueError("locale is not a supported language.")
         return low
 
     @field_validator("header_color")
@@ -210,8 +230,8 @@ class LocalizedNameUpdateRequest(BaseModel):
     @classmethod
     def normalize_locale(cls, value: str) -> str:
         low = value.strip().lower()
-        if low not in ("en", "he"):
-            raise ValueError("locale must be 'en' or 'he'.")
+        if low not in SUPPORTED_LOCALES:
+            raise ValueError("locale is not a supported language.")
         return low
 
 
@@ -233,15 +253,15 @@ class MenuUpdateRequest(BaseModel):
         names: dict[str, str] = {}
         for code, value in (self.translations or {}).items():
             low = str(code).strip().lower()
-            if low not in ("en", "he"):
-                raise ValueError("translations keys must be 'en' or 'he'.")
+            if low not in SUPPORTED_LOCALES:
+                raise ValueError("translations keys must be supported language codes.")
             stripped = str(value or "").strip()
             if stripped:
                 names[low] = stripped
         if self.name is not None:
             low = (self.locale or "").strip().lower()
-            if low not in ("en", "he"):
-                raise ValueError("locale must be 'en' or 'he'.")
+            if low not in SUPPORTED_LOCALES:
+                raise ValueError("locale is not a supported language.")
             stripped = self.name.strip()
             if not stripped:
                 raise ValueError("Name must not be empty.")
@@ -312,6 +332,25 @@ class ParsedCategory(BaseModel):
 
 class ParsedMenu(BaseModel):
     categories: list[ParsedCategory] = Field(default_factory=list)
+
+
+class SourceItem(BaseModel):
+    """A scanned dish in one language (the draft's source language); other languages come later."""
+
+    name: str
+    description: str | None = None
+    base_price: float
+
+
+class SourceCategory(BaseModel):
+    name: str
+    items: list[SourceItem] = Field(default_factory=list)
+
+
+class SourceMenu(BaseModel):
+    """What the scan and the translation return: a single-language menu."""
+
+    categories: list[SourceCategory] = Field(default_factory=list)
 
 
 class MenuItemTranslationResult(BaseModel):

@@ -63,7 +63,7 @@ test.describe("diner menu", () => {
     await page.goto("/restaurants/test-hummus/menus/main-menu");
     await expect(page.getByText("Hummus Plate")).toBeVisible();
     await expect(page.getByText("Mains").first()).toBeVisible();
-    await expect(page.getByText("42 ₪").first()).toBeVisible();
+    await expect(page.getByText("₪42").first()).toBeVisible();
   });
 
   test("old /<slug> links (printed QR codes) redirect to the menu and keep the query", async ({ page }) => {

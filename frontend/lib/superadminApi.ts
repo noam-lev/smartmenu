@@ -78,6 +78,8 @@ export type ParsedItem = {
   description_he: string | null;
   description_en: string | null;
   base_price: number;
+  /** Self-serve wizard only: an uploaded dish photo. */
+  image_url?: string | null;
 };
 
 export type ParsedCategory = {
@@ -88,6 +90,8 @@ export type ParsedCategory = {
 
 export type ParsedMenu = {
   categories: ParsedCategory[];
+  /** Self-serve wizard only: an uploaded banner. */
+  banner_image_url?: string | null;
 };
 
 export type RestaurantImportPayload = {
@@ -467,4 +471,36 @@ export async function onboardRestaurant(
   const raw = await response.text();
   if (!response.ok) throw new Error(readDetailFromBody(raw));
   return JSON.parse(raw) as OnboardResult;
+}
+
+// ---------------------------------------------------------------------------
+// Plan limits (items / categories per plan)
+// ---------------------------------------------------------------------------
+
+export type PlanLimitTier = {
+  tier: string;
+  defaults: Record<string, number>;
+  values: Record<string, number>;
+};
+
+export type PlanLimitsResponse = { keys: string[]; tiers: PlanLimitTier[] };
+
+export async function fetchPlanLimits(): Promise<PlanLimitsResponse> {
+  const response = await superadminApiFetch("/api/superadmin/plan-limits");
+  const raw = await response.text();
+  if (!response.ok) throw new Error(readDetailFromBody(raw));
+  return JSON.parse(raw) as PlanLimitsResponse;
+}
+
+export async function savePlanLimits(
+  overrides: Record<string, Record<string, number>>,
+): Promise<PlanLimitsResponse> {
+  const response = await superadminApiFetch("/api/superadmin/plan-limits", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(overrides),
+  });
+  const raw = await response.text();
+  if (!response.ok) throw new Error(readDetailFromBody(raw));
+  return JSON.parse(raw) as PlanLimitsResponse;
 }

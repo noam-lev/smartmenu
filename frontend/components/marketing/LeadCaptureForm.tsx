@@ -3,21 +3,27 @@
 import { useState } from "react";
 import type { LandingLocale } from "./landingDictionary";
 import { landingCopy } from "./landingDictionary";
-import { submitLead } from "@/lib/marketingApi";
+import Turnstile, { TURNSTILE_SITE_KEY } from "@/components/start/Turnstile";
+import { submitLead, type LeadSource } from "@/lib/marketingApi";
 
 type LeadCaptureFormProps = {
   locale: LandingLocale;
+  source?: LeadSource;
 };
 
-export function LeadCaptureForm({ locale }: LeadCaptureFormProps) {
+export function LeadCaptureForm({ locale, source = "general" }: LeadCaptureFormProps) {
   const t = landingCopy[locale];
   const [name, setName] = useState("");
   const [restaurant, setRestaurant] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
+  const [message, setMessage] = useState("");
   const [done, setDone] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [captcha, setCaptcha] = useState<string | null>(null);
+  const [captchaReset, setCaptchaReset] = useState(0);
+  const needsCaptcha = Boolean(TURNSTILE_SITE_KEY);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -35,6 +41,9 @@ export function LeadCaptureForm({ locale }: LeadCaptureFormProps) {
         email: email.trim(),
         phone: phone.trim() || undefined,
         locale,
+        source,
+        message: message.trim() || undefined,
+        turnstile_token: captcha ?? undefined,
       });
       setDone(true);
     } catch (submitError) {
@@ -43,6 +52,7 @@ export function LeadCaptureForm({ locale }: LeadCaptureFormProps) {
           ? submitError.message
           : t.leadError;
       setError(message);
+      if (needsCaptcha) setCaptchaReset((n) => n + 1); // tokens are single-use
     } finally {
       setSubmitting(false);
     }
@@ -109,6 +119,22 @@ export function LeadCaptureForm({ locale }: LeadCaptureFormProps) {
           className="rounded-sm border border-ticket-rule bg-kraft py-2.5 ps-3 pe-3 text-sm text-espresso outline-none focus:border-espresso/40 disabled:opacity-60"
         />
       </label>
+      {source !== "general" ? (
+        <label className="flex flex-col gap-1.5 text-start">
+          <span className="text-xs font-medium text-warm-brown">{t.leadMessageLabel}</span>
+          <textarea
+            name="message"
+            rows={4}
+            maxLength={1500}
+            value={message}
+            onChange={(e) => setMessage(e.target.value)}
+            placeholder={t.leadMessagePlaceholder}
+            disabled={submitting}
+            className="resize-none rounded-sm border border-ticket-rule bg-kraft py-2.5 ps-3 pe-3 text-sm text-espresso outline-none placeholder:text-warm-brown/50 focus:border-espresso/40 disabled:opacity-60"
+          />
+        </label>
+      ) : null}
+      <Turnstile onToken={setCaptcha} resetKey={captchaReset} action="lead" />
       {error ? (
         <p className="text-sm leading-snug text-terracotta" role="alert">
           {error}
@@ -116,7 +142,7 @@ export function LeadCaptureForm({ locale }: LeadCaptureFormProps) {
       ) : null}
       <button
         type="submit"
-        disabled={submitting}
+        disabled={submitting || (needsCaptcha && !captcha)}
         className="mt-1 w-full cursor-pointer rounded-sm bg-fresh-green py-3 text-sm font-semibold tracking-tight text-kraft transition hover:bg-fresh-green/90 active:translate-y-px disabled:cursor-not-allowed disabled:opacity-70"
       >
         {submitting ? t.leadSubmitting : t.leadSubmit}

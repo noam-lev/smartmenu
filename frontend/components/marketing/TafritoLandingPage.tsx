@@ -1,14 +1,16 @@
 "use client";
 
 import { useState, useEffect, useLayoutEffect, useRef } from "react";
+import { useRouter } from "next/navigation";
 import { Miriam_Libre } from "next/font/google";
-import { Menu, Play } from "lucide-react";
+import CookieSettingsLink from "../consent/CookieSettingsLink";
+import { Languages, Menu, Palette, Play, SlidersHorizontal, Smartphone, TrendingUp, Zap } from "lucide-react";
 import type { LandingLocale } from "./landingDictionary";
 import { landingCopy } from "./landingDictionary";
 import { getUiMessage, localeFlagSrc, otherLocale } from "../../utils/i18n";
 import { HeroMagicDemo } from "./HeroMagicDemo";
 import { LeadCaptureDialog } from "./LeadCaptureDialog";
-import { LandingLoginDialog } from "./LandingLoginDialog";
+import type { LeadSource } from "@/lib/marketingApi";
 import { WhatsAppFloatingButton } from "./WhatsAppFloatingButton";
 import { LandingFaq } from "./LandingFaq";
 import { useAuthUser } from "../../hooks/useAuthUser";
@@ -39,7 +41,7 @@ const HERO_PHONE_SCENE = {
 } as const;
 
 const HERO_PHONE_SIZE_CLASSES =
-  "h-[min(72vh,23rem)] w-[52vw] max-w-[240px] sm:h-[25.5rem] sm:w-[254px] lg:h-[31rem] lg:w-[286px]";
+  "h-[min(44vh,14.5rem)] w-[38vw] max-w-[150px] sm:max-w-[240px] sm:h-[19rem] sm:w-[180px] lg:h-[21rem] lg:w-[196px]";
 
 function isMobileViewport() {
   return typeof window !== "undefined" && window.matchMedia("(max-width: 767px)").matches;
@@ -73,10 +75,10 @@ function getFlightProgress(scrollY: number, travel: number, mobileHoldPx = 0) {
 }
 
 function flightScale(progress: number) {
-  return (
-    HERO_PHONE_SCENE.heroFlightScaleStart +
-    (HERO_PHONE_SCENE.heroFlightScaleEnd - HERO_PHONE_SCENE.heroFlightScaleStart) * progress
-  );
+  const end = isMobileViewport()
+    ? 0.92
+    : Math.min(0.98, 0.74 + Math.max(window.innerWidth - 1024, 0) * 0.0003);
+  return HERO_PHONE_SCENE.heroFlightScaleStart + (end - HERO_PHONE_SCENE.heroFlightScaleStart) * progress;
 }
 
 function getHowItWorksFlipProgress(scrollY: number, sectionElement: HTMLElement) {
@@ -87,7 +89,8 @@ function getHowItWorksFlipProgress(scrollY: number, sectionElement: HTMLElement)
   const flipStart =
     sectionTopDoc - viewportHeight * HERO_PHONE_SCENE.phoneFlipLeadInVh;
   const flipEnd =
-    sectionBottomDoc + viewportHeight * HERO_PHONE_SCENE.phoneFlipTailOutVh;
+    sectionBottomDoc +
+    viewportHeight * (isMobileViewport() ? -0.55 : HERO_PHONE_SCENE.phoneFlipTailOutVh);
   const flipSpan = Math.max(flipEnd - flipStart, 1);
 
   return Math.min(Math.max((scrollY - flipStart) / flipSpan, 0), 1);
@@ -123,7 +126,7 @@ function TafritoBrandMark({
       <img
         src="/icon.svg"
         alt=""
-        className={iconClassName ?? "h-9 w-9 shrink-0 rounded-md"}
+        className={iconClassName ?? "h-10 w-10 shrink-0"}
       />
       <span className={textClassName ?? "text-lg font-bold tracking-tight text-espresso"}>
         {label}
@@ -144,6 +147,8 @@ function renderHeroTitle(title: string) {
   }
   return title;
 }
+
+const FEATURE_ICONS = [TrendingUp, Smartphone, SlidersHorizontal, Palette, Languages, Zap] as const;
 
 const FEATURE_ORBIT_KEYS = [
   "feature1Short",
@@ -223,13 +228,19 @@ function positionPhoneLayer(phoneLayer: HTMLElement, x: number, y: number, scale
   phoneLayer.classList.add("is-ready");
 }
 
+/** Yearly price = 10 months of the monthly price (2 months free). */
+function yearlyPrice(monthly: string) {
+  const amount = Number(monthly.replace(/[^0-9.]/g, ""));
+  const symbol = monthly.replace(/[0-9.,\s]/g, "");
+  return `${symbol}${Math.round(amount * 10)}`;
+}
+
 const PLANS = [
   { key: "starter", nameKey: "planStarterName" as const, priceKey: "planStarterPrice" as const, periodKey: "planStarterPeriod" as const, noteKey: "planStarterNote" as const, featuresKey: "planStarterFeatures" as const, popular: false },
   { key: "pro", nameKey: "planProName" as const, priceKey: "planProPrice" as const, periodKey: "planProPeriod" as const, noteKey: "planProNote" as const, featuresKey: "planProFeatures" as const, popular: true },
   { key: "studio", nameKey: "planStudioName" as const, priceKey: "planStudioPrice" as const, periodKey: "planStudioPeriod" as const, noteKey: "planStudioNote" as const, featuresKey: "planStudioFeatures" as const, popular: false },
 ];
 
-const TRUSTED_LOGO_PLACEHOLDERS = [0, 1, 2, 3, 4] as const;
 
 const RECEIPT_DIVIDER =
   "- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -";
@@ -307,10 +318,25 @@ const TESTIMONIAL_TICKETS = [
   },
 ] as const;
 
-export function TafritoLandingPage() {
-  const [locale, setLocale] = useState<LandingLocale>("he");
+export function TafritoLandingPage({ initialLocale }: { initialLocale: LandingLocale }) {
+  const locale = initialLocale;
+  const router = useRouter();
+  const switchLocale = (next: LandingLocale) => {
+    document.cookie = `tf_lang=${next}; path=/; max-age=31536000; samesite=lax`;
+    try {
+      window.localStorage.setItem("tafrito_lang", next);
+    } catch {
+      /* storage unavailable */
+    }
+    router.push(`/${next}`);
+  };
   const [leadOpen, setLeadOpen] = useState(false);
-  const [loginOpen, setLoginOpen] = useState(false);
+  const [yearlyByPlan, setYearlyByPlan] = useState<Record<string, boolean>>({});
+  const [leadSource, setLeadSource] = useState<LeadSource>("general");
+  const openLead = (source: LeadSource) => {
+    setLeadSource(source);
+    setLeadOpen(true);
+  };
   const [signingOut, setSigningOut] = useState(false);
   const { userId, isLoading: authLoading } = useAuthUser();
   const [headerBlend, setHeaderBlend] = useState(0);
@@ -334,6 +360,10 @@ export function TafritoLandingPage() {
   const heroPhoneAnchorRef = useRef<HTMLDivElement>(null);
   const howItWorksRef = useRef<HTMLElement>(null);
   const featuresCenterRef = useRef<HTMLDivElement>(null);
+  const captionsRef = useRef<HTMLDivElement>(null);
+  const [captionsIn, setCaptionsIn] = useState(false);
+  const [shootKey, setShootKey] = useState(0);
+  const landedRef = useRef(false);
   const featuresOrbitRef = useRef<HTMLDivElement>(null);
   const phoneLayerRef = useRef<HTMLDivElement>(null);
   const phoneShellRef = useRef<HTMLDivElement>(null);
@@ -358,16 +388,17 @@ export function TafritoLandingPage() {
       }
       return;
     }
-    setLoginOpen(true);
+    window.location.assign(`/start?mode=login&lang=${locale}`);
   }
 
   const authNavLabel = isLoggedIn ? t.navLogout : t.navLogin;
   const authNavButtonClass =
     "cursor-pointer rounded-sm border border-espresso/20 bg-transparent px-3 py-2 text-xs font-bold tracking-tight text-espresso transition hover:bg-espresso/5 active:translate-y-px disabled:cursor-not-allowed disabled:opacity-60 md:py-2.5 md:text-sm";
 
-  useEffect(() => {
-    document.title = t.brand + " — " + (locale === "he" ? "תפריט דיגיטלי חכם" : "Smart Digital Menu");
-  }, [locale, t.brand]);
+  useLayoutEffect(() => {
+    document.documentElement.lang = locale;
+    document.documentElement.dir = dir;
+  }, [locale, dir]);
 
   useEffect(() => {
     let frame = 0;
@@ -421,6 +452,12 @@ export function TafritoLandingPage() {
       const scale = flightScale(progress);
 
       positionPhoneLayer(phoneLayer, x, y, scale);
+
+      const landed = landedRef.current ? progress >= 0.77 : progress >= 0.82;
+      if (landed !== landedRef.current) {
+        landedRef.current = landed;
+        setCaptionsIn(landed);
+      }
       featuresOrbit?.style.setProperty("--phone-flight-progress", String(progress));
 
       const tiltDeg = HERO_PHONE_SCENE.phoneTiltDeg * (1 - progress);
@@ -536,13 +573,13 @@ export function TafritoLandingPage() {
 
   return (
     <div dir={dir} lang={locale} className="min-h-screen bg-kraft font-sans tracking-tight leading-snug text-warm-brown selection:bg-fresh-green/10">
-      <LeadCaptureDialog open={leadOpen} onClose={() => setLeadOpen(false)} locale={locale} />
-      <LandingLoginDialog open={loginOpen} onClose={() => setLoginOpen(false)} locale={locale} />
+      <LeadCaptureDialog open={leadOpen} onClose={() => setLeadOpen(false)} locale={locale} source={leadSource} />
       <WhatsAppFloatingButton locale={locale} />
 
       <header
         className="fixed inset-x-0 top-0 z-50 border-b border-transparent transition-[background-color,border-color,box-shadow,backdrop-filter] duration-700 ease-out"
         style={{
+          height: 80 - 28 * headerBlend,
           backgroundColor: `rgba(245, 242, 235, ${headerBlend * 0.94})`,
           borderBottomColor: `rgba(62, 39, 35, ${headerBlend * 0.12})`,
           boxShadow: `0 10px 30px rgba(62, 39, 35, ${headerBlend * 0.06})`,
@@ -550,7 +587,7 @@ export function TafritoLandingPage() {
           WebkitBackdropFilter: headerBlend > 0.02 ? `blur(${headerBlend * 14}px)` : "none",
         }}
       >
-        <div className="mx-auto flex h-20 max-w-[1400px] items-center justify-between gap-4 ps-6 pe-6 md:ps-10 md:pe-10">
+        <div className="mx-auto flex h-full max-w-[1400px] items-center justify-between gap-4 ps-6 pe-6 md:ps-10 md:pe-10">
           <TafritoBrandMark label={t.brand} className="shrink-0" />
           <div className="flex items-center gap-2 md:gap-3">
             <button
@@ -561,13 +598,9 @@ export function TafritoLandingPage() {
             >
               {authNavLabel}
             </button>
-            <button
-              type="button"
-              onClick={() => setLeadOpen(true)}
-              className="cursor-pointer rounded-sm bg-fresh-green py-2.5 ps-5 pe-5 text-sm font-bold tracking-tight text-kraft transition hover:bg-fresh-green/90 active:translate-y-px md:py-3 md:ps-6 md:pe-6"
-            >
+            <a href={`/start?lang=${locale}`} className="cursor-pointer rounded-sm bg-fresh-green py-2.5 ps-5 pe-5 text-sm font-bold tracking-tight text-kraft transition hover:bg-fresh-green/90 active:translate-y-px md:py-3 md:ps-6 md:pe-6 inline-block text-center">
               {t.navCta}
-            </button>
+            </a>
             <div className="relative hidden md:block" ref={langMenuRef}>
               <button
                 type="button"
@@ -587,6 +620,11 @@ export function TafritoLandingPage() {
                   ▾
                 </span>
               </button>
+              {/* Both flags are fetched with the page so the menu opens instantly. */}
+              <span className="sr-only" aria-hidden>
+                <img src={localeFlagSrc.he} alt="" width={22} height={16} loading="eager" />
+                <img src={localeFlagSrc.en} alt="" width={22} height={16} loading="eager" />
+              </span>
               {langMenuOpen ? (
                 <div
                   role="menu"
@@ -600,7 +638,7 @@ export function TafritoLandingPage() {
                       locale,
                     )}
                     onClick={() => {
-                      setLocale(otherLocale(locale));
+                      switchLocale(otherLocale(locale));
                       setLangMenuOpen(false);
                     }}
                     className="flex cursor-pointer justify-center rounded-sm px-3 py-2 hover:bg-espresso/5"
@@ -647,7 +685,7 @@ export function TafritoLandingPage() {
                 locale,
               )}
               onClick={() => {
-                setLocale(otherLocale(locale));
+                switchLocale(otherLocale(locale));
                 setMobileOpen(false);
               }}
               className="inline-flex cursor-pointer rounded-sm border border-espresso/15 p-1.5"
@@ -666,19 +704,15 @@ export function TafritoLandingPage() {
         <section className="flex min-h-[calc(100vh-80px)] flex-col items-center bg-kraft lg:flex-row">
           <div className="relative z-10 mx-auto flex w-full max-w-[1400px] flex-col items-center justify-between ps-8 pe-8 lg:flex-row lg:ps-12 lg:pe-12">
             <div className="flex w-full flex-col items-start py-16 lg:w-[45%] lg:py-24">
-              <h1 className="text-5xl font-black leading-tight text-espresso sm:text-6xl lg:text-7xl">
+              <h1 className="text-5xl font-extrabold leading-tight text-espresso sm:text-6xl lg:text-7xl">
                 {renderHeroTitle(t.heroTitle)}
               </h1>
-              <div className="mt-8 max-w-md border-s-4 border-espresso/20 ps-6">
-                <p className="text-lg font-medium leading-snug text-warm-brown">{t.heroSubtitle}</p>
+              <div className="mt-8 max-w-md">
+                <p className="text-lg font-normal leading-snug text-warm-brown">{t.heroSubtitle}</p>
               </div>
-              <button
-                type="button"
-                onClick={() => setLeadOpen(true)}
-                className="mt-12 cursor-pointer rounded-sm bg-fresh-green py-4 ps-10 pe-10 text-sm font-bold uppercase tracking-tight text-kraft transition hover:bg-fresh-green/90 active:translate-y-px"
-              >
+              <a href={`/start?lang=${locale}`} className="mt-12 cursor-pointer rounded-sm bg-fresh-green py-4 ps-10 pe-10 text-sm font-semibold uppercase tracking-tight text-kraft transition hover:bg-fresh-green/90 active:translate-y-px inline-block text-center">
                 {t.heroCta}
-              </button>
+              </a>
             </div>
 
             <div className="flex w-full items-center justify-center pb-16 pt-10 sm:pb-20 sm:pt-8 lg:w-[45%] lg:pb-24 lg:pt-16">
@@ -687,21 +721,46 @@ export function TafritoLandingPage() {
                   <div className="absolute h-[min(72vw,18rem)] w-[min(72vw,18rem)] rounded-full bg-warm-gold/20 blur-3xl md:h-[min(88vw,26rem)] md:w-[min(88vw,26rem)]" />
                   <div className="absolute h-[min(56vw,14rem)] w-[min(44vw,12rem)] -translate-y-6 rounded-[50%] bg-fresh-green/10 blur-2xl md:h-[min(72vw,20rem)] md:w-[min(56vw,16rem)]" />
                 </div>
-                <div
-                  className="absolute z-[1] h-[min(72vw,19rem)] w-[min(72vw,19rem)] rounded-full border border-espresso/15 bg-[radial-gradient(circle_at_35%_30%,#FFFDF8_0%,#F5F2EB_55%,#EBE6D9_100%)] shadow-[0_28px_60px_-18px_rgba(62,39,35,0.28)] md:h-[30rem] md:w-[30rem]"
-                  style={{
-                    transform: `translateY(${HERO_PHONE_SCENE.plateOffsetYRem}rem) rotate(${HERO_PHONE_SCENE.plateTiltDeg}deg)`,
-                  }}
+                <img
+                  src="/lp/chef-point.webp"
+                  alt=""
                   aria-hidden
-                >
-                  <div className="absolute inset-[10%] rounded-full border border-espresso/10 bg-parchment/70 shadow-[inset_0_10px_24px_rgba(62,39,35,0.08)]" />
-                  <div className="absolute inset-[22%] rounded-full border border-dashed border-espresso/10" />
-                </div>
+                  className="chef-wave pointer-events-none absolute -right-3 bottom-[-0.5rem] z-[1] w-[36vw] max-w-[11rem] select-none drop-shadow-[0_18px_22px_rgba(62,39,35,0.25)] sm:right-[-4rem] sm:w-[11rem] sm:max-w-none lg:right-[-9.5rem] lg:w-[min(15rem,18vw)]"
+                />
                 <div
                   ref={heroPhoneAnchorRef}
-                  className={`relative z-[2] shrink-0 ${HERO_PHONE_SIZE_CLASSES}`}
+                  className={`relative z-[2] shrink-0 max-sm:-translate-x-[14vw] lg:-translate-x-5 ${HERO_PHONE_SIZE_CLASSES}`}
                   aria-hidden
-                />
+                >
+                  <div className="pointer-events-none absolute left-1/2 top-1/2 -z-10 h-[118%] w-[104%] -translate-x-[66%] -translate-y-[52%] rotate-[-7deg] sm:w-[110%] sm:-translate-x-[70%]">
+                    <div className="relative h-full w-full rounded-[6px] bg-[#FBF5E6] px-[12%] py-[9%] shadow-[0_18px_40px_rgba(62,39,35,0.28)]">
+                      <div className="mx-auto h-[7%] w-[46%] rounded-sm bg-espresso/70" />
+                      <div className="mt-[8%] space-y-[7%]">
+                        {[78, 62, 84, 55, 70, 66, 80].map((w, i) => (
+                          <div key={i} className="flex items-center justify-between gap-2">
+                            <div className="h-[0.42rem] rounded-sm bg-warm-brown/35" style={{ width: `${w}%` }} />
+                            <div className="h-[0.42rem] w-[12%] rounded-sm bg-espresso/45" />
+                          </div>
+                        ))}
+                      </div>
+                      <div key={`br${shootKey}`} className={`absolute inset-[5%] ${shootKey > 0 ? "shoot-focus" : ""}`}>
+                        <span className="absolute left-0 top-0 h-4 w-4 rounded-tl-md border-l-[3px] border-t-[3px] border-fresh-green" />
+                        <span className="absolute right-0 top-0 h-4 w-4 rounded-tr-md border-r-[3px] border-t-[3px] border-fresh-green" />
+                        <span className="absolute bottom-0 left-0 h-4 w-4 rounded-bl-md border-b-[3px] border-l-[3px] border-fresh-green" />
+                        <span className="absolute bottom-0 right-0 h-4 w-4 rounded-br-md border-b-[3px] border-r-[3px] border-fresh-green" />
+                      </div>
+                      {shootKey > 0 ? (
+                        <div key={`fl${shootKey}`} className="shoot-flash absolute inset-0 rounded-[6px] bg-white" />
+                      ) : null}
+                    </div>
+                    {shootKey > 0 ? (
+                      <div key={`bm${shootKey}`} className="shoot-beam absolute left-[8%] top-[66%] h-[70%] w-[120%]" />
+                    ) : null}
+                    {shootKey > 0 ? (
+                      <div key={`gl${shootKey}`} className="shoot-glow absolute left-1/2 top-1/2 h-[190%] w-[230%] -translate-x-1/2 -translate-y-1/2 rounded-full" />
+                    ) : null}
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -713,7 +772,7 @@ export function TafritoLandingPage() {
         >
           <div
             ref={phoneShellRef}
-            className={`hero-phone-shell-3d pointer-events-auto relative z-10 rounded-[3rem] bg-[#1a1a1a] p-3 shadow-[0_40px_80px_-15px_rgba(0,0,0,0.45)] hero-phone-float ${HERO_PHONE_SIZE_CLASSES}`}
+            className={`hero-phone-shell-3d pointer-events-auto relative z-10 rounded-[2.1rem] bg-[#1a1a1a] p-[0.7rem] sm:p-3 shadow-[0_40px_80px_-15px_rgba(0,0,0,0.45)] hero-phone-float ${HERO_PHONE_SIZE_CLASSES}`}
             style={
               {
                 "--hero-phone-tilt": `${HERO_PHONE_SCENE.phoneTiltDeg}deg`,
@@ -725,9 +784,11 @@ export function TafritoLandingPage() {
           >
             <div className="hero-phone-flip-body">
               <div className="hero-phone-side-edge" aria-hidden />
-              <div className="hero-phone-front-face relative h-full w-full overflow-hidden rounded-[2.25rem] bg-kraft shadow-inner">
-                <div className="absolute inset-x-0 top-0 z-50 mx-auto h-6 w-32 rounded-b-2xl bg-[#1a1a1a]" />
-                <HeroMagicDemo locale={locale} />
+              <div className="hero-phone-front-face relative h-full w-full overflow-hidden rounded-[1.5rem] bg-kraft shadow-inner">
+                <div className="absolute inset-x-0 top-1.5 z-50 mx-auto flex h-[15px] w-[68px] items-center justify-end rounded-full bg-[#101214] pe-[5px] max-sm:top-1 max-sm:h-3 max-sm:w-[52px] max-sm:pe-1">
+                  <span className="block h-[8px] w-[8px] rounded-full bg-[radial-gradient(circle_at_35%_30%,#5d6b7d_0%,#232a33_55%,#0a0d11_100%)] ring-1 ring-[#2a2f36] max-sm:h-[6px] max-sm:w-[6px]" />
+                </div>
+                <HeroMagicDemo locale={locale} onStart={() => setShootKey((k) => k + 1)} />
               </div>
             </div>
           </div>
@@ -746,28 +807,22 @@ export function TafritoLandingPage() {
                 {t.howItWorksBody}
               </p>
               <a
-                href="/yossis-hummus"
+                href="/restaurants/yossis-hummus/menus/main-menu"
                 target="_blank"
                 rel="noopener noreferrer"
                 className="mt-8 inline-flex max-w-full cursor-pointer items-center justify-center self-start rounded-sm border border-espresso/20 bg-transparent px-6 py-3 text-center text-sm font-bold tracking-tight text-espresso transition hover:bg-espresso/5 active:translate-y-px sm:justify-start"
               >
                 {t.howItWorksSampleMenu}
               </a>
-              <button
-                type="button"
-                onClick={() => setLeadOpen(true)}
-                className="mt-6 cursor-pointer rounded-sm border-b-4 border-fresh-green/80 bg-fresh-green py-4 ps-10 pe-10 text-sm font-bold uppercase tracking-tight text-kraft transition hover:bg-fresh-green/90 active:translate-y-1"
-              >
+              <a href={`/start?lang=${locale}`} className="mt-6 cursor-pointer rounded-sm border-b-4 border-fresh-green/80 bg-fresh-green py-4 ps-10 pe-10 text-sm font-bold uppercase tracking-tight text-kraft transition hover:bg-fresh-green/90 active:translate-y-1 inline-block text-center">
                 {t.howItWorksCta}
-              </button>
+              </a>
             </div>
 
             <div className="relative">
               <div className="relative aspect-[16/10] overflow-hidden rounded-[1.75rem] border border-espresso/10 bg-parchment shadow-[0_24px_60px_rgba(62,39,35,0.12)]">
-                <div
-                  className="absolute inset-0 bg-[radial-gradient(circle_at_30%_20%,rgba(245,127,23,0.12),transparent_55%),linear-gradient(135deg,#FFFDF8_0%,#EBE6D9_100%)]"
-                  aria-hidden
-                />
+                <img src="/lp/scan.webp" alt="" aria-hidden className="absolute inset-0 h-full w-full object-cover" />
+                <div className="absolute inset-0 bg-espresso/15" aria-hidden />
                 <button
                   type="button"
                   className="absolute inset-0 flex cursor-pointer items-center justify-center"
@@ -782,73 +837,74 @@ export function TafritoLandingPage() {
           </div>
         </section>
 
-        <section className="relative overflow-x-clip sm:overflow-hidden bg-gradient-to-r from-[#FFFDF8] via-[#E8E1D4] to-[#14100E] pt-24 pb-16 sm:pt-32 sm:pb-24">
-          <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_50%,rgba(245,127,23,0.14),transparent_55%)]" aria-hidden />
+        <section className="relative overflow-x-clip sm:overflow-hidden bg-[radial-gradient(ellipse_at_50%_45%,#2f5a35_0%,#1c3622_55%,#111d15_100%)] pt-16 pb-8 sm:pt-32 sm:pb-24">
+          <img src="/lp/magic.webp" alt="" aria-hidden className="pointer-events-none absolute inset-0 h-full w-full scale-105 object-cover opacity-25 blur-[3px]" />
+          <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,rgba(17,29,21,0.55)_0%,rgba(17,29,21,0.1)_45%,rgba(17,29,21,0.6)_100%)]" aria-hidden />
           <div className="relative mx-auto max-w-[1200px] px-8 text-center">
-            <span className="text-xs font-bold uppercase tracking-tight text-espresso/70 sm:text-sm">{t.featuresTitle}</span>
+            <span className="text-sm font-black tracking-tight text-[#FFFDF8] sm:text-lg">{t.featuresTitle}</span>
           </div>
 
           <div
             ref={featuresOrbitRef}
-            className="features-orbit-scene relative mx-auto mt-8 flex min-h-[min(88vh,720px)] w-full max-w-[1400px] items-center justify-center px-4 sm:mt-12 sm:min-h-[min(92vh,760px)] sm:px-6 lg:min-h-[min(95vh,820px)]"
+            className="features-orbit-scene relative mx-auto mt-2 flex min-h-[min(62vh,480px)] w-full max-w-[1400px] items-center justify-center px-4 sm:mt-12 sm:min-h-[min(92vh,760px)] sm:px-6 lg:min-h-[min(95vh,820px)]"
           >
             <div
               ref={featuresCenterRef}
               className="pointer-events-none absolute left-1/2 top-[calc(50%+var(--orbit-center-y-shift))] h-0 w-0 -translate-x-1/2 -translate-y-1/2"
               aria-hidden
             />
-
             <div
-              className="features-orbit-halo pointer-events-none absolute left-1/2 top-[calc(50%+var(--orbit-center-y-shift))] z-0 h-[min(64vw,16rem)] w-[min(64vw,16rem)] -translate-x-1/2 -translate-y-1/2 rounded-full bg-warm-gold/20 blur-3xl md:h-[min(58vw,22rem)] md:w-[min(58vw,22rem)]"
-              aria-hidden
-            />
-            <div
-              className="features-orbit-halo pointer-events-none absolute left-1/2 top-[calc(50%+var(--orbit-center-y-shift))] z-0 h-[min(52vw,13rem)] w-[min(52vw,13rem)] -translate-x-1/2 -translate-y-1/2 rounded-full border border-warm-gold/25 bg-warm-gold/5 shadow-[0_0_60px_rgba(245,127,23,0.18)] md:h-[min(46vw,17rem)] md:w-[min(46vw,17rem)]"
-              aria-hidden
-            />
-
-            {FEATURE_ORBIT.map((feature) => {
-              const badgeAboveCenter = feature.angleDeg > -90 && feature.angleDeg < 90;
-
-              return (
+              ref={captionsRef}
+              data-in={captionsIn ? "1" : "0"}
+              dir="ltr"
+              style={{ transform: "translateY(var(--orbit-center-y-shift))" }}
+              className="relative z-20 grid w-full max-w-[1000px] grid-cols-[1fr_minmax(8.5rem,11rem)_1fr] items-center gap-x-1 sm:grid-cols-[1fr_17rem_1fr] sm:gap-x-6"
+            >
+              {[0, 1].map((col) => (
                 <div
-                  key={feature.key}
-                  className={`features-orbit-badge absolute left-1/2 top-[calc(50%+var(--orbit-center-y-shift))] ${badgeAboveCenter ? "z-40" : "z-10"}`}
-                  style={{
-                    transform: `translate(-50%, -50%) rotate(${feature.angleDeg}deg) translateY(calc(-1 * var(--orbit-radius))) rotate(${-feature.angleDeg}deg)`,
-                  }}
+                  key={col}
+                  className={`flex flex-col gap-6 sm:gap-12 ${col === 0 ? "order-1 items-end" : "order-3 items-start"}`}
                 >
-                  <span
-                    className={`features-orbit-badge-float flex h-20 w-20 items-center justify-center rounded-full border-2 px-2 text-center text-[11px] font-bold leading-tight sm:h-24 sm:w-24 sm:px-3 sm:text-sm lg:h-28 lg:w-28 lg:text-base ${feature.theme.surface} ${feature.theme.border} ${feature.theme.text} ${feature.theme.shadow}`}
-                    style={
-                      {
-                        "--orbit-float-delay": `${feature.floatDelaySec}s`,
-                      } as React.CSSProperties
-                    }
-                  >
-                    {t[feature.key]}
-                  </span>
+                  {FEATURE_ORBIT_KEYS.slice(col * 3, col * 3 + 3).map((key, i) => {
+                    const idx = col * 3 + i;
+                    const Icon = FEATURE_ICONS[idx];
+                    const tilt = [-3, 2, -2, 3, -2, 2][idx];
+                    return (
+                      <div
+                        key={key}
+                        className={`feature-pop feature-pop-${col === 0 ? "l" : "r"}`}
+                        style={{
+                          transitionDelay: `${idx * 140 + 100}ms`,
+                          marginInline: i === 1 ? (col === 0 ? "0 1.5rem" : "1.5rem 0") : undefined,
+                          ["--tilt" as string]: `${tilt}deg`,
+                        }}
+                      >
+                        <div dir={dir} className={`feature-note flex max-w-[9.5rem] flex-col gap-1 sm:max-w-[16rem] sm:gap-1.5 ${col === 0 ? "items-end" : "items-start"}`}>
+                          <div className={`flex items-center gap-2 sm:gap-3 ${col === 0 ? "flex-row-reverse" : "flex-row"}`}>
+                            <Icon className="h-5 w-5 shrink-0 text-warm-gold sm:h-7 sm:w-7" strokeWidth={1.8} aria-hidden />
+                            <span className={`text-[12px] font-extrabold leading-tight text-[#FFFDF8] [text-shadow:0_2px_12px_rgba(0,0,0,0.55)] sm:text-xl ${col === 0 ? "text-end" : "text-start"}`}>
+                              {t[key]}
+                            </span>
+                          </div>
+                          <svg viewBox="0 0 80 10" className="feature-squiggle h-2 w-16 text-warm-gold sm:h-2.5 sm:w-24" fill="none" aria-hidden>
+                            <path d="M2 6 C10 1, 16 9, 24 5 S38 1, 46 5 S60 9, 78 3" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" pathLength="1" />
+                          </svg>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
-              );
-            })}
+              ))}
+              <div className="order-2" aria-hidden />
+            </div>
           </div>
         </section>
 
         <section className="bg-[#EBE6D9] py-24">
           <div className="mx-auto max-w-[1200px] ps-8 pe-8">
-            <p className="mb-8 text-center text-xs font-bold uppercase tracking-tight text-warm-brown/70">
+            <p className="mb-12 text-center text-xs font-bold uppercase tracking-tight text-warm-brown/70">
               {t.socialProofTrustedBy}
             </p>
-
-            <div className="mb-16 flex flex-wrap items-center justify-center gap-4 md:gap-8">
-              {TRUSTED_LOGO_PLACEHOLDERS.map((logoIndex) => (
-                <div
-                  key={logoIndex}
-                  className="h-12 w-28 shrink-0 rounded-sm border border-espresso/15 bg-parchment/80"
-                  aria-hidden
-                />
-              ))}
-            </div>
 
             <div className="grid gap-10 md:grid-cols-3 md:gap-8">
               {TESTIMONIAL_TICKETS.map((ticket) => (
@@ -969,9 +1025,20 @@ export function TafritoLandingPage() {
                   )}
                   <h3 className="text-2xl font-bold text-espresso">{t[plan.nameKey]}</h3>
                   <p className="mt-1 mb-8 font-mono text-xs text-warm-brown/70">{t[plan.noteKey]}</p>
-                  <div className="mb-8">
-                    <span className="text-4xl font-black text-espresso">{t[plan.priceKey]}</span>
-                    <span className="ms-1 text-sm text-warm-brown/60">{t[plan.periodKey]}</span>
+                  {(
+                    <div className="mb-5 inline-flex self-start rounded-sm border border-espresso/15 bg-kraft/60 p-0.5 text-xs font-semibold" role="group" aria-label={t.billingYearly}>
+                      <button type="button" aria-pressed={!yearlyByPlan[plan.key]} onClick={() => setYearlyByPlan((v) => ({ ...v, [plan.key]: false }))} className={`cursor-pointer rounded-sm px-3 py-1 transition ${!yearlyByPlan[plan.key] ? "bg-espresso text-kraft" : "text-warm-brown"}`}>
+                        {t.billingMonthly}
+                      </button>
+                      <button type="button" aria-pressed={!!yearlyByPlan[plan.key]} onClick={() => setYearlyByPlan((v) => ({ ...v, [plan.key]: true }))} className={`cursor-pointer rounded-sm px-3 py-1 transition ${yearlyByPlan[plan.key] ? "bg-espresso text-kraft" : "text-warm-brown"}`}>
+                        {t.billingYearly}
+                      </button>
+                    </div>
+                  )}
+                  <div className="mb-8 min-h-[4.75rem]">
+                    <span className="text-4xl font-black text-espresso">{yearlyByPlan[plan.key] ? yearlyPrice(t[plan.priceKey]) : t[plan.priceKey]}</span>
+                    <span className="ms-1 text-sm text-warm-brown/60">{yearlyByPlan[plan.key] ? t.planPeriodYear : t[plan.periodKey]}</span>
+                    {yearlyByPlan[plan.key] ? <p className="mt-1 text-xs font-semibold text-fresh-green">{t.billingSave} · {t.planYearlyNote}</p> : null}
                   </div>
                   <ul className="mb-10 flex-1 space-y-4 border-t border-dashed border-espresso/10 pt-8">
                     {t[plan.featuresKey].map((feat) => (
@@ -980,25 +1047,38 @@ export function TafritoLandingPage() {
                       </li>
                     ))}
                   </ul>
-                  <button
-                    type="button"
-                    onClick={() => setLeadOpen(true)}
-                    className="w-full cursor-pointer rounded-sm bg-fresh-green py-3 text-xs font-bold uppercase tracking-tight text-kraft transition hover:bg-fresh-green/90 active:translate-y-px"
-                  >
-                    {t.planCta}
-                  </button>
+                  {plan.key === "studio" ? (
+                    <button type="button" onClick={() => openLead("enterprise_plan")} className="w-full cursor-pointer rounded-sm bg-fresh-green py-3 text-xs font-bold uppercase tracking-tight text-kraft transition hover:bg-fresh-green/90 active:translate-y-px inline-block text-center">
+                      {t.planTalkCta}
+                    </button>
+                  ) : (
+                    <a href={`/start?lang=${locale}&plan=${plan.key}`} className="w-full cursor-pointer rounded-sm bg-fresh-green py-3 text-xs font-bold uppercase tracking-tight text-kraft transition hover:bg-fresh-green/90 active:translate-y-px inline-block text-center">
+                      {t.planCta}
+                    </a>
+                  )}
                 </div>
               ))}
                 </div>
               </div>
             </div>
-          </section>
+          <p className="mt-10 text-center text-sm font-medium text-warm-brown">
+            {t.plansCustom}{" "}
+            <button type="button" onClick={() => openLead("custom_plan")} className="cursor-pointer underline underline-offset-4 hover:text-espresso">
+              {t.plansCustomLink}
+            </button>
+          </p>
+        </section>
         </div>
       </main>
 
       <footer className="bg-espresso py-12 text-center text-kraft/60">
         <div className="mx-auto flex max-w-[1400px] flex-col items-center justify-between gap-6 ps-10 pe-10 md:flex-row">
           <span className="text-xl font-bold text-kraft">{t.brand}</span>
+          <nav className="flex gap-6 text-xs font-medium tracking-tight">
+            <a href="/terms" className="hover:text-kraft">{t.footerTerms}</a>
+            <a href="/privacy" className="hover:text-kraft">{t.footerPrivacy}</a>
+            <CookieSettingsLink className="hover:text-kraft" />
+          </nav>
           <p className="text-xs font-medium tracking-tight">
             © {new Date().getFullYear()} — בנוי למסעדנים שאוהבים לארח.
           </p>

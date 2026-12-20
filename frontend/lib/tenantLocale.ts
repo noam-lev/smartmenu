@@ -1,13 +1,13 @@
 import type { Locale } from "../types/menu";
+import { pickSupportedBrowserLocale } from "./browserLocale";
+import { isLocaleCode } from "./locales";
 import { getSupportedLocalesFromSettings } from "./supportedLocales";
 
 export const LANG_SEARCH_PARAM = "lang";
 export const LOCALE_STORAGE_PREFIX = "smartmenu:locale:";
 
-const VALID_LOCALES = new Set<Locale>(["en", "he"]);
-
 export function isValidLocale(value: string | null | undefined): value is Locale {
-  return typeof value === "string" && VALID_LOCALES.has(value as Locale);
+  return isLocaleCode(value);
 }
 
 export function localeStorageKey(restaurantSlug: string): string {
@@ -106,6 +106,8 @@ export function resolveTenantLocale(input: {
   storedLang: Locale | null;
   serverDefaultLocale: Locale | null | undefined;
   supportedLocales?: Locale[] | null;
+  /** Browser languages (navigator.languages), used when the visitor has made no choice yet. */
+  browserLocales?: readonly Locale[] | null;
 }): Locale {
   const defaultLocale = isValidLocale(input.serverDefaultLocale)
     ? input.serverDefaultLocale
@@ -119,13 +121,17 @@ export function resolveTenantLocale(input: {
   if (input.storedLang) {
     return clamp(input.storedLang);
   }
+  const fromBrowser = pickSupportedBrowserLocale(input.browserLocales ?? [], input.supportedLocales);
+  if (fromBrowser) {
+    return fromBrowser;
+  }
   if (defaultLocale) {
     return clamp(defaultLocale);
   }
   if (input.supportedLocales && input.supportedLocales.length > 0) {
     return input.supportedLocales[0];
   }
-  return "he";
+  return "en";
 }
 
 export function supportedLocalesFromRestaurantSettings(

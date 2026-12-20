@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from supabase import Client
 
 from api.dependencies import get_supabase_client, verify_superadmin
+from core.currencies import normalize_currency
 from db.stores.admin import (
     AdminStore,
     OnboardFailed,
@@ -27,7 +28,9 @@ logger = logging.getLogger(__name__)
 router = APIRouter(tags=["superadmin-restaurants"])
 
 _VALID_PLAN_TIERS = frozenset({"free", "starter", "pro", "enterprise"})
-_VALID_SUB_STATUSES = frozenset({"active", "inactive"})
+# Every status the system writes: active/inactive (manual), trialing (self-signup trial),
+# grace/expired (trial lifecycle job, see services/trial_lifecycle.py).
+_VALID_SUB_STATUSES = frozenset({"active", "inactive", "trialing", "grace", "expired"})
 
 
 # ---------------------------------------------------------------------------
@@ -68,6 +71,16 @@ class RestaurantPatchBody(BaseModel):
         if isinstance(value, str):
             return value.strip().lower().replace(" ", "-")
         return value
+
+    @field_validator("currency")
+    @classmethod
+    def validate_currency(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        code = normalize_currency(value)
+        if code is None:
+            raise ValueError("currency is not a supported currency.")
+        return code
 
     @field_validator("name", "theme_color", "currency", "default_locale", mode="before")
     @classmethod

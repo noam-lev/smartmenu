@@ -6,7 +6,13 @@ from models.schemas import MenuPayload
 
 class MenuRepository(ABC):
     @abstractmethod
-    async def get_fat_menu_by_slug(self, slug: str) -> MenuPayload | None:
+    async def get_fat_menu_by_slug(
+        self,
+        slug: str,
+        menu_slug: str | None = None,
+        *,
+        scheduled: bool = False,
+    ) -> MenuPayload | None:
         """Fetch the complete diner menu payload by restaurant slug."""
         raise NotImplementedError
 
@@ -155,16 +161,6 @@ class MenuRepository(ABC):
         raise NotImplementedError
 
     @abstractmethod
-    async def update_active_menu_name(
-        self,
-        restaurant_id: str,
-        names: dict[str, str],
-    ) -> dict[str, Any] | None:
-        """Patch active menu name per locale (``names``: locale -> name); sync base name
-        for the default locale and the URL slug from the English name."""
-        raise NotImplementedError
-
-    @abstractmethod
     async def delete_category(self, category_id: str, restaurant_id: str) -> bool:
         """Hard-delete category and its menu items (scoped to restaurant)."""
         raise NotImplementedError
@@ -184,6 +180,7 @@ class MenuRepository(ABC):
         self,
         restaurant_id: str,
         category_ids: list[str],
+        menu_slug: str | None = None,
     ) -> bool:
         """Set category sort_order values according to provided category id order."""
         raise NotImplementedError
@@ -217,6 +214,10 @@ class MenuRepository(ABC):
         qr_logo_url: str | None | object = ...,
         social_links: dict[str, object] | None | object = ...,
         default_locale: str | None | object = ...,
+        timezone: str | None | object = ...,
+        supported_locales: list[str] | None | object = ...,
+        max_languages: int | None = None,
+        currency: str | None | object = ...,
     ) -> dict[str, Any] | None:
         """Merge banner_url / qr_logo_url / social_links / default_locale into restaurants.settings."""
         raise NotImplementedError

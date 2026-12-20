@@ -19,6 +19,27 @@
         "title": "AddMemberBody",
         "type": "object"
       },
+      "AddMenuDraftCreate": {
+        "description": "A draft that adds a menu to a restaurant the user already has (instead of creating one).",
+        "properties": {
+          "menu_name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Menu Name",
+            "type": "string"
+          },
+          "restaurant_slug": {
+            "title": "Restaurant Slug",
+            "type": "string"
+          }
+        },
+        "required": [
+          "restaurant_slug",
+          "menu_name"
+        ],
+        "title": "AddMenuDraftCreate",
+        "type": "object"
+      },
       "Body_superadmin_magic_parse_api_superadmin_magic_parse_post": {
         "properties": {
           "file": {
@@ -79,6 +100,20 @@
           "files"
         ],
         "title": "Body_upload_draft_images_api_onboarding_drafts__draft_id__images_post",
+        "type": "object"
+      },
+      "Body_upload_draft_media_api_onboarding_drafts__draft_id__media_post": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_upload_draft_media_api_onboarding_drafts__draft_id__media_post",
         "type": "object"
       },
       "Body_upload_image_api_owner__restaurant_slug__upload_image_post": {
@@ -256,12 +291,12 @@
             "type": "boolean"
           },
           "currency": {
-            "default": "ILS",
+            "default": "USD",
             "title": "Currency",
             "type": "string"
           },
           "default_locale": {
-            "default": "he",
+            "default": "en",
             "title": "Default Locale",
             "type": "string"
           },
@@ -274,6 +309,17 @@
           "slug": {
             "title": "Slug",
             "type": "string"
+          },
+          "ui_lang": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ui Lang"
           }
         },
         "required": [
@@ -311,12 +357,14 @@
           "parsed_menu": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/ParsedMenu"
+                "additionalProperties": true,
+                "type": "object"
               },
               {
                 "type": "null"
               }
-            ]
+            ],
+            "title": "Parsed Menu"
           },
           "restaurant_name": {
             "anyOf": [
@@ -404,11 +452,13 @@
           },
           "locale": {
             "default": "he",
-            "enum": [
-              "he",
-              "en"
-            ],
             "title": "Locale",
+            "type": "string"
+          },
+          "message": {
+            "default": "",
+            "maxLength": 1500,
+            "title": "Message",
             "type": "string"
           },
           "name": {
@@ -428,6 +478,27 @@
             "minLength": 1,
             "title": "Restaurant",
             "type": "string"
+          },
+          "source": {
+            "default": "general",
+            "enum": [
+              "general",
+              "enterprise_plan",
+              "custom_plan"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "turnstile_token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Turnstile Token"
           }
         },
         "required": [
@@ -436,6 +507,58 @@
           "email"
         ],
         "title": "LeadSubmissionBody",
+        "type": "object"
+      },
+      "MenuCreatePayload": {
+        "properties": {
+          "is_active": {
+            "default": true,
+            "title": "Is Active",
+            "type": "boolean"
+          },
+          "kind": {
+            "default": "rotation",
+            "enum": [
+              "rotation",
+              "parallel"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "schedule": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Schedule"
+          },
+          "translations": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Translations",
+            "type": "object"
+          }
+        },
+        "title": "MenuCreatePayload",
+        "type": "object"
+      },
+      "MenuDuplicatePayload": {
+        "properties": {
+          "translations": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Translations",
+            "type": "object"
+          }
+        },
+        "title": "MenuDuplicatePayload",
         "type": "object"
       },
       "MenuItemCreateRequest": {
@@ -688,13 +811,110 @@
         "title": "MenuItemResponse",
         "type": "object"
       },
+      "MenuPatchPayload": {
+        "properties": {
+          "is_active": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Active"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "rotation",
+                  "parallel"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "schedule": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Schedule"
+          },
+          "sort_order": {
+            "anyOf": [
+              {
+                "maximum": 1000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sort Order"
+          },
+          "translations": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Translations",
+            "type": "object"
+          }
+        },
+        "title": "MenuPatchPayload",
+        "type": "object"
+      },
       "MenuPayload": {
         "properties": {
           "menu": {
             "$ref": "#/components/schemas/MenuResponse"
           },
+          "parallel_menus": {
+            "items": {
+              "$ref": "#/components/schemas/MenuSummary"
+            },
+            "title": "Parallel Menus",
+            "type": "array"
+          },
           "restaurant": {
             "$ref": "#/components/schemas/RestaurantResponse"
+          },
+          "scheduled_menu": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MenuSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "scheduled_menu_slug": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scheduled Menu Slug"
+          },
+          "served_now": {
+            "default": true,
+            "title": "Served Now",
+            "type": "boolean"
           }
         },
         "required": [
@@ -702,6 +922,23 @@
           "menu"
         ],
         "title": "MenuPayload",
+        "type": "object"
+      },
+      "MenuReorderPayload": {
+        "properties": {
+          "menu_slugs": {
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Menu Slugs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "menu_slugs"
+        ],
+        "title": "MenuReorderPayload",
         "type": "object"
       },
       "MenuResponse": {
@@ -749,6 +986,47 @@
           "last_updated"
         ],
         "title": "MenuResponse",
+        "type": "object"
+      },
+      "MenuSummary": {
+        "description": "A menu as a switcher chip: enough to render a name and link to it.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "default": "rotation",
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "translations": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Translations"
+          }
+        },
+        "required": [
+          "id",
+          "slug",
+          "name"
+        ],
+        "title": "MenuSummary",
         "type": "object"
       },
       "MenuUpdateRequest": {
@@ -1397,6 +1675,17 @@
             ],
             "title": "Banner Url"
           },
+          "currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
+          },
           "default_locale": {
             "anyOf": [
               {
@@ -1439,6 +1728,31 @@
               }
             ],
             "title": "Social Links"
+          },
+          "supported_locales": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supported Locales"
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timezone"
           }
         },
         "title": "RestaurantPatchPayload",
@@ -1550,6 +1864,56 @@
           "target_locale"
         ],
         "title": "TranslateMenuItemRequest",
+        "type": "object"
+      },
+      "TranslateMissingRequest": {
+        "properties": {
+          "categories": {
+            "items": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "title": "Categories",
+            "type": "array"
+          },
+          "items": {
+            "items": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "target_locale": {
+            "title": "Target Locale",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target_locale"
+        ],
+        "title": "TranslateMissingRequest",
+        "type": "object"
+      },
+      "TranslateRequest": {
+        "properties": {
+          "target_locale": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Locale"
+          }
+        },
+        "title": "TranslateRequest",
         "type": "object"
       },
       "UpdateMemberRoleBody": {
@@ -1777,6 +2141,24 @@
               "description": "Display locale (en|he). Omit to use restaurant default.",
               "title": "Lang"
             }
+          },
+          {
+            "description": "Menu slug. Omit (or send an unknown one) to get the menu that is active right now.",
+            "in": "query",
+            "name": "menu",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Menu slug. Omit (or send an unknown one) to get the menu that is active right now.",
+              "title": "Menu"
+            }
           }
         ],
         "responses": {
@@ -1804,6 +2186,134 @@
         "summary": "Get Diner Menu",
         "tags": [
           "diner"
+        ]
+      }
+    },
+    "/api/diner/menus/{restaurant_slug}/indexing": {
+      "get": {
+        "description": "Whether search engines should skip this restaurant (new restaurants for 14 days), and the\nlanguages it works in (hreflang lists only those).",
+        "operationId": "get_diner_indexing_api_diner_menus__restaurant_slug__indexing_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "restaurant_slug",
+            "required": true,
+            "schema": {
+              "title": "Restaurant Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Diner Indexing Api Diner Menus  Restaurant Slug  Indexing Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Diner Indexing",
+        "tags": [
+          "diner"
+        ]
+      }
+    },
+    "/api/diner/sitemap": {
+      "get": {
+        "description": "Restaurants a search engine may index, with their languages (for sitemap.xml).",
+        "operationId": "get_diner_sitemap_api_diner_sitemap_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "items": {
+                      "additionalProperties": true,
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "title": "Response Get Diner Sitemap Api Diner Sitemap Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Diner Sitemap",
+        "tags": [
+          "diner"
+        ]
+      }
+    },
+    "/api/internal/lifecycle/run": {
+      "post": {
+        "operationId": "run_trial_lifecycle_api_internal_lifecycle_run_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-cron-secret",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Cron-Secret"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "integer"
+                  },
+                  "title": "Response Run Trial Lifecycle Api Internal Lifecycle Run Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Run Trial Lifecycle",
+        "tags": [
+          "internal"
         ]
       }
     },
@@ -1851,6 +2361,53 @@
       }
     },
     "/api/onboarding/drafts": {
+      "get": {
+        "description": "The caller's unfinished drafts, newest first, so the wizard can offer to resume one.",
+        "operationId": "list_drafts_api_onboarding_drafts_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response List Drafts Api Onboarding Drafts Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Drafts"
+      },
       "post": {
         "operationId": "create_draft_api_onboarding_drafts_post",
         "parameters": [
@@ -1908,7 +2465,112 @@
         "summary": "Create Draft"
       }
     },
+    "/api/onboarding/drafts/add-menu": {
+      "post": {
+        "operationId": "create_add_menu_draft_api_onboarding_drafts_add_menu_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddMenuDraftCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Create Add Menu Draft Api Onboarding Drafts Add Menu Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Add Menu Draft"
+      }
+    },
     "/api/onboarding/drafts/{draft_id}": {
+      "delete": {
+        "description": "Discard an unfinished draft (its owner only). Published drafts are history and stay.\n\nA scan that already ran stays counted against the quota, so deleting is not a way to\nget free scans.",
+        "operationId": "delete_draft_api_onboarding_drafts__draft_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "draft_id",
+            "required": true,
+            "schema": {
+              "title": "Draft Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Draft"
+      },
       "get": {
         "operationId": "get_draft_api_onboarding_drafts__draft_id__get",
         "parameters": [
@@ -2097,6 +2759,76 @@
         "summary": "Upload Draft Images"
       }
     },
+    "/api/onboarding/drafts/{draft_id}/media": {
+      "post": {
+        "description": "Upload one banner or dish photo. Returns its URL; the client saves it into the menu.",
+        "operationId": "upload_draft_media_api_onboarding_drafts__draft_id__media_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "draft_id",
+            "required": true,
+            "schema": {
+              "title": "Draft Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_draft_media_api_onboarding_drafts__draft_id__media_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Upload Draft Media Api Onboarding Drafts  Draft Id  Media Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Upload Draft Media"
+      }
+    },
     "/api/onboarding/drafts/{draft_id}/parse": {
       "post": {
         "operationId": "start_parse_api_onboarding_drafts__draft_id__parse_post",
@@ -2219,6 +2951,81 @@
           }
         },
         "summary": "Publish Draft"
+      }
+    },
+    "/api/onboarding/drafts/{draft_id}/translate": {
+      "post": {
+        "description": "Add one more language to a reviewed menu. Not counted as a scan, but capped per day.",
+        "operationId": "translate_draft_api_onboarding_drafts__draft_id__translate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "draft_id",
+            "required": true,
+            "schema": {
+              "title": "Draft Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/TranslateRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Translate Draft Api Onboarding Drafts  Draft Id  Translate Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Translate Draft"
       }
     },
     "/api/onboarding/slug-available/{slug}": {
@@ -2460,6 +3267,24 @@
             }
           },
           {
+            "description": "Menu slug; omit for the default menu.",
+            "in": "query",
+            "name": "menu",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Menu slug; omit for the default menu.",
+              "title": "Menu"
+            }
+          },
+          {
             "in": "header",
             "name": "authorization",
             "required": false,
@@ -2527,6 +3352,24 @@
             "schema": {
               "title": "Restaurant Slug",
               "type": "string"
+            }
+          },
+          {
+            "description": "Menu slug; omit for the default menu.",
+            "in": "query",
+            "name": "menu",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Menu slug; omit for the default menu.",
+              "title": "Menu"
             }
           },
           {
@@ -3341,7 +4184,7 @@
     },
     "/api/owner/{restaurant_slug}/menu": {
       "get": {
-        "description": "Full multilingual menu tree for owner admin / editors.",
+        "description": "Full multilingual menu tree for owner admin / editors (never schedule-dependent).",
         "operationId": "get_owner_menu_api_owner__restaurant_slug__menu_get",
         "parameters": [
           {
@@ -3351,6 +4194,24 @@
             "schema": {
               "title": "Restaurant Slug",
               "type": "string"
+            }
+          },
+          {
+            "description": "Menu slug; omit for the default menu.",
+            "in": "query",
+            "name": "menu",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Menu slug; omit for the default menu.",
+              "title": "Menu"
             }
           },
           {
@@ -3410,6 +4271,24 @@
             }
           },
           {
+            "description": "Menu slug; omit for the default menu.",
+            "in": "query",
+            "name": "menu",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Menu slug; omit for the default menu.",
+              "title": "Menu"
+            }
+          },
+          {
             "in": "header",
             "name": "authorization",
             "required": false,
@@ -3463,6 +4342,498 @@
         "summary": "Patch Menu",
         "tags": [
           "owner"
+        ]
+      }
+    },
+    "/api/owner/{restaurant_slug}/menus": {
+      "get": {
+        "operationId": "list_menus_api_owner__restaurant_slug__menus_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "restaurant_slug",
+            "required": true,
+            "schema": {
+              "title": "Restaurant Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response List Menus Api Owner  Restaurant Slug  Menus Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Menus",
+        "tags": [
+          "owner-menus"
+        ]
+      },
+      "post": {
+        "operationId": "create_menu_api_owner__restaurant_slug__menus_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "restaurant_slug",
+            "required": true,
+            "schema": {
+              "title": "Restaurant Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MenuCreatePayload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Create Menu Api Owner  Restaurant Slug  Menus Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Menu",
+        "tags": [
+          "owner-menus"
+        ]
+      }
+    },
+    "/api/owner/{restaurant_slug}/menus/reorder": {
+      "put": {
+        "operationId": "reorder_menus_api_owner__restaurant_slug__menus_reorder_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "restaurant_slug",
+            "required": true,
+            "schema": {
+              "title": "Restaurant Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MenuReorderPayload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Reorder Menus Api Owner  Restaurant Slug  Menus Reorder Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reorder Menus",
+        "tags": [
+          "owner-menus"
+        ]
+      }
+    },
+    "/api/owner/{restaurant_slug}/menus/{menu_slug}": {
+      "delete": {
+        "operationId": "delete_menu_api_owner__restaurant_slug__menus__menu_slug__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "restaurant_slug",
+            "required": true,
+            "schema": {
+              "title": "Restaurant Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "menu_slug",
+            "required": true,
+            "schema": {
+              "title": "Menu Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Delete Menu Api Owner  Restaurant Slug  Menus  Menu Slug  Delete",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Menu",
+        "tags": [
+          "owner-menus"
+        ]
+      },
+      "patch": {
+        "operationId": "patch_menu_settings_api_owner__restaurant_slug__menus__menu_slug__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "restaurant_slug",
+            "required": true,
+            "schema": {
+              "title": "Restaurant Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "menu_slug",
+            "required": true,
+            "schema": {
+              "title": "Menu Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MenuPatchPayload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Patch Menu Settings Api Owner  Restaurant Slug  Menus  Menu Slug  Patch",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Patch Menu Settings",
+        "tags": [
+          "owner-menus"
+        ]
+      }
+    },
+    "/api/owner/{restaurant_slug}/menus/{menu_slug}/default": {
+      "post": {
+        "operationId": "make_default_menu_api_owner__restaurant_slug__menus__menu_slug__default_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "restaurant_slug",
+            "required": true,
+            "schema": {
+              "title": "Restaurant Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "menu_slug",
+            "required": true,
+            "schema": {
+              "title": "Menu Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Make Default Menu Api Owner  Restaurant Slug  Menus  Menu Slug  Default Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Make Default Menu",
+        "tags": [
+          "owner-menus"
+        ]
+      }
+    },
+    "/api/owner/{restaurant_slug}/menus/{menu_slug}/duplicate": {
+      "post": {
+        "operationId": "duplicate_menu_api_owner__restaurant_slug__menus__menu_slug__duplicate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "restaurant_slug",
+            "required": true,
+            "schema": {
+              "title": "Restaurant Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "menu_slug",
+            "required": true,
+            "schema": {
+              "title": "Menu Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MenuDuplicatePayload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Duplicate Menu Api Owner  Restaurant Slug  Menus  Menu Slug  Duplicate Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Duplicate Menu",
+        "tags": [
+          "owner-menus"
         ]
       }
     },
@@ -3882,6 +5253,77 @@
         ]
       }
     },
+    "/api/owner/{restaurant_slug}/translate-missing": {
+      "post": {
+        "description": "Translate category and dish texts (sent as {id, name[, description]}) into one language.\n\nNothing is written here: the owner app saves the results through the normal edit endpoints.",
+        "operationId": "translate_missing_api_owner__restaurant_slug__translate_missing_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "restaurant_slug",
+            "required": true,
+            "schema": {
+              "title": "Restaurant Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TranslateMissingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Translate Missing Api Owner  Restaurant Slug  Translate Missing Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Translate Missing",
+        "tags": [
+          "owner"
+        ]
+      }
+    },
     "/api/owner/{restaurant_slug}/upload-image": {
       "post": {
         "operationId": "upload_image_api_owner__restaurant_slug__upload_image_post",
@@ -4266,6 +5708,124 @@
           }
         },
         "summary": "Ping Superadmin",
+        "tags": [
+          "superadmin"
+        ]
+      }
+    },
+    "/api/superadmin/plan-limits": {
+      "get": {
+        "operationId": "get_plan_limits_api_superadmin_plan_limits_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Plan Limits Api Superadmin Plan Limits Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Plan Limits",
+        "tags": [
+          "superadmin"
+        ]
+      },
+      "put": {
+        "description": "Body: {\"pro\": {\"max_items\": 1200}, ...} - the full set of overrides (replaces the old one).",
+        "operationId": "put_plan_limits_api_superadmin_plan_limits_put",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": {
+                  "additionalProperties": {
+                    "type": "integer"
+                  },
+                  "type": "object"
+                },
+                "title": "Body",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Put Plan Limits Api Superadmin Plan Limits Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Plan Limits",
         "tags": [
           "superadmin"
         ]

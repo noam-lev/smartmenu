@@ -13,22 +13,23 @@ import {
   listModifierGroups,
   readModifierNameFields,
   updateModifierGroup,
+  type ModifierNames,
   type ModifierOptionInput,
 } from "../lib/modifierApi";
-import { getLocalizedText, getUiMessage, getUiTemplate } from "../utils/i18n";
+import { currencySymbol } from "../lib/currencies";
+import { localeNativeName } from "../lib/locales";
+import { getLocalizedText, getUiMessage, getUiTemplate, isRtlLocale } from "../utils/i18n";
 
 type OptionDraft = {
   id?: string;
-  nameHe: string;
-  nameEn: string;
+  names: ModifierNames;
   priceDelta: string;
   isDefault: boolean;
   isAvailable: boolean;
 };
 
 type GroupDraft = {
-  nameHe: string;
-  nameEn: string;
+  names: ModifierNames;
   selectionMode: "single" | "multi";
   minSelect: string;
   maxSelect: string;
@@ -37,8 +38,7 @@ type GroupDraft = {
 
 function emptyOptionDraft(): OptionDraft {
   return {
-    nameHe: "",
-    nameEn: "",
+    names: {},
     priceDelta: "0",
     isDefault: false,
     isAvailable: true,
@@ -47,8 +47,7 @@ function emptyOptionDraft(): OptionDraft {
 
 function emptyGroupDraft(): GroupDraft {
   return {
-    nameHe: "",
-    nameEn: "",
+    names: {},
     selectionMode: "single",
     minSelect: "0",
     maxSelect: "1",
@@ -58,22 +57,20 @@ function emptyGroupDraft(): GroupDraft {
 
 function draftFromGroup(
   group: ModifierGroup | ModifierGroupLibrary,
+  languages: Locale[],
+  defaultLocale: Locale,
 ): GroupDraft {
-  const { nameHe, nameEn } = readModifierNameFields(group);
   return {
-    nameHe,
-    nameEn,
+    names: readModifierNameFields(group, languages, defaultLocale),
     selectionMode: group.selection_mode === "multi" ? "multi" : "single",
     minSelect: String(group.min_select ?? 0),
     maxSelect: String(group.max_select ?? 1),
     options:
       group.options.length > 0
         ? group.options.map((opt) => {
-            const names = readModifierNameFields(opt);
             return {
               id: opt.id,
-              nameHe: names.nameHe,
-              nameEn: names.nameEn,
+              names: readModifierNameFields(opt, languages, defaultLocale),
               priceDelta: String(opt.price_delta ?? 0),
               isDefault: Boolean(opt.is_default),
               isAvailable: opt.is_available !== false,
@@ -90,13 +87,10 @@ type GroupDraftValidationKey =
 
 function getGroupDraftValidationKey(
   draft: GroupDraft,
+  languages: Locale[],
   defaultLocale: Locale,
 ): GroupDraftValidationKey | null {
-  const groupNames = buildModifierNamePayload(
-    draft.nameHe,
-    draft.nameEn,
-    defaultLocale,
-  );
+  const groupNames = buildModifierNamePayload(draft.names, languages, defaultLocale);
   if (!groupNames.name) {
     return "modifierValidationGroupName";
   }
@@ -115,7 +109,7 @@ function getGroupDraftValidationKey(
 
   let validOptionCount = 0;
   for (const row of draft.options) {
-    const built = buildModifierNamePayload(row.nameHe, row.nameEn, defaultLocale);
+    const built = buildModifierNamePayload(row.names, languages, defaultLocale);
     if (!built.name) {
       continue;
     }
@@ -135,6 +129,7 @@ function getGroupDraftValidationKey(
 
 function draftToPayload(
   draft: GroupDraft,
+  languages: Locale[],
   defaultLocale: Locale,
 ): {
   name: string;
@@ -144,11 +139,7 @@ function draftToPayload(
   max_select: number;
   options: ModifierOptionInput[];
 } | null {
-  const groupNames = buildModifierNamePayload(
-    draft.nameHe,
-    draft.nameEn,
-    defaultLocale,
-  );
+  const groupNames = buildModifierNamePayload(draft.names, languages, defaultLocale);
   if (!groupNames.name) {
     return null;
   }
@@ -167,7 +158,7 @@ function draftToPayload(
 
   const options: ModifierOptionInput[] = [];
   for (const row of draft.options) {
-    const built = buildModifierNamePayload(row.nameHe, row.nameEn, defaultLocale);
+    const built = buildModifierNamePayload(row.names, languages, defaultLocale);
     if (!built.name) {
       continue;
     }
@@ -204,6 +195,10 @@ export type ModifiersTabProps = {
   menuItemId: string;
   attachedGroups: ModifierGroup[];
   restaurantDefaultLocale: Locale;
+  /** The restaurant's languages (default first); one name input is shown per language. */
+  supportedLocales: Locale[];
+  /** The restaurant's currency code (symbol shown next to extra prices). */
+  currency?: string;
   locale: Locale;
   isRtl: boolean;
   onRefreshMenu: () => Promise<void>;
@@ -363,12 +358,16 @@ function RequirementRulesSection({
 
 function OptionRow({
   opt,
+  languages,
+  currencySymbol,
   locale,
   canRemove,
   onUpdate,
   onRemove,
 }: {
   opt: OptionDraft;
+  languages: Locale[];
+  currencySymbol: string;
   locale: Locale;
   canRemove: boolean;
   onUpdate: (patch: Partial<OptionDraft>) => void;
@@ -379,24 +378,20 @@ function OptionRow({
   return (
     <li className="group rounded-lg bg-white py-2 pl-2 pr-1 ring-1 ring-zinc-100">
       <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
-        <input
-          type="text"
-          value={opt.nameHe}
-          onChange={(e) => onUpdate({ nameHe: e.target.value })}
-          placeholder={getUiMessage("modifierOptionNameHe", locale)}
-          className={`${inputClass} min-w-0 flex-1`}
-          aria-label={getUiMessage("modifierOptionNameHe", locale)}
-        />
-        <input
-          type="text"
-          value={opt.nameEn}
-          onChange={(e) => onUpdate({ nameEn: e.target.value })}
-          placeholder={getUiMessage("modifierOptionNameEn", locale)}
-          className={`${inputClass} min-w-0 flex-1`}
-          aria-label={getUiMessage("modifierOptionNameEn", locale)}
-        />
+        {languages.map((code) => (
+          <input
+            key={code}
+            type="text"
+            value={opt.names[code] ?? ""}
+            onChange={(e) => onUpdate({ names: { ...opt.names, [code]: e.target.value } })}
+            placeholder={localeNativeName(code)}
+            dir={isRtlLocale(code) ? "rtl" : "ltr"}
+            className={`${inputClass} min-w-0 flex-1`}
+            aria-label={localeNativeName(code)}
+          />
+        ))}
         <div className="flex w-full shrink-0 items-center gap-1 sm:w-24">
-          <span className="text-xs font-medium text-zinc-400">+₪</span>
+          <span className="text-xs font-medium text-zinc-400">+{currencySymbol}</span>
           <input
             type="number"
             step="any"
@@ -451,11 +446,15 @@ function OptionRow({
 function GroupFormFields({
   draft,
   setDraft,
+  languages,
+  currencySymbol,
   locale,
   idPrefix,
 }: {
   draft: GroupDraft;
   setDraft: React.Dispatch<React.SetStateAction<GroupDraft>>;
+  languages: Locale[];
+  currencySymbol: string;
   locale: Locale;
   idPrefix: string;
 }) {
@@ -482,22 +481,20 @@ function GroupFormFields({
           {getUiMessage("modifierGroupNameHint", locale)}
         </p>
         <div className="mt-2 grid gap-2 sm:grid-cols-2">
-          <input
-            id={`${idPrefix}-name-he`}
-            type="text"
-            value={draft.nameHe}
-            onChange={(e) => setDraft((p) => ({ ...p, nameHe: e.target.value }))}
-            placeholder={getUiMessage("modifierGroupNameHe", locale)}
-            className={inputClass}
-          />
-          <input
-            id={`${idPrefix}-name-en`}
-            type="text"
-            value={draft.nameEn}
-            onChange={(e) => setDraft((p) => ({ ...p, nameEn: e.target.value }))}
-            placeholder={getUiMessage("modifierGroupNameEn", locale)}
-            className={inputClass}
-          />
+          {languages.map((code) => (
+            <input
+              key={code}
+              id={`${idPrefix}-name-${code}`}
+              type="text"
+              value={draft.names[code] ?? ""}
+              onChange={(e) =>
+                setDraft((p) => ({ ...p, names: { ...p.names, [code]: e.target.value } }))
+              }
+              placeholder={localeNativeName(code)}
+              dir={isRtlLocale(code) ? "rtl" : "ltr"}
+              className={inputClass}
+            />
+          ))}
         </div>
       </div>
 
@@ -517,6 +514,8 @@ function GroupFormFields({
             <OptionRow
               key={opt.id ?? `new-${index}`}
               opt={opt}
+              languages={languages}
+              currencySymbol={currencySymbol}
               locale={locale}
               canRemove={draft.options.length > 1}
               onUpdate={(patch) => updateOption(index, patch)}
@@ -587,10 +586,20 @@ export default function ModifiersTab({
   menuItemId,
   attachedGroups,
   restaurantDefaultLocale,
+  supportedLocales,
+  currency = "USD",
   locale,
   isRtl,
   onRefreshMenu,
 }: ModifiersTabProps) {
+  const symbol = currencySymbol(currency, locale);
+  const languages = useMemo(
+    () =>
+      supportedLocales.includes(restaurantDefaultLocale)
+        ? [restaurantDefaultLocale, ...supportedLocales.filter((c) => c !== restaurantDefaultLocale)]
+        : [restaurantDefaultLocale, ...supportedLocales],
+    [supportedLocales, restaurantDefaultLocale],
+  );
   const { confirm, alert } = useDialogs();
   const [library, setLibrary] = useState<ModifierGroupLibrary[]>([]);
   const [isLoadingLibrary, setIsLoadingLibrary] = useState(true);
@@ -676,7 +685,7 @@ export default function ModifiersTab({
   };
 
   const showDraftValidationError = (draft: GroupDraft) => {
-    const key = getGroupDraftValidationKey(draft, restaurantDefaultLocale);
+    const key = getGroupDraftValidationKey(draft, languages, restaurantDefaultLocale);
     if (!key) {
       return false;
     }
@@ -692,7 +701,7 @@ export default function ModifiersTab({
     if (showDraftValidationError(createDraft)) {
       return;
     }
-    const payload = draftToPayload(createDraft, restaurantDefaultLocale);
+    const payload = draftToPayload(createDraft, languages, restaurantDefaultLocale);
     if (!payload) {
       return;
     }
@@ -722,7 +731,7 @@ export default function ModifiersTab({
   const startEdit = (group: ModifierGroup) => {
     const fromLibrary = library.find((row) => row.id === group.id);
     setEditingGroupId(group.id);
-    setEditDraft(draftFromGroup(fromLibrary ?? group));
+    setEditDraft(draftFromGroup(fromLibrary ?? group, languages, restaurantDefaultLocale));
     setIsCreateFormOpen(false);
   };
 
@@ -738,7 +747,7 @@ export default function ModifiersTab({
     if (showDraftValidationError(editDraft)) {
       return;
     }
-    const payload = draftToPayload(editDraft, restaurantDefaultLocale);
+    const payload = draftToPayload(editDraft, languages, restaurantDefaultLocale);
     if (!payload) {
       return;
     }
@@ -832,6 +841,8 @@ export default function ModifiersTab({
             {getUiMessage("modifierSharedWarning", locale)}
           </p>
           <GroupFormFields
+            languages={languages}
+            currencySymbol={symbol}
             draft={editDraft}
             setDraft={setEditDraft}
             locale={locale}
@@ -973,6 +984,8 @@ export default function ModifiersTab({
               </button>
             </div>
             <GroupFormFields
+              languages={languages}
+            currencySymbol={symbol}
               draft={createDraft}
               setDraft={setCreateDraft}
               locale={locale}

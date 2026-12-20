@@ -3,6 +3,7 @@ import type { OwnerRestaurant } from "../types/owner";
 
 export type OwnerMenuNamePatch = {
   name: string;
+  slug?: string;
   translations?: TranslationsMap;
 };
 

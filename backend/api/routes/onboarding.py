@@ -1,7 +1,7 @@
 """Owner self-signup wizard: drafts -> upload -> background parse -> review -> publish.
 
 Every route needs a signed-in user. Drafts are owned by their creator. Costly steps
-(parse) are behind Turnstile and quotas counted in usage_events.
+(parse) are behind sign-in (Turnstile guards sign-up itself) and quotas counted in usage_events.
 """
 
 from __future__ import annotations
@@ -11,12 +11,33 @@ import logging
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    File,
+    HTTPException,
+    Request,
+    UploadFile,
+)
 from pydantic import BaseModel, Field, field_validator
 from supabase import Client
 
-from api.dependencies import get_current_user, get_supabase_client
+from api.dependencies import (
+    get_accounts,
+    get_current_user,
+    get_menus,
+    get_supabase_client,
+    verify_restaurant_access,
+)
 from core import features as q
+from core.currencies import DEFAULT_CURRENCY, SUPPORTED_CURRENCIES
+from core.draft_menu import coerce_menu, merge_translation, to_spec_categories, used_languages
+from core.features import DEFAULT_PLAN_TIER, effective_limit, max_menus_for_tier, plan_meets_feature
+from core.locales import SUPPORTED_LOCALES, max_languages_for_tier, restaurant_languages
+from db.stores.accounts import AccountStore
+from db.stores.menus import MenuError, MenuStore
+from db.stores.plan_limits import PlanLimitsStore
 from db.stores.onboarding import (
     CreateFailed,
     OnboardingStore,
@@ -24,17 +45,19 @@ from db.stores.onboarding import (
     SlugTaken,
     slug_problem,
 )
-from models.schemas import ParsedMenu
-from services.ai_service import parse_menu_images
+from models.schemas import SourceCategory, SourceItem, SourceMenu
+from services.ai_service import parse_menu_source, translate_source_menu
+from services.translation_quota import TranslationLimitError, account_kind, reserve_translation_units
 from services.image_service import upload_image
 from services.pdf_service import PdfConversionError, pdf_to_jpeg_pages
-from services.turnstile import verify_turnstile
+from services.signup_email import notify_signup
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
-_SUPPORTED_LOCALES = {"he", "en"}
-_SUPPORTED_CURRENCIES = {"ILS", "USD", "EUR", "GBP", "HUF"}
+_SUPPORTED_LOCALES = SUPPORTED_LOCALES
+
+_SUPPORTED_CURRENCIES = SUPPORTED_CURRENCIES
 # Strong references to running parse tasks (asyncio only keeps weak ones).
 _PARSE_TASKS: set[asyncio.Task[None]] = set()
 
@@ -62,11 +85,52 @@ def _norm_slug(value: Any) -> Any:
 class DraftCreate(BaseModel):
     restaurant_name: str = Field(min_length=1, max_length=80)
     slug: str
-    default_locale: str = "he"
-    currency: str = "ILS"
+    default_locale: str = "en"
+    currency: str = DEFAULT_CURRENCY
     accept_terms: bool
+    ui_lang: str | None = None
 
     _slug = field_validator("slug", mode="before")(_norm_slug)
+
+
+_IMAGE_URL_PREFIX = "https://res.cloudinary.com/"
+
+
+def _check_image_url(value: str | None) -> str | None:
+    """Menu images must be ones we uploaded (Cloudinary); anything else is dropped."""
+    if value is None or value == "":
+        return None
+    if not value.startswith(_IMAGE_URL_PREFIX) or len(value) > 500:
+        raise ValueError("image_url must be an uploaded image")
+    return value
+
+
+class LocalizedText(BaseModel):
+    name: str = Field(default="", max_length=300)
+    description: str | None = Field(default=None, max_length=2000)
+
+
+class DraftItem(BaseModel):
+    name: str = Field(default="", max_length=300)
+    description: str | None = Field(default=None, max_length=2000)
+    base_price: float = Field(default=0, ge=0)
+    image_url: str | None = None
+    translations: dict[str, LocalizedText] = Field(default_factory=dict)
+    _image = field_validator("image_url")(_check_image_url)
+
+
+class DraftCategory(BaseModel):
+    name: str = Field(default="", max_length=300)
+    translations: dict[str, LocalizedText] = Field(default_factory=dict)
+    items: list[DraftItem] = Field(default_factory=list)
+
+
+class DraftMenu(BaseModel):
+    """The menu as edited in the wizard: a source language, translations, the banner and item photos."""
+
+    categories: list[DraftCategory] = Field(default_factory=list)
+    banner_image_url: str | None = None
+    _banner = field_validator("banner_image_url")(_check_image_url)
 
 
 class DraftPatch(BaseModel):
@@ -74,13 +138,22 @@ class DraftPatch(BaseModel):
     slug: str | None = None
     default_locale: str | None = None
     currency: str | None = None
-    parsed_menu: ParsedMenu | None = None
+    parsed_menu: dict[str, Any] | None = None
 
     _slug = field_validator("slug", mode="before")(_norm_slug)
 
 
+class AddMenuDraftCreate(BaseModel):
+    """A draft that adds a menu to a restaurant the user already has (instead of creating one)."""
+
+    restaurant_slug: str
+    menu_name: str = Field(min_length=1, max_length=80)
+
+    _slug = field_validator("restaurant_slug", mode="before")(_norm_slug)
+
+
 class ParseRequest(BaseModel):
-    turnstile_token: str | None = None
+    turnstile_token: str | None = None  # ignored: kept so older clients still validate
 
 
 def _check_locale_currency(locale: str | None, currency: str | None) -> None:
@@ -119,22 +192,53 @@ async def _expire_stale_parse(store: OnboardingStore, draft: dict[str, Any]) -> 
     return {**draft, **fields}
 
 
-async def _parse_quota_problem(store: OnboardingStore, user_id: str, ip: str) -> str | None:
+async def _scan_limit(
+    store: OnboardingStore, client: Client, user_id: str
+) -> tuple[int, str]:
+    """(scans allowed, "total" | "day") for this account: the limit of its highest paid plan."""
+    tier = await store.paid_tier(user_id)
+    limits = await PlanLimitsStore(client).overrides()
+    return effective_limit(tier, "max_scans", limits), q.scan_period(tier)
+
+
+async def _parse_quota_problem(
+    store: OnboardingStore, user_id: str, ip: str, allowed: int, period: str
+) -> str | None:
     day = timedelta(days=1)
     if await store.usage_count("parse", within=day) >= q.GLOBAL_PARSES_PER_DAY:
         return "global_parse_limit"
     if await store.usage_count("parse", ip=ip, within=day) >= q.PARSES_PER_IP_PER_DAY:
         return "ip_parse_limit"
-    if await store.has_paid_plan(user_id):
-        if await store.usage_count("parse", user_id=user_id, within=day) >= q.PAID_PARSES_PER_DAY:
+    if period == "day":
+        if await store.usage_count("parse", user_id=user_id, within=day) >= allowed:
             return "daily_parse_limit"
-    elif await store.usage_count("parse", user_id=user_id) >= q.UNPAID_PARSES_TOTAL:
+    elif await store.usage_count("parse", user_id=user_id) >= allowed:
         return "trial_parse_limit"
     return None
 
 
+def _source_of(draft: dict[str, Any]) -> str:
+    code = draft.get("default_locale")
+    return code if code in _SUPPORTED_LOCALES else "en"
+
+
+def _validated_menu(raw: dict[str, Any] | None, source: str) -> dict[str, Any]:
+    """A menu in the current format (legacy he/en ones upgraded), checked and cleaned."""
+    try:
+        return DraftMenu.model_validate(coerce_menu(raw, source)).model_dump()
+    except ValueError as exc:
+        raise _err(422, "invalid_menu", "The menu has an invalid field.") from exc
+
+
+def _draft_menu(draft: dict[str, Any]) -> dict[str, Any]:
+    return _validated_menu(draft.get("parsed_menu"), _source_of(draft))
+
+
 def _public_draft(draft: dict[str, Any]) -> dict[str, Any]:
-    return {k: v for k, v in draft.items() if k not in ("user_id", "parse_usage_id")}
+    out = {k: v for k, v in draft.items() if k not in ("user_id", "parse_usage_id")}
+    if draft.get("parsed_menu"):
+        out["parsed_menu"] = coerce_menu(draft["parsed_menu"], _source_of(draft))
+    return out
 
 
 # --------------------------------------------------------------------------- routes
@@ -166,21 +270,31 @@ async def slug_available(
 @router.get("/status")
 async def onboarding_status(
     user_id: str = Depends(get_current_user),
+    client: Client = Depends(get_supabase_client),
     store: OnboardingStore = Depends(get_onboarding_store),
 ) -> dict[str, Any]:
     owned, max_restaurants = await store.owned_restaurant_count(user_id)
-    paid = await store.has_paid_plan(user_id)
+    allowed, period = await _scan_limit(store, client, user_id)
     used = await store.usage_count(
-        "parse", user_id=user_id, within=timedelta(days=1) if paid else None
+        "parse", user_id=user_id, within=timedelta(days=1) if period == "day" else None
     )
     return {
         "restaurants_owned": owned,
         "max_restaurants": max_restaurants,
         "can_create": owned < max_restaurants,
         "parses_used": used,
-        "parse_limit": q.PAID_PARSES_PER_DAY if paid else q.UNPAID_PARSES_TOTAL,
-        "parse_limit_period": "day" if paid else "total",
+        "parse_limit": allowed,
+        "parse_limit_period": period,
     }
+
+
+@router.get("/drafts")
+async def list_drafts(
+    user_id: str = Depends(get_current_user),
+    store: OnboardingStore = Depends(get_onboarding_store),
+) -> dict[str, Any]:
+    """The caller's unfinished drafts, newest first, so the wizard can offer to resume one."""
+    return {"drafts": await store.list_open_drafts(user_id)}
 
 
 @router.post("/drafts", status_code=201)
@@ -198,7 +312,7 @@ async def create_draft(
     if await store.open_draft_count(user_id) >= q.MAX_OPEN_DRAFTS:
         raise _err(403, "draft_limit", "Finish or delete an existing draft first.")
     await _require_free_slug(store, payload.slug)
-    await store.accept_terms(user_id)
+    await store.accept_terms(user_id, payload.ui_lang if payload.ui_lang in ('he', 'en') else None)
     draft = await store.create_draft(
         user_id,
         {
@@ -206,6 +320,55 @@ async def create_draft(
             "slug": payload.slug,
             "default_locale": payload.default_locale,
             "currency": payload.currency,
+        },
+    )
+    return _public_draft(draft)
+
+
+async def _add_menu_access(
+    restaurant_slug: str,
+    request: Request,
+    user_id: str,
+    accounts: AccountStore,
+    menus: MenuStore,
+) -> tuple[dict[str, Any], int]:
+    """Access context and menu limit for adding a menu: the user must have access to the
+    restaurant, the plan must include several menus, and there must be room for one more."""
+    access = await verify_restaurant_access(restaurant_slug, request, user_id, accounts)
+    tier = "enterprise" if access.get("role") == "superadmin" else str(access.get("plan_tier") or DEFAULT_PLAN_TIER)
+    if not plan_meets_feature(tier, "multi_menu"):
+        raise _err(403, "forbidden_plan", "Several menus are available on the Pro plan and up.")
+    max_menus = max_menus_for_tier(tier)
+    if len(await menus.list_menus(access["restaurant_id"])) >= max_menus:
+        raise _err(403, "menu_limit", "This restaurant reached its number of menus.")
+    return access, max_menus
+
+
+@router.post("/drafts/add-menu", status_code=201)
+async def create_add_menu_draft(
+    payload: AddMenuDraftCreate,
+    request: Request,
+    user_id: str = Depends(get_current_user),
+    store: OnboardingStore = Depends(get_onboarding_store),
+    accounts: AccountStore = Depends(get_accounts),
+    menus: MenuStore = Depends(get_menus),
+) -> dict[str, Any]:
+    access, _ = await _add_menu_access(payload.restaurant_slug, request, user_id, accounts, menus)
+    if await store.open_draft_count(user_id) >= q.MAX_OPEN_DRAFTS:
+        raise _err(403, "draft_limit", "Finish or delete an existing draft first.")
+    basics = await store.restaurant_basics(access["restaurant_id"]) or {}
+    settings = basics.get("settings") if isinstance(basics.get("settings"), dict) else {}
+    locale = restaurant_languages(settings)[0]
+    currency = settings.get("currency") if settings.get("currency") in _SUPPORTED_CURRENCIES else DEFAULT_CURRENCY
+    draft = await store.create_draft(
+        user_id,
+        {
+            "restaurant_name": str(basics.get("name") or payload.restaurant_slug),
+            "slug": str(basics.get("slug") or payload.restaurant_slug),
+            "default_locale": locale,
+            "currency": currency,
+            "target_restaurant_id": access["restaurant_id"],
+            "menu_name": payload.menu_name.strip(),
         },
     )
     return _public_draft(draft)
@@ -231,6 +394,10 @@ async def patch_draft(
     if draft["status"] in ("parsing", "published"):
         raise _err(409, "draft_locked", "This draft cannot be edited right now.")
     _check_locale_currency(payload.default_locale, payload.currency)
+    if draft.get("target_restaurant_id") and (
+        payload.slug is not None or payload.restaurant_name is not None
+    ):
+        raise _err(400, "target_locked", "This draft adds a menu to an existing restaurant.")
     fields: dict[str, Any] = {}
     if payload.restaurant_name is not None:
         fields["restaurant_name"] = payload.restaurant_name.strip()
@@ -241,9 +408,94 @@ async def patch_draft(
         if getattr(payload, key) is not None:
             fields[key] = getattr(payload, key)
     if payload.parsed_menu is not None:
-        fields["parsed_menu"] = payload.parsed_menu.model_dump()
+        source = payload.default_locale or draft["default_locale"]
+        fields["parsed_menu"] = _validated_menu(payload.parsed_menu, source)
+        # Typing the menu by hand (no scan) makes the draft reviewable just like a scanned one.
+        if draft["status"] in ("details", "uploaded", "failed"):
+            fields["status"] = "parsed"
+            fields["error"] = None
     if fields:
         await store.update_draft(draft_id, fields)
+    return _public_draft({**draft, **fields})
+
+
+@router.delete("/drafts/{draft_id}", status_code=204)
+async def delete_draft(
+    draft_id: str,
+    user_id: str = Depends(get_current_user),
+    store: OnboardingStore = Depends(get_onboarding_store),
+) -> None:
+    """Discard an unfinished draft (its owner only). Published drafts are history and stay.
+
+    A scan that already ran stays counted against the quota, so deleting is not a way to
+    get free scans."""
+    draft = await _load_draft(store, user_id, draft_id)
+    if draft["status"] == "published":
+        raise _err(409, "draft_locked", "This draft was already published.")
+    await store.delete_draft(user_id, draft_id)
+
+
+class TranslateRequest(BaseModel):
+    target_locale: str | None = None
+
+
+@router.post("/drafts/{draft_id}/translate")
+async def translate_draft(
+    draft_id: str,
+    payload: TranslateRequest | None = None,
+    user_id: str = Depends(get_current_user),
+    store: OnboardingStore = Depends(get_onboarding_store),
+    client: Client = Depends(get_supabase_client),
+) -> dict[str, Any]:
+    """Add one more language to a reviewed menu. Not counted as a scan, but capped per day."""
+    draft = await _load_draft(store, user_id, draft_id)
+    if draft["status"] != "parsed" or not draft.get("parsed_menu"):
+        raise _err(409, "not_ready", "Add some dishes to the menu first.")
+    source = _source_of(draft)
+    target = payload.target_locale if payload and payload.target_locale else ("en" if source == "he" else "he")
+    if target not in _SUPPORTED_LOCALES or target == source:
+        raise _err(400, "invalid_locale", "Unsupported menu language.")
+    menu = _draft_menu(draft)
+    languages = used_languages(menu, source)
+    if target not in languages and len(languages) + 1 > max_languages_for_tier(DEFAULT_PLAN_TIER):
+        raise _err(403, "languages_limit", "Your plan allows up to 2 languages.")
+    if draft.get("target_restaurant_id"):
+        basics = await store.restaurant_basics(str(draft["target_restaurant_id"])) or {}
+        if target not in restaurant_languages(basics.get("settings"))[1]:
+            raise _err(400, "invalid_locale", "This restaurant does not use that language.")
+    source_menu = SourceMenu(
+        categories=[
+            SourceCategory(
+                name=c["name"],
+                items=[
+                    SourceItem(name=i["name"], description=i.get("description"), base_price=i["base_price"])
+                    for i in c["items"]
+                ],
+            )
+            for c in menu["categories"]
+        ]
+    )
+    limits = PlanLimitsStore(client)
+    try:
+        reserved, _cap = await reserve_translation_units(
+            limits,
+            kind=account_kind(user_id),
+            units=sum(1 + len(c.items) for c in source_menu.categories),
+            plan_tier=await store.paid_tier(user_id),
+            user_id=user_id,
+        )
+    except TranslationLimitError as exc:
+        raise _err(429, "translate_daily_limit", str(exc)) from None
+    try:
+        translated = await translate_source_menu(source_menu, source, target)
+    except Exception:
+        await limits.refund_translation_units(reserved)
+        logger.exception("Translation failed for draft %s", draft_id)
+        raise _err(502, "translate_failed", "Translation failed, please try again.") from None
+    if not merge_translation(menu, translated.model_dump(), target):
+        raise _err(502, "translate_failed", "Translation failed, please try again.")
+    fields = {"parsed_menu": menu}
+    await store.update_draft(draft_id, fields)
     return _public_draft({**draft, **fields})
 
 
@@ -298,21 +550,54 @@ async def upload_draft_images(
     return _public_draft({**draft, **fields})
 
 
+@router.post("/drafts/{draft_id}/media")
+async def upload_draft_media(
+    draft_id: str,
+    request: Request,
+    file: UploadFile = File(...),
+    user_id: str = Depends(get_current_user),
+    store: OnboardingStore = Depends(get_onboarding_store),
+) -> dict[str, str]:
+    """Upload one banner or dish photo. Returns its URL; the client saves it into the menu."""
+    draft = await _load_draft(store, user_id, draft_id)
+    if draft["status"] == "published":
+        raise _err(409, "draft_locked", "This draft cannot be changed.")
+    content_type = (file.content_type or "").lower()
+    if not content_type.startswith("image/"):
+        raise _err(400, "bad_file_type", "Upload an image.")
+    data = await file.read()
+    if not data:
+        raise _err(400, "empty_file", "The file is empty.")
+    if len(data) > q.MAX_UPLOAD_BYTES:
+        raise _err(413, "file_too_large", "Each file must be up to 10MB.")
+    if await store.usage_count("media", user_id=user_id, within=timedelta(days=1)) >= q.MEDIA_UPLOADS_PER_DAY:
+        raise _err(429, "media_limit", "You reached today's image upload limit.")
+    try:
+        url = await asyncio.to_thread(
+            upload_image, data, folder=f"smartmenu/drafts/{draft_id}/media", content_type=content_type
+        )
+    except Exception as exc:
+        logger.exception("Draft media upload failed for %s", draft_id)
+        raise _err(502, "upload_failed", "Image upload failed, please try again.") from exc
+    await store.record_usage("media", user_id, _client_ip(request))
+    return {"url": url}
+
+
 @router.post("/drafts/{draft_id}/parse", status_code=202)
 async def start_parse(
     draft_id: str,
     payload: ParseRequest,
     request: Request,
     user_id: str = Depends(get_current_user),
+    client: Client = Depends(get_supabase_client),
     store: OnboardingStore = Depends(get_onboarding_store),
 ) -> dict[str, Any]:
     draft = await _load_draft(store, user_id, draft_id)
     if draft["status"] not in ("uploaded", "parsed", "failed") or not draft.get("image_urls"):
         raise _err(409, "not_ready", "Upload the menu photos first.")
     ip = _client_ip(request)
-    if not await verify_turnstile(payload.turnstile_token, ip):
-        raise _err(400, "captcha_failed", "Verification failed, please try again.")
-    problem = await _parse_quota_problem(store, user_id, ip)
+    allowed, period = await _scan_limit(store, client, user_id)
+    problem = await _parse_quota_problem(store, user_id, ip, allowed, period)
     if problem:
         raise _err(429, problem, "You reached the menu-scan limit.")
 
@@ -324,19 +609,22 @@ async def start_parse(
         "parse_usage_id": usage_id,
     }
     await store.update_draft(draft_id, fields)
-    task = asyncio.create_task(_run_parse(store, draft_id, list(draft["image_urls"]), usage_id))
+    task = asyncio.create_task(_run_parse(store, draft_id, list(draft["image_urls"]), usage_id, draft.get("default_locale")))
     _PARSE_TASKS.add(task)
     task.add_done_callback(_PARSE_TASKS.discard)
     return _public_draft({**draft, **fields})
 
 
 async def _run_parse(
-    store: OnboardingStore, draft_id: str, image_urls: list[str], usage_id: Any
+    store: OnboardingStore, draft_id: str, image_urls: list[str], usage_id: Any,
+    target_locale: str | None = None,
 ) -> None:
     try:
-        menu = await parse_menu_images(image_urls)
+        source = target_locale if target_locale in _SUPPORTED_LOCALES else "en"
+        scanned = await parse_menu_source(image_urls, source)
+        menu = _validated_menu({"categories": [c.model_dump() for c in scanned.categories]}, source)
         await store.update_draft(
-            draft_id, {"status": "parsed", "parsed_menu": menu.model_dump(), "parse_usage_id": None}
+            draft_id, {"status": "parsed", "parsed_menu": menu, "parse_usage_id": None}
         )
     except Exception:
         logger.exception("Menu parse failed for draft %s", draft_id)
@@ -350,21 +638,54 @@ async def _run_parse(
 @router.post("/drafts/{draft_id}/publish")
 async def publish_draft(
     draft_id: str,
+    background: BackgroundTasks,
+    request: Request,
     user_id: str = Depends(get_current_user),
     store: OnboardingStore = Depends(get_onboarding_store),
+    client: Client = Depends(get_supabase_client),
+    accounts: AccountStore = Depends(get_accounts),
+    menus: MenuStore = Depends(get_menus),
 ) -> dict[str, Any]:
     draft = await _load_draft(store, user_id, draft_id)
     if draft["status"] == "published":
         raise _err(409, "already_published", "This restaurant is already published.")
     if draft["status"] != "parsed" or not draft.get("parsed_menu"):
-        raise _err(409, "not_ready", "Scan and review the menu first.")
-    menu = ParsedMenu.model_validate(draft["parsed_menu"])
+        raise _err(409, "not_ready", "Add some dishes to the menu first.")
+    menu = DraftMenu.model_validate(_draft_menu(draft))
+    source = _source_of(draft)
+    # New restaurants start on the free plan: its limits apply to what can be published.
+    limits = await PlanLimitsStore(client).overrides()
+    max_items = effective_limit("free", "max_items", limits)
+    max_categories = effective_limit("free", "max_categories", limits)
+    if len(menu.categories) > max_categories or sum(len(c.items) for c in menu.categories) > max_items:
+        raise _err(
+            403, "plan_limit",
+            f"The free plan allows up to {max_items} items in {max_categories} categories. Remove some and try again.",
+        )
+    if not draft.get("target_restaurant_id") and len(used_languages(menu.model_dump(), source)) > max_languages_for_tier(
+        DEFAULT_PLAN_TIER
+    ):
+        raise _err(403, "languages_limit", "Your plan allows up to 2 languages.")
+    # The SQL create function keys item photos by "<category index>-<item index>" over this list.
+    item_images = {
+        f"{ci}-{ii}": item.image_url
+        for ci, cat in enumerate(menu.categories)
+        for ii, item in enumerate(cat.items)
+        if item.image_url
+    }
+    if draft.get("target_restaurant_id"):
+        return await _publish_added_menu(
+            draft, menu, item_images, request, user_id, store, accounts, menus
+        )
     spec = {
         "restaurant_name": draft["restaurant_name"],
         "restaurant_slug": draft["slug"],
         "default_locale": draft["default_locale"],
         "currency": draft["currency"],
-        "categories": [c.model_dump() for c in menu.categories],
+        "categories": to_spec_categories(menu.model_dump(), source),
+        "supported_locales": used_languages(menu.model_dump(), source),
+        "banner_image_url": menu.banner_image_url,
+        "item_images": item_images,
         "plan_tier": "free",
         "status": "trialing",
         "trial_days": q.TRIAL_DAYS,
@@ -380,10 +701,15 @@ async def publish_draft(
         logger.error("Publish of draft %s failed: %s", draft_id, exc)
         raise _err(500, "publish_failed", "Publishing failed; nothing was saved. Try again.") from exc
 
+    await store.ensure_languages(
+        created["restaurant_id"], source, used_languages(menu.model_dump(), source)
+    )
     await store.update_draft(
         draft_id, {"status": "published", "restaurant_id": created["restaurant_id"]}
     )
     slug = created["restaurant_slug"]
+    background.add_task(notify_signup, client, user_id, draft["restaurant_name"], slug,
+        (await store.profile_locale(user_id)) or draft["default_locale"])
     return {
         "restaurant_slug": slug,
         "restaurant_id": created["restaurant_id"],
@@ -393,3 +719,51 @@ async def publish_draft(
     }
 
 
+
+
+async def _publish_added_menu(
+    draft: dict[str, Any],
+    menu: DraftMenu,
+    item_images: dict[str, str | None],
+    request: Request,
+    user_id: str,
+    store: OnboardingStore,
+    accounts: AccountStore,
+    menus: MenuStore,
+) -> dict[str, Any]:
+    """Publish a draft that adds a menu to an existing restaurant (one DB transaction)."""
+    slug = str(draft["slug"])
+    access, max_menus = await _add_menu_access(slug, request, user_id, accounts, menus)
+    if str(access["restaurant_id"]) != str(draft["target_restaurant_id"]):
+        raise _err(403, "wrong_restaurant", "This draft belongs to another restaurant.")
+    locale = _source_of(draft)
+    content = {
+        "categories": to_spec_categories(menu.model_dump(), locale),
+        "item_images": item_images,
+    }
+    try:
+        created = await menus.create_with_content(
+            access["restaurant_id"],
+            {"names": {locale: draft.get("menu_name") or ""}, "kind": "parallel", "is_active": True},
+            content,
+            max_menus,
+        )
+    except MenuError as exc:
+        if exc.code == "menu_limit":
+            raise _err(403, "menu_limit", "This restaurant reached its number of menus.") from None
+        if exc.code == "invalid_spec":
+            raise _err(400, "invalid_menu_name", "The menu needs a name.") from None
+        logger.error("Publish of add-menu draft %s failed: %s", draft["id"], exc)
+        raise _err(500, "publish_failed", "Publishing failed; nothing was saved. Try again.") from exc
+    await store.update_draft(
+        draft["id"], {"status": "published", "restaurant_id": access["restaurant_id"]}
+    )
+    new_menu = created["menu"]
+    return {
+        "restaurant_slug": slug,
+        "restaurant_id": access["restaurant_id"],
+        "menu_slug": new_menu["slug"],
+        "menu_path": f"/restaurants/{slug}/menus/{new_menu['slug']}",
+        "admin_path": f"/{slug}/admin?menu={new_menu['slug']}",
+        "items_imported": created["items_imported"],
+    }

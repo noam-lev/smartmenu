@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import Any
 
 from core.colors import normalize_hex_color
+from core.currencies import DEFAULT_CURRENCY
 from models.schemas import (
     CategoryResponse,
     MenuItemResponse,
@@ -62,7 +63,7 @@ def _build_menu_payload(
             name=str(restaurant.get("name") or ""),
             slug=str(restaurant.get("slug") or ""),
             theme_color=str(settings.get("theme_color") or "#111827"),
-            currency=str(settings.get("currency") or "ILS"),
+            currency=str(settings.get("currency") or DEFAULT_CURRENCY),
             banner_url=banner_url,
             banner_image_url=banner_url,
             default_locale=settings.get("default_locale"),

@@ -1,4 +1,6 @@
-export type Locale = "en" | "he";
+import type { LocaleCode } from "../lib/locales";
+
+export type Locale = LocaleCode;
 
 export type LocalizedFields = Partial<Record<string, string>>;
 
@@ -130,9 +132,23 @@ export type SlimMenuInfo = Omit<MenuInfo, "translations" | "categories"> & {
   categories: SlimMenuCategory[];
 };
 
+/** A menu as a switcher chip (names already localized). */
+export type MenuSummary = {
+  id: string;
+  slug: string;
+  name: string;
+  kind: string;
+};
+
 export type SlimMenuPayload = {
   restaurant: SlimRestaurantInfo;
   menu: SlimMenuInfo;
+  /** Extra menus on offer right now, except the one being shown. */
+  parallel_menus?: MenuSummary[];
+  /** What the QR code opens right now. */
+  scheduled_menu?: MenuSummary | null;
+  /** False when `menu` was opened by direct link outside its hours. */
+  served_now?: boolean;
 };
 
 /** @deprecated Use FatMenuPayload or SlimMenuPayload explicitly. */

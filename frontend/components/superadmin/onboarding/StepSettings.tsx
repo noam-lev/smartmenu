@@ -1,31 +1,29 @@
 "use client";
 
+import { CURRENCY_CODES, currencyLabel } from "../../../lib/currencies";
 import type { StepProps } from "./types";
+import { useSuperadminLang } from "../../../context/SuperadminLangContext";
 
-const CURRENCIES = [
-  { value: "ILS", label: "Shekel (₪)" },
-  { value: "USD", label: "Dollar ($)" },
-  { value: "EUR", label: "Euro (€)" },
-  { value: "HUF", label: "Forint (Ft)" },
-] as const;
+const CURRENCIES = CURRENCY_CODES.map((c) => ({ value: c, label: currencyLabel(c) }));
 
 const LOCALES = [
-  { value: "he", label: "Hebrew (he)" },
-  { value: "en", label: "English (en)" },
+  { value: "he", labelKey: "onb.settings.he" },
+  { value: "en", labelKey: "onb.settings.en" },
 ] as const;
 
 export default function StepSettings({ state, onChange }: StepProps) {
+  const { t } = useSuperadminLang();
   return (
     <div className="space-y-5">
-      <h2 className="text-lg font-semibold text-zinc-900">Default Settings</h2>
+      <h2 className="text-lg font-semibold text-zinc-900">{t("onb.settings.title")}</h2>
       <p className="text-sm text-zinc-500">
-        Configure the currency and default language for this restaurant.
+        {t("onb.settings.sub")}
       </p>
 
       <div className="grid gap-4 sm:grid-cols-2">
         <label className="block">
           <span className="mb-1.5 block text-sm font-medium text-zinc-700">
-            Currency
+            {t("onb.settings.currency")}
           </span>
           <select
             value={state.currency}
@@ -42,7 +40,7 @@ export default function StepSettings({ state, onChange }: StepProps) {
 
         <label className="block">
           <span className="mb-1.5 block text-sm font-medium text-zinc-700">
-            Default Locale
+            {t("onb.settings.locale")}
           </span>
           <select
             value={state.defaultLocale}
@@ -51,7 +49,7 @@ export default function StepSettings({ state, onChange }: StepProps) {
           >
             {LOCALES.map((l) => (
               <option key={l.value} value={l.value}>
-                {l.label}
+                {t(l.labelKey)}
               </option>
             ))}
           </select>

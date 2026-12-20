@@ -68,6 +68,15 @@ class Settings:
         )
         self.lead_reply_to_email = os.getenv("LEAD_REPLY_TO_EMAIL", "")
         self.lead_site_url = os.getenv("LEAD_SITE_URL", "https://tafrito.com")
+        # Shared secret for scheduler-called endpoints (/api/internal); unset disables them.
+        self.cron_secret = os.getenv("CRON_SECRET", "")
+        # Trial-end job (reminders, grace, offline) and the later hard delete. Both OFF until billing
+        # exists: the scheduler endpoint is a no-op unless LIFECYCLE_ENABLED, and menus are only
+        # deleted permanently when LIFECYCLE_PURGE_ENABLED too.
+        self.lifecycle_enabled = os.getenv("LIFECYCLE_ENABLED", "").strip().lower() in ("1", "true", "yes")
+        self.lifecycle_purge_enabled = os.getenv("LIFECYCLE_PURGE_ENABLED", "").strip().lower() in ("1", "true", "yes")
+        # Sender for signup emails; must be on a domain verified in Resend.
+        self.signup_from_email = os.getenv("SIGNUP_FROM_EMAIL", "Tafrito <no-reply@tafrito.com>")
 
     @property
     def is_production(self) -> bool:
