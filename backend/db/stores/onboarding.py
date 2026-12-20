@@ -217,6 +217,21 @@ class OnboardingStore(Store):
         rows = [{k: r.get(k) for k in keep} for r in resp.data or [] if r.get("status") != "published"]
         return sorted(rows, key=lambda r: str(r.get("updated_at") or ""), reverse=True)
 
+    async def delete_draft(self, user_id: str, draft_id: str) -> bool:
+        """Delete one of the user's own unpublished drafts. False if there was nothing to delete."""
+        return await self._run(self._delete_draft_sync, user_id, draft_id)
+
+    def _delete_draft_sync(self, user_id: str, draft_id: str) -> bool:
+        resp = (
+            self._client.table("onboarding_drafts")
+            .delete()
+            .eq("id", draft_id)
+            .eq("user_id", user_id)
+            .neq("status", "published")
+            .execute()
+        )
+        return bool(resp.data)
+
     async def open_draft_count(self, user_id: str) -> int:
         return await self._run(self._open_drafts_sync, user_id)
 

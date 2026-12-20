@@ -1,7 +1,7 @@
 """Owner self-signup wizard: drafts -> upload -> background parse -> review -> publish.
 
 Every route needs a signed-in user. Drafts are owned by their creator. Costly steps
-(parse) are behind Turnstile and quotas counted in usage_events.
+(parse) are behind sign-in (Turnstile guards sign-up itself) and quotas counted in usage_events.
 """
 
 from __future__ import annotations
@@ -47,12 +47,12 @@ from services.ai_service import fill_missing_language, parse_menu_images
 from services.image_service import upload_image
 from services.pdf_service import PdfConversionError, pdf_to_jpeg_pages
 from services.signup_email import notify_signup
-from services.turnstile import verify_turnstile
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
 _SUPPORTED_LOCALES = {"he", "en"}
+
 _SUPPORTED_CURRENCIES = {"ILS", "USD", "EUR", "GBP", "HUF"}
 # Strong references to running parse tasks (asyncio only keeps weak ones).
 _PARSE_TASKS: set[asyncio.Task[None]] = set()
@@ -138,7 +138,7 @@ class AddMenuDraftCreate(BaseModel):
 
 
 class ParseRequest(BaseModel):
-    turnstile_token: str | None = None
+    turnstile_token: str | None = None  # ignored: kept so older clients still validate
 
 
 def _check_locale_currency(locale: str | None, currency: str | None) -> None:
@@ -374,9 +374,29 @@ async def patch_draft(
             fields[key] = getattr(payload, key)
     if payload.parsed_menu is not None:
         fields["parsed_menu"] = payload.parsed_menu.model_dump()
+        # Typing the menu by hand (no scan) makes the draft reviewable just like a scanned one.
+        if draft["status"] in ("details", "uploaded", "failed"):
+            fields["status"] = "parsed"
+            fields["error"] = None
     if fields:
         await store.update_draft(draft_id, fields)
     return _public_draft({**draft, **fields})
+
+
+@router.delete("/drafts/{draft_id}", status_code=204)
+async def delete_draft(
+    draft_id: str,
+    user_id: str = Depends(get_current_user),
+    store: OnboardingStore = Depends(get_onboarding_store),
+) -> None:
+    """Discard an unfinished draft (its owner only). Published drafts are history and stay.
+
+    A scan that already ran stays counted against the quota, so deleting is not a way to
+    get free scans."""
+    draft = await _load_draft(store, user_id, draft_id)
+    if draft["status"] == "published":
+        raise _err(409, "draft_locked", "This draft was already published.")
+    await store.delete_draft(user_id, draft_id)
 
 
 def _merge_translation(menu: DraftMenu, translated: ParsedMenu, target_locale: str) -> bool:
@@ -404,7 +424,7 @@ async def translate_draft(
     """Add the second language to a reviewed menu. Not counted as a scan."""
     draft = await _load_draft(store, user_id, draft_id)
     if draft["status"] != "parsed" or not draft.get("parsed_menu"):
-        raise _err(409, "not_ready", "Scan and review the menu first.")
+        raise _err(409, "not_ready", "Add some dishes to the menu first.")
     source = draft["default_locale"]
     target = "en" if source == "he" else "he"
     menu = DraftMenu.model_validate(draft["parsed_menu"])
@@ -517,8 +537,6 @@ async def start_parse(
     if draft["status"] not in ("uploaded", "parsed", "failed") or not draft.get("image_urls"):
         raise _err(409, "not_ready", "Upload the menu photos first.")
     ip = _client_ip(request)
-    if not await verify_turnstile(payload.turnstile_token, ip):
-        raise _err(400, "captcha_failed", "Verification failed, please try again.")
     allowed, period = await _scan_limit(store, client, user_id)
     problem = await _parse_quota_problem(store, user_id, ip, allowed, period)
     if problem:
@@ -584,7 +602,7 @@ async def publish_draft(
     if draft["status"] == "published":
         raise _err(409, "already_published", "This restaurant is already published.")
     if draft["status"] != "parsed" or not draft.get("parsed_menu"):
-        raise _err(409, "not_ready", "Scan and review the menu first.")
+        raise _err(409, "not_ready", "Add some dishes to the menu first.")
     menu = DraftMenu.model_validate(draft["parsed_menu"])
     # New restaurants start on the free plan: its limits apply to what can be published.
     limits = await PlanLimitsStore(client).overrides()

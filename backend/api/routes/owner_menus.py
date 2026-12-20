@@ -101,6 +101,7 @@ async def list_menus(
     rows = await menus.list_menus(access["restaurant_id"])
     max_menus = _max_menus(access)
     return {
+        "restaurant_id": access["restaurant_id"],
         "menus": rows,
         "multi_menu": not _locked(access),
         "max_menus": max_menus,

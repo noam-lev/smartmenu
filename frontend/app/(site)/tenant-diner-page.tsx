@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useShallow } from "zustand/react/shallow";
-import { CircleUser, LogOut } from "lucide-react";
+import { CircleUser, Loader2, LogOut } from "lucide-react";
 import CartSummarySheet from "../../components/CartSummarySheet";
 import { CategorySectionHeader } from "../../components/CategorySectionHeader";
 import LanguageMenu from "../../components/LanguageMenu";
@@ -155,17 +155,23 @@ export function TenantDinerPage({
     ? "bottom-[calc(3.5rem+0.75rem+env(safe-area-inset-bottom,0px))]"
     : "bottom-4";
 
+  const [isLoggingIn, setIsLoggingIn] = useState(false);
+
   const handleOwnerLogin = async () => {
+    if (isLoggingIn) return;
+    setIsLoggingIn(true);
     const supabase = createSupabaseBrowserClient();
     const redirectUrl = new URL("/auth/callback", getClientOrigin());
     redirectUrl.searchParams.set(
       "next",
       tenantHref(menuPath(restaurantSlug, actualMenuSlug), locale),
     );
-    await supabase.auth.signInWithOAuth({
+    // On success the browser navigates to Google; keep the spinner until then.
+    const { error } = await supabase.auth.signInWithOAuth({
       provider: "google",
       options: { redirectTo: redirectUrl.toString() },
     });
+    if (error) setIsLoggingIn(false);
   };
 
   const handleSignOut = async () => {
@@ -406,9 +412,15 @@ export function TenantDinerPage({
                   <button
                     type="button"
                     onClick={() => void handleOwnerLogin()}
-                    className="inline-flex items-center justify-center rounded-full border border-zinc-300 bg-white p-2 text-zinc-700 shadow-sm"
+                    disabled={isLoggingIn}
+                    aria-busy={isLoggingIn}
+                    className="inline-flex items-center justify-center rounded-full border border-zinc-300 bg-white p-2 text-zinc-700 shadow-sm disabled:opacity-70"
                   >
-                    <CircleUser className="h-5 w-5" aria-hidden />
+                    {isLoggingIn ? (
+                      <Loader2 className="h-5 w-5 animate-spin" aria-hidden />
+                    ) : (
+                      <CircleUser className="h-5 w-5" aria-hidden />
+                    )}
                   </button>
                 )
               ) : null}

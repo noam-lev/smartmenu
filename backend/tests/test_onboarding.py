@@ -30,7 +30,6 @@ def stubs(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         return MENU
 
     monkeypatch.setattr(ob, "parse_menu_images", fake_parse)
-    monkeypatch.delenv("TURNSTILE_SECRET_KEY", raising=False)
     return state
 
 
@@ -170,12 +169,11 @@ def test_restaurant_limit_blocks_new_drafts(client, fake_db) -> None:
     assert r.status_code == 403 and r.json()["detail"]["reason"] == "restaurant_limit"
 
 
-def test_captcha_required_when_configured(client, monkeypatch) -> None:
-    monkeypatch.setenv("TURNSTILE_SECRET_KEY", "secret")
+def test_scan_needs_no_second_captcha_for_a_signed_in_user(client) -> None:
+    """Sign-up is behind Turnstile; the scan relies on sign-in plus quotas."""
     draft_id = _draft(client).json()["id"]
     _upload(client, draft_id)
-    r = client.post(f"/api/onboarding/drafts/{draft_id}/parse", json={}, headers=auth(STRANGER))
-    assert r.status_code == 400 and r.json()["detail"]["reason"] == "captcha_failed"
+    assert _parse_and_wait(client, draft_id)["status"] == "parsed"
 
 
 def test_review_edits_are_saved_and_published(client, fake_db) -> None:
@@ -399,3 +397,55 @@ def test_add_menu_respects_the_menu_limit(client, fake_db) -> None:
                     headers=OWNER_H)
     r = _add_menu_draft(client)
     assert r.status_code == 403 and r.json()["detail"]["reason"] == "menu_limit"
+
+
+def test_manual_menu_can_be_translated_and_published_without_a_scan(client, monkeypatch, fake_db) -> None:
+    async def fake_fill(menu, source_locale):
+        out = menu.model_copy(deep=True)
+        out.categories[0].name_he = "עיקריות"
+        out.categories[0].items[0].name_he = "שניצל"
+        return out
+
+    monkeypatch.setattr(ob, "fill_missing_language", fake_fill)
+    d = _draft(client, default_locale="en").json()
+    manual = {"categories": [{"name_he": "", "name_en": "Mains", "items": [
+        {"name_he": "", "name_en": "Schnitzel", "base_price": 55}]}]}
+    patched = client.patch(f"/api/onboarding/drafts/{d['id']}", headers=auth(STRANGER), json={"parsed_menu": manual})
+    assert patched.json()["status"] == "parsed"
+    r = client.post(f"/api/onboarding/drafts/{d['id']}/translate", headers=auth(STRANGER))
+    assert r.status_code == 200, r.text
+    assert r.json()["parsed_menu"]["categories"][0]["items"][0]["name_he"] == "שניצל"
+    assert client.post(f"/api/onboarding/drafts/{d['id']}/publish", headers=auth(STRANGER)).status_code == 200
+
+
+def test_translate_before_any_dishes_is_a_clear_error(client) -> None:
+    d = _draft(client).json()
+    r = client.post(f"/api/onboarding/drafts/{d['id']}/translate", headers=auth(STRANGER))
+    assert r.status_code == 409 and r.json()["detail"]["reason"] == "not_ready"
+
+
+def test_draft_can_be_deleted_by_its_owner_only(client) -> None:
+    draft_id = _draft(client).json()["id"]
+    assert client.delete(f"/api/onboarding/drafts/{draft_id}", headers=auth(OWNER_A)).status_code == 404
+    assert client.get(f"/api/onboarding/drafts/{draft_id}", headers=auth(STRANGER)).status_code == 200
+    assert client.delete(f"/api/onboarding/drafts/{draft_id}").status_code == 401
+    assert client.delete(f"/api/onboarding/drafts/{draft_id}", headers=auth(STRANGER)).status_code == 204
+    assert client.get(f"/api/onboarding/drafts/{draft_id}", headers=auth(STRANGER)).status_code == 404
+    assert client.get("/api/onboarding/drafts", headers=auth(STRANGER)).json()["drafts"] == []
+
+
+def test_deleting_a_scanned_draft_does_not_refund_the_scan(client, fake_db) -> None:
+    draft_id = _draft(client).json()["id"]
+    _upload(client, draft_id)
+    _parse_and_wait(client, draft_id)
+    assert client.delete(f"/api/onboarding/drafts/{draft_id}", headers=auth(STRANGER)).status_code == 204
+    assert [e for e in fake_db.tables.get("usage_events", []) if e["kind"] == "parse"]
+
+
+def test_published_draft_cannot_be_deleted(client) -> None:
+    draft_id = _draft(client).json()["id"]
+    _upload(client, draft_id)
+    _parse_and_wait(client, draft_id)
+    assert client.post(f"/api/onboarding/drafts/{draft_id}/publish", headers=auth(STRANGER)).status_code == 200
+    r = client.delete(f"/api/onboarding/drafts/{draft_id}", headers=auth(STRANGER))
+    assert r.status_code == 409 and r.json()["detail"]["reason"] == "draft_locked"
