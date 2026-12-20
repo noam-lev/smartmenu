@@ -8,12 +8,14 @@ import {
   type RestaurantListItem,
 } from "../../../../lib/superadminApi";
 import { menuPath } from "@/lib/menuPath";
+import { useSuperadminLang } from "@/context/SuperadminLangContext";
 
 const PAGE_SIZE = 25;
 
 type FilterStatus = "all" | "active" | "inactive";
 
 function PlanBadge({ tier }: { tier: string }) {
+  const { t } = useSuperadminLang();
   const colors: Record<string, string> = {
     free: "bg-zinc-100 text-zinc-600",
     starter: "bg-blue-50 text-blue-700",
@@ -24,23 +26,25 @@ function PlanBadge({ tier }: { tier: string }) {
     <span
       className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${colors[tier] ?? colors.free}`}
     >
-      {tier}
+      {t(`plan.${tier}`) === `plan.${tier}` ? tier : t(`plan.${tier}`)}
     </span>
   );
 }
 
 function StatusDot({ active }: { active: boolean }) {
+  const { t } = useSuperadminLang();
   return (
     <span className="inline-flex items-center gap-1.5 text-xs">
       <span
         className={`inline-block h-2 w-2 rounded-full ${active ? "bg-emerald-500" : "bg-zinc-300"}`}
       />
-      {active ? "Active" : "Inactive"}
+      {active ? t("status.active") : t("status.inactive")}
     </span>
   );
 }
 
 export default function SuperadminRestaurantsPage() {
+  const { t } = useSuperadminLang();
   const [restaurants, setRestaurants] = useState<RestaurantListItem[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -66,7 +70,7 @@ export default function SuperadminRestaurantsPage() {
         setRestaurants(data.restaurants);
         setTotal(data.total);
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to load restaurants.");
+        setError(err instanceof Error ? err.message : "");
       } finally {
         setLoading(false);
       }
@@ -98,10 +102,10 @@ export default function SuperadminRestaurantsPage() {
       <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h1 className="text-xl font-bold text-zinc-900 sm:text-2xl">
-            Restaurants
+            {t("list.title")}
           </h1>
           <p className="mt-0.5 text-sm text-zinc-500">
-            {total} restaurant{total !== 1 ? "s" : ""} total
+            {t("list.total", { n: total })}
           </p>
         </div>
       </div>
@@ -109,13 +113,13 @@ export default function SuperadminRestaurantsPage() {
       {/* Search + filter bar */}
       <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center">
         <div className="relative flex-1">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
+          <Search className="pointer-events-none absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search by name or slug..."
-            className="min-h-11 w-full rounded-xl border border-zinc-300 bg-white pl-9 pr-3 py-2 text-sm outline-none ring-zinc-400 transition focus:ring-2 sm:min-h-0 sm:py-2"
+            placeholder={t("list.search")}
+            className="min-h-11 w-full rounded-xl border border-zinc-300 bg-white ps-9 pe-3 py-2 text-sm outline-none ring-zinc-400 transition focus:ring-2 sm:min-h-0 sm:py-2"
           />
         </div>
         <div className="flex gap-1 rounded-xl border border-zinc-300 bg-white p-1">
@@ -127,38 +131,38 @@ export default function SuperadminRestaurantsPage() {
                 setFilter(v);
                 setPage(0);
               }}
-              className={`rounded-lg px-3 py-1.5 text-xs font-medium capitalize transition ${
+              className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
                 filter === v
                   ? "bg-zinc-900 text-white"
                   : "text-zinc-600 hover:bg-zinc-100"
               }`}
             >
-              {v}
+              {t(`status.${v}`)}
             </button>
           ))}
         </div>
       </div>
 
       {/* Error */}
-      {error && (
+      {error !== null && (
         <div className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-          {error}
+          {error || t("list.loadFailed")}
         </div>
       )}
 
       {/* Table */}
       <div className="overflow-x-auto rounded-2xl border border-zinc-200 bg-white shadow-sm">
-        <table className="w-full text-left text-sm">
+        <table className="w-full text-start text-sm">
           <thead>
             <tr className="border-b border-zinc-100 text-xs font-medium uppercase tracking-wide text-zinc-500">
-              <th className="px-4 py-3">Name</th>
-              <th className="px-4 py-3">Slug</th>
-              <th className="hidden px-4 py-3 sm:table-cell">Status</th>
-              <th className="hidden px-4 py-3 md:table-cell">Plan</th>
-              <th className="hidden px-4 py-3 lg:table-cell">Members</th>
-              <th className="hidden px-4 py-3 lg:table-cell">Menus</th>
+              <th className="px-4 py-3">{t("list.name")}</th>
+              <th className="px-4 py-3">{t("list.slug")}</th>
+              <th className="hidden px-4 py-3 sm:table-cell">{t("list.status")}</th>
+              <th className="hidden px-4 py-3 md:table-cell">{t("list.plan")}</th>
+              <th className="hidden px-4 py-3 lg:table-cell">{t("list.members")}</th>
+              <th className="hidden px-4 py-3 lg:table-cell">{t("list.menus")}</th>
               <th className="px-4 py-3">
-                <span className="sr-only">Actions</span>
+                <span className="sr-only">{t("list.actions")}</span>
               </th>
             </tr>
           </thead>
@@ -166,13 +170,13 @@ export default function SuperadminRestaurantsPage() {
             {loading && restaurants.length === 0 ? (
               <tr>
                 <td colSpan={7} className="px-4 py-12 text-center text-zinc-400">
-                  Loading...
+                  {t("list.loading")}
                 </td>
               </tr>
             ) : restaurants.length === 0 ? (
               <tr>
                 <td colSpan={7} className="px-4 py-12 text-center text-zinc-400">
-                  No restaurants found.
+                  {t("list.empty")}
                 </td>
               </tr>
             ) : (
@@ -197,7 +201,7 @@ export default function SuperadminRestaurantsPage() {
                         target="_blank"
                         rel="noopener noreferrer"
                         className="text-zinc-400 hover:text-zinc-600"
-                        title="Open diner page"
+                        title={t("list.openDiner")}
                       >
                         <ExternalLink className="h-3 w-3" />
                       </a>
@@ -215,12 +219,12 @@ export default function SuperadminRestaurantsPage() {
                   <td className="hidden px-4 py-3 text-zinc-600 lg:table-cell">
                     {r.active_menu_count}/{r.menu_count}
                   </td>
-                  <td className="px-4 py-3 text-right">
+                  <td className="px-4 py-3 text-end">
                     <Link
                       href={`/superadmin/restaurants/${r.slug}`}
                       className="inline-block rounded-lg px-3 py-1.5 text-xs font-medium text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-900"
                     >
-                      Manage
+                      {t("list.manage")}
                     </Link>
                   </td>
                 </tr>
@@ -234,7 +238,7 @@ export default function SuperadminRestaurantsPage() {
       {totalPages > 1 && (
         <div className="mt-4 flex items-center justify-between text-sm text-zinc-600">
           <span>
-            Page {page + 1} of {totalPages}
+            {t("list.page", { p: page + 1, n: totalPages })}
           </span>
           <div className="flex gap-1">
             <button
@@ -243,7 +247,7 @@ export default function SuperadminRestaurantsPage() {
               onClick={() => setPage((p) => p - 1)}
               className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 bg-white transition hover:bg-zinc-50 disabled:opacity-40"
             >
-              <ChevronLeft className="h-4 w-4" />
+              <ChevronLeft className="h-4 w-4 rtl:rotate-180" />
             </button>
             <button
               type="button"
@@ -251,7 +255,7 @@ export default function SuperadminRestaurantsPage() {
               onClick={() => setPage((p) => p + 1)}
               className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 bg-white transition hover:bg-zinc-50 disabled:opacity-40"
             >
-              <ChevronRight className="h-4 w-4" />
+              <ChevronRight className="h-4 w-4 rtl:rotate-180" />
             </button>
           </div>
         </div>

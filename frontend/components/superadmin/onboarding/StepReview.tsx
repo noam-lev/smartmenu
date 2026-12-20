@@ -3,20 +3,23 @@
 import { useMemo } from "react";
 import { Check, X } from "lucide-react";
 import type { StepProps } from "./types";
+import { useSuperadminLang } from "../../../context/SuperadminLangContext";
 
 function Badge({ yes }: { yes: boolean }) {
+  const { t } = useSuperadminLang();
   return yes ? (
     <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700">
-      <Check className="h-3 w-3" /> Yes
+      <Check className="h-3 w-3" /> {t("common.yes")}
     </span>
   ) : (
     <span className="inline-flex items-center gap-1 rounded-full bg-zinc-100 px-2 py-0.5 text-xs font-medium text-zinc-500">
-      <X className="h-3 w-3" /> No
+      <X className="h-3 w-3" /> {t("common.no")}
     </span>
   );
 }
 
 export default function StepReview({ state }: StepProps) {
+  const { t } = useSuperadminLang();
   const totalCategories = state.parsedMenu?.categories.length ?? 0;
   const totalItems = useMemo(
     () =>
@@ -32,28 +35,28 @@ export default function StepReview({ state }: StepProps) {
 
   return (
     <div className="space-y-6">
-      <h2 className="text-lg font-semibold text-zinc-900">Review & Create</h2>
+      <h2 className="text-lg font-semibold text-zinc-900">{t("onb.review.title")}</h2>
       <p className="text-sm text-zinc-500">
-        Verify everything looks correct before creating the restaurant.
+        {t("onb.review.sub")}
       </p>
 
       <div className="divide-y divide-zinc-100 rounded-xl border border-zinc-200">
-        <Row label="Name" value={state.name || "—"} />
-        <Row label="Slug" value={state.slug || "—"} />
-        <Row label="Currency" value={state.currency} />
-        <Row label="Default Locale" value={state.defaultLocale} />
+        <Row label={t("onb.review.name")} value={state.name || "—"} />
+        <Row label={t("onb.review.slug")} value={state.slug || "—"} />
+        <Row label={t("onb.review.currency")} value={state.currency} />
+        <Row label={t("onb.review.locale")} value={state.defaultLocale} />
         <Row
-          label="Menu"
-          value={`${totalCategories} categories, ${totalItems} items`}
+          label={t("onb.review.menu")}
+          value={t("onb.review.menuValue", { c: totalCategories, i: totalItems })}
         />
-        <Row label="Banner" value={<Badge yes={!!state.bannerUrl} />} />
-        <Row label="QR Logo" value={<Badge yes={!!state.qrLogoUrl} />} />
+        <Row label={t("onb.review.banner")} value={<Badge yes={!!state.bannerUrl} />} />
+        <Row label={t("onb.review.qr")} value={<Badge yes={!!state.qrLogoUrl} />} />
         <Row
-          label="Dish Photos"
-          value={totalImages > 0 ? `${totalImages} uploaded` : "None"}
+          label={t("onb.review.photos")}
+          value={totalImages > 0 ? t("onb.review.photosValue", { n: totalImages }) : t("onb.review.none")}
         />
-        <Row label="Owner" value={state.ownerEmail || "Not assigned"} />
-        <Row label="Plan" value={state.planTier} />
+        <Row label={t("onb.review.owner")} value={state.ownerEmail || t("onb.review.notAssigned")} />
+        <Row label={t("onb.review.plan")} value={t(`plan.${state.planTier}`)} />
       </div>
     </div>
   );
