@@ -20,6 +20,7 @@ import {
   withLangSearchParams,
   writeLocaleHint,
 } from "../lib/tenantLocale";
+import { DINER_LANG_COOKIE, parseBrowserLocales } from "../lib/browserLocale";
 import { useUiStore } from "../store/uiStore";
 import { isRtlLocale, otherLocale } from "../utils/i18n";
 
@@ -35,6 +36,10 @@ type TenantLocaleContextValue = {
     settings?: Record<string, unknown> | null,
   ) => void;
 };
+
+function readBrowserLocales(): Locale[] {
+  return typeof navigator === "undefined" ? [] : parseBrowserLocales(navigator.languages ?? [navigator.language]);
+}
 
 const TenantLocaleContext = createContext<TenantLocaleContextValue | null>(null);
 
@@ -76,6 +81,7 @@ export function TenantLocaleProvider({
         storedLang,
         serverDefaultLocale: serverDefault,
         supportedLocales,
+        browserLocales: readBrowserLocales(),
       }),
     [urlLang, storedLang, serverDefault, supportedLocales],
   );
@@ -91,6 +97,8 @@ export function TenantLocaleProvider({
     const dir = isRtlLocale(locale) ? "rtl" : "ltr";
     document.documentElement.lang = locale;
     document.documentElement.dir = dir;
+    // Remembered so the server renders <html lang/dir> right on the next visit.
+    document.cookie = `${DINER_LANG_COOKIE}=${locale}; path=/; max-age=31536000; samesite=lax`;
   }, [locale]);
 
   const replaceWithLang = useCallback(
@@ -134,6 +142,7 @@ export function TenantLocaleProvider({
         storedLang: readLocaleHint(restaurantSlug),
         serverDefaultLocale: defaultLocale,
         supportedLocales: nextSupported,
+        browserLocales: readBrowserLocales(),
       });
 
       if (!urlLang || !nextSupported.includes(urlLang)) {

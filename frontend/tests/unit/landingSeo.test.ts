@@ -78,9 +78,9 @@ describe("robots and sitemap", () => {
     expect(r.sitemap).toBe("https://example.test/sitemap.xml");
     expect(r.rules).toMatchObject({ allow: ["/en", "/he", "/terms", "/privacy"], disallow: ["/"] });
   });
-  it("lists both languages with reciprocal alternates", () => {
+  it("lists both languages with reciprocal alternates", async () => {
     vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://example.test");
-    const entries = sitemap();
+    const entries = await sitemap();
     const urls = entries.map((e) => e.url);
     expect(urls).toEqual(
       expect.arrayContaining(["https://example.test/en", "https://example.test/he"]),

@@ -2180,7 +2180,7 @@
     },
     "/api/diner/menus/{restaurant_slug}/indexing": {
       "get": {
-        "description": "Whether search engines should skip this restaurant (new restaurants for 14 days).",
+        "description": "Whether search engines should skip this restaurant (new restaurants for 14 days), and the\nlanguages it works in (hreflang lists only those).",
         "operationId": "get_diner_indexing_api_diner_menus__restaurant_slug__indexing_get",
         "parameters": [
           {
@@ -2198,9 +2198,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "type": "boolean"
-                  },
+                  "additionalProperties": true,
                   "title": "Response Get Diner Indexing Api Diner Menus  Restaurant Slug  Indexing Get",
                   "type": "object"
                 }
@@ -2220,6 +2218,36 @@
           }
         },
         "summary": "Get Diner Indexing",
+        "tags": [
+          "diner"
+        ]
+      }
+    },
+    "/api/diner/sitemap": {
+      "get": {
+        "description": "Restaurants a search engine may index, with their languages (for sitemap.xml).",
+        "operationId": "get_diner_sitemap_api_diner_sitemap_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "items": {
+                      "additionalProperties": true,
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "title": "Response Get Diner Sitemap Api Diner Sitemap Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Diner Sitemap",
         "tags": [
           "diner"
         ]
