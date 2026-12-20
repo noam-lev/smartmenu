@@ -1799,6 +1799,20 @@
             ],
             "title": "Social Links"
           },
+          "supported_locales": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supported Locales"
+          },
           "timezone": {
             "anyOf": [
               {

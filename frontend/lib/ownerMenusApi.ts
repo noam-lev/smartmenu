@@ -18,6 +18,9 @@ export type OwnerMenuRow = {
 };
 
 export type OwnerMenusList = {
+  /** The restaurant's default language, and every language it operates in (default first). */
+  default_locale: Locale;
+  supported_locales: Locale[];
   restaurant_id: string;
   menus: OwnerMenuRow[];
   /** The plan includes several menus (enterprise). */

@@ -25,7 +25,7 @@ export function getSupportedLocalesFromSettings(
     (isValidLocale(defaultLocale) && defaultLocale) ||
     (typeof fromSettings === "string" && isValidLocale(fromSettings)
       ? fromSettings
-      : "he");
+      : "en");
 
   return [resolved];
 }

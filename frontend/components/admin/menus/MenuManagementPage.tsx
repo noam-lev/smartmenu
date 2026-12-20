@@ -18,7 +18,7 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { ArrowLeft, GripVertical, Lock, MoreHorizontal, Plus } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTenantLocale } from "../../../context/TenantLocaleContext";
 import { useDialogs } from "../../../context/DialogProvider";
 import {
@@ -44,6 +44,7 @@ import {
   listDrafts,
   type DraftSummary,
 } from "../../../lib/onboardingApi";
+import { localeNativeName } from "../../../lib/locales";
 import { tenantHref } from "../../../lib/tenantLocale";
 import type { Locale } from "../../../types/menu";
 import {
@@ -57,7 +58,8 @@ import {
 import Modal from "../../ui/Modal";
 import ScheduleEditor from "./ScheduleEditor";
 
-type Names = { he: string; en: string };
+/** Name per language code (only the restaurant's languages are ever present). */
+type Names = Partial<Record<Locale, string>>;
 type Dialog =
   | { type: "add" }
   | { type: "locked" }
@@ -65,7 +67,7 @@ type Dialog =
   | { type: "rename"; menu: OwnerMenuRow }
   | { type: "duplicate"; menu: OwnerMenuRow };
 
-const EMPTY_NAMES: Names = { he: "", en: "" };
+const EMPTY_NAMES: Names = {};
 
 function errorMessage(error: unknown, locale: Locale): string {
   if (error instanceof OwnerMenuError) {
@@ -111,16 +113,22 @@ function timezoneOptions(current: string): string[] {
   return [...zones].sort((a, b) => a.localeCompare(b));
 }
 
-function namesPayload(names: Names): Partial<Record<Locale, string>> {
+function namesPayload(names: Names, languages: Locale[]): Partial<Record<Locale, string>> {
   const out: Partial<Record<Locale, string>> = {};
-  if (names.he.trim()) out.he = names.he.trim();
-  if (names.en.trim()) out.en = names.en.trim();
+  for (const code of languages) {
+    const value = (names[code] ?? "").trim();
+    if (value) out[code] = value;
+  }
   return out;
 }
 
 export default function MenuManagementPage({ restaurantSlug }: { restaurantSlug: string }) {
-  const { locale } = useTenantLocale();
+  const { locale, applyServerDefaultLocale } = useTenantLocale();
   const { confirm, alert } = useDialogs();
+  const applyDefaultRef = useRef(applyServerDefaultLocale);
+  useEffect(() => {
+    applyDefaultRef.current = applyServerDefaultLocale;
+  }, [applyServerDefaultLocale]);
   const isRtl = isRtlLocale(locale);
   const t = useCallback((key: UiMessageKey) => getUiMessage(key, locale), [locale]);
 
@@ -164,6 +172,10 @@ export default function MenuManagementPage({ restaurantSlug }: { restaurantSlug:
       .then((list) => {
         if (cancelled) return;
         setData(list);
+        applyDefaultRef.current(list.default_locale, {
+          default_locale: list.default_locale,
+          supported_locales: list.supported_locales,
+        });
         setLoadError(false);
         const url = new URL(window.location.href);
         if (url.searchParams.get("add") === "1") {
@@ -201,6 +213,9 @@ export default function MenuManagementPage({ restaurantSlug }: { restaurantSlug:
     }
   };
 
+  // The languages the restaurant operates in (default first) drive every name field.
+  const defaultLanguage: Locale = data?.default_locale ?? locale;
+  const languages: Locale[] = data?.supported_locales?.length ? data.supported_locales : [locale];
   const menus = data?.menus ?? [];
   const unlocked = data?.multi_menu === true;
   const nameOf = (menu: OwnerMenuRow) =>
@@ -224,18 +239,20 @@ export default function MenuManagementPage({ restaurantSlug }: { restaurantSlug:
   };
 
   const openRename = (menu: OwnerMenuRow) => {
-    setNames({
-      he: (menu.translations?.he as { name?: string } | undefined)?.name ?? "",
-      en: (menu.translations?.en as { name?: string } | undefined)?.name ?? "",
-    });
+    const current: Names = {};
+    for (const code of languages) {
+      const value = (menu.translations?.[code] as { name?: string } | undefined)?.name;
+      current[code] = value ?? (code === defaultLanguage ? menu.name : "");
+    }
+    setNames(current);
     setDialog({ type: "rename", menu });
     setOpenActions(null);
   };
 
   const submitDialog = () => {
     if (!dialog || dialog.type === "locked" || dialog.type === "hours") return;
-    const payload = namesPayload(names);
-    if (dialog.type !== "duplicate" && Object.keys(payload).length === 0) {
+    const payload = namesPayload(names, languages);
+    if (dialog.type !== "duplicate" && !payload[defaultLanguage]) {
       void alert({
         title: getUiMessage("dialogErrorTitle", locale),
         message: t("ownerMenusErrorNameRequired"),
@@ -266,7 +283,7 @@ export default function MenuManagementPage({ restaurantSlug }: { restaurantSlug:
   // Add a menu by photographing it: a wizard draft is created for this restaurant, and the
   // wizard (scan, review, publish) takes over.
   const addFromPhoto = () => {
-    const name = names.he.trim() || names.en.trim();
+    const name = (names[defaultLanguage] ?? "").trim();
     if (!name) {
       void alert({
         title: getUiMessage("dialogErrorTitle", locale),
@@ -332,7 +349,7 @@ export default function MenuManagementPage({ restaurantSlug }: { restaurantSlug:
     } catch (error) {
       await alert({
         title: getUiMessage("dialogErrorTitle", locale),
-        message: onboardingErrorMessage(error, locale),
+        message: onboardingErrorMessage(error, uiDictionaryLocale(locale)),
       });
     } finally {
       setBusy(false);
@@ -624,26 +641,25 @@ export default function MenuManagementPage({ restaurantSlug }: { restaurantSlug:
               {dialog.type === "duplicate" ? (
                 <p className="mt-1 text-sm text-zinc-500">{t("ownerMenusDuplicateHint")}</p>
               ) : null}
-              <label className="mt-4 block text-sm font-medium text-zinc-700">
-                {t("ownerMenusNameHe")}
-                <input
-                  value={names.he}
-                  onChange={(event) => setNames({ ...names, he: event.target.value })}
-                  dir="rtl"
-                  maxLength={80}
-                  className="mt-1 block min-h-[44px] w-full rounded-xl border border-zinc-300 px-3 text-base"
-                />
-              </label>
-              <label className="mt-3 block text-sm font-medium text-zinc-700">
-                {t("ownerMenusNameEn")}
-                <input
-                  value={names.en}
-                  onChange={(event) => setNames({ ...names, en: event.target.value })}
-                  dir="ltr"
-                  maxLength={80}
-                  className="mt-1 block min-h-[44px] w-full rounded-xl border border-zinc-300 px-3 text-base"
-                />
-              </label>
+              {languages.map((code, index) => (
+                <label
+                  key={code}
+                  className={`${index === 0 ? "mt-4" : "mt-3"} block text-sm font-medium text-zinc-700`}
+                >
+                  {getUiTemplate(
+                    code === defaultLanguage ? "ownerMenusNameIn" : "ownerMenusNameInOptional",
+                    locale,
+                    { language: localeNativeName(code) },
+                  )}
+                  <input
+                    value={names[code] ?? ""}
+                    onChange={(event) => setNames({ ...names, [code]: event.target.value })}
+                    dir={isRtlLocale(code) ? "rtl" : "ltr"}
+                    maxLength={80}
+                    className="mt-1 block min-h-[44px] w-full rounded-xl border border-zinc-300 px-3 text-base"
+                  />
+                </label>
+              ))}
 
               {dialog.type === "add" ? (
                 <fieldset className="mt-4">

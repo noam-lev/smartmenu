@@ -19,7 +19,12 @@ from db.repository import MenuRepository
 from db.stores.accounts import AccountStore
 from db.stores.menus import MenuStore
 from db.stores.plan_limits import PlanLimitsStore
-from core.locales import SUPPORTED_LOCALES
+from core.locales import (
+    SUPPORTED_LOCALES,
+    LanguageLimitError,
+    clean_locale_list,
+    max_languages_for_tier,
+)
 from core.features import DEFAULT_PLAN_TIER, effective_limit
 from core.social_links import SOCIAL_PLATFORMS, SocialLinksValidationError
 from core.exceptions import MenuNotFoundError
@@ -245,6 +250,7 @@ class RestaurantPatchPayload(BaseModel):
     qr_logo_url: str | None = None
     social_links: dict[str, str | None] | None = None
     default_locale: str | None = None
+    supported_locales: list[str] | None = None
     timezone: str | None = None  # IANA name, e.g. "Asia/Jerusalem"; null resets to the default
 
     @field_validator("timezone")
@@ -266,6 +272,16 @@ class RestaurantPatchPayload(BaseModel):
         if low not in _ALLOWED_RESTAURANT_LOCALES:
             raise ValueError("default_locale is not a supported language.")
         return low
+
+    @field_validator("supported_locales")
+    @classmethod
+    def validate_supported_locales(cls, value: list[str] | None) -> list[str] | None:
+        if value is None:
+            return None
+        cleaned = clean_locale_list(value)
+        if not cleaned or len(cleaned) != len({str(v).strip().lower() for v in value}):
+            raise ValueError("supported_locales must be a non-empty list of supported languages.")
+        return cleaned
 
     @field_validator("banner_url", "qr_logo_url", mode="before")
     @classmethod
@@ -584,6 +600,12 @@ async def patch_restaurant(
     social_links = patch_fields.get("social_links", ...)
     default_locale = patch_fields.get("default_locale", ...)
     timezone = patch_fields.get("timezone", ...)
+    supported_locales = patch_fields.get("supported_locales", ...)
+    max_languages = (
+        None
+        if access.get("role") == "superadmin"
+        else max_languages_for_tier(str(access.get("plan_tier") or DEFAULT_PLAN_TIER))
+    )
     try:
         updated = await db.patch_restaurant_settings(
             access["restaurant_id"],
@@ -592,7 +614,14 @@ async def patch_restaurant(
             social_links=social_links,
             default_locale=default_locale,
             timezone=timezone,
+            supported_locales=supported_locales,
+            max_languages=max_languages,
         )
+    except LanguageLimitError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"code": "languages_limit", "message": str(exc), "limit": exc.limit},
+        ) from exc
     except SocialLinksValidationError as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

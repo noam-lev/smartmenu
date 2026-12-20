@@ -101,7 +101,10 @@ async def list_menus(
 ) -> dict[str, object]:
     rows = await menus.list_menus(access["restaurant_id"])
     max_menus = _max_menus(access)
+    default_locale, locales = await menus.get_languages(access["restaurant_id"])
     return {
+        "default_locale": default_locale,
+        "supported_locales": locales,
         "restaurant_id": access["restaurant_id"],
         "menus": rows,
         "multi_menu": not _locked(access),

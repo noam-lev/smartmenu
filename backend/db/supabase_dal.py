@@ -190,6 +190,8 @@ class SupabaseDAL(Store, MenuRepository):
         social_links: dict[str, object] | None | object = ...,
         default_locale: str | None | object = ...,
         timezone: str | None | object = ...,
+        supported_locales: list[str] | None | object = ...,
+        max_languages: int | None = None,
     ) -> dict[str, Any] | None:
         return await self._restaurants.patch_settings(
             restaurant_id,
@@ -198,4 +200,6 @@ class SupabaseDAL(Store, MenuRepository):
             social_links=social_links,
             default_locale=default_locale,
             timezone=timezone,
+            supported_locales=supported_locales,
+            max_languages=max_languages,
         )
