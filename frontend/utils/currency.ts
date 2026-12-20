@@ -1,4 +1,15 @@
-import { isCurrencyCode } from "../lib/currencies";
+let knownCodes: ReadonlySet<string> | null = null;
+/** Any real ISO currency formats, even one outside the restaurant picker's short list. */
+function isKnownCurrency(code: string): boolean {
+  if (!knownCodes) {
+    try {
+      knownCodes = new Set(Intl.supportedValuesOf("currency"));
+    } catch {
+      knownCodes = new Set();
+    }
+  }
+  return knownCodes.size === 0 ? /^[A-Z]{3}$/.test(code) : knownCodes.has(code);
+}
 
 /**
  * A price in the restaurant's currency, written the way the display language writes it
@@ -8,7 +19,7 @@ import { isCurrencyCode } from "../lib/currencies";
 export function formatCurrency(amount: number, currencyCode = "USD", locale = "en"): string {
   const code = currencyCode.toUpperCase();
   const rounded = Math.round(amount * 100) / 100;
-  if (!isCurrencyCode(code)) {
+  if (!isKnownCurrency(code)) {
     return `${Number.isInteger(rounded) ? rounded : rounded.toFixed(2)} ${code}`;
   }
   try {

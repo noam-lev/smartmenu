@@ -1,4 +1,6 @@
-"""Currencies a restaurant can price in: the active ISO 4217 codes (single source of truth).
+"""Currencies a restaurant can price in: a short closed list: the main currencies where our 15 languages are spoken, plus ILS (single source of truth).
+To offer another currency, add its ISO 4217 code here and in the frontend list. A restaurant that already has a
+currency outside the list keeps it and it still displays correctly; it just is not offered in the pickers.
 
 The frontend mirrors this list in `frontend/lib/currencies.ts`; a test keeps them identical.
 A currency is a setting of the restaurant, independent of the menu language.
@@ -10,13 +12,8 @@ from typing import Final
 
 CURRENCIES: Final[tuple[str, ...]] = tuple(
     """
-    AED AFN ALL AMD ANG AOA ARS AUD AWG AZN BAM BBD BDT BGN BHD BIF BMD BND BOB BRL BSD BTN BWP BYN
-    BZD CAD CDF CHF CLP CNY COP CRC CUP CVE CZK DJF DKK DOP DZD EGP ERN ETB EUR FJD FKP GBP GEL GHS
-    GIP GMD GNF GTQ GYD HKD HNL HTG HUF IDR ILS INR IQD IRR ISK JMD JOD JPY KES KGS KHR KMF KPW KRW
-    KWD KYD KZT LAK LBP LKR LRD LSL LYD MAD MDL MGA MKD MMK MNT MOP MRU MUR MVR MWK MXN MYR MZN NAD
-    NGN NIO NOK NPR NZD OMR PAB PEN PGK PHP PKR PLN PYG QAR RON RSD RUB RWF SAR SBD SCR SDG SEK SGD
-    SHP SLE SOS SRD SSP STN SYP SZL THB TJS TMT TND TOP TRY TTD TWD TZS UAH UGX USD UYU UZS VES VND
-    VUV WST XAF XCD XOF XPF YER ZAR ZMW ZWL
+    USD EUR GBP ILS CAD AUD NZD CHF MXN ARS COP CLP BRL
+    RUB UAH TRY CNY HKD JPY KRW INR AED SAR EGP
     """.split()
 )
 SUPPORTED_CURRENCIES: Final[frozenset[str]] = frozenset(CURRENCIES)

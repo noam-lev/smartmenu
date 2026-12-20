@@ -1,21 +1,12 @@
 /**
- * The currencies a restaurant can price in: active ISO 4217 codes. Mirrors
- * backend/core/currencies.py; tests/unit/currencies.test.ts keeps them identical.
+ * The currencies a restaurant can price in: a short closed list (main currencies of the countries where our 15 languages are spoken, plus ILS). Mirrors
+ * backend/core/currencies.py. A restaurant with a currency outside it still displays correctly (Intl handles any ISO code).
+ *  tests/unit/currencies.test.ts keeps them identical.
  */
 export const CURRENCY_CODES = [
-  "AED", "AFN", "ALL", "AMD", "ANG", "AOA", "ARS", "AUD", "AWG", "AZN", "BAM", "BBD",
-  "BDT", "BGN", "BHD", "BIF", "BMD", "BND", "BOB", "BRL", "BSD", "BTN", "BWP", "BYN",
-  "BZD", "CAD", "CDF", "CHF", "CLP", "CNY", "COP", "CRC", "CUP", "CVE", "CZK", "DJF",
-  "DKK", "DOP", "DZD", "EGP", "ERN", "ETB", "EUR", "FJD", "FKP", "GBP", "GEL", "GHS",
-  "GIP", "GMD", "GNF", "GTQ", "GYD", "HKD", "HNL", "HTG", "HUF", "IDR", "ILS", "INR",
-  "IQD", "IRR", "ISK", "JMD", "JOD", "JPY", "KES", "KGS", "KHR", "KMF", "KPW", "KRW",
-  "KWD", "KYD", "KZT", "LAK", "LBP", "LKR", "LRD", "LSL", "LYD", "MAD", "MDL", "MGA",
-  "MKD", "MMK", "MNT", "MOP", "MRU", "MUR", "MVR", "MWK", "MXN", "MYR", "MZN", "NAD",
-  "NGN", "NIO", "NOK", "NPR", "NZD", "OMR", "PAB", "PEN", "PGK", "PHP", "PKR", "PLN",
-  "PYG", "QAR", "RON", "RSD", "RUB", "RWF", "SAR", "SBD", "SCR", "SDG", "SEK", "SGD",
-  "SHP", "SLE", "SOS", "SRD", "SSP", "STN", "SYP", "SZL", "THB", "TJS", "TMT", "TND",
-  "TOP", "TRY", "TTD", "TWD", "TZS", "UAH", "UGX", "USD", "UYU", "UZS", "VES", "VND",
-  "VUV", "WST", "XAF", "XCD", "XOF", "XPF", "YER", "ZAR", "ZMW", "ZWL",
+  "USD", "EUR", "GBP", "ILS", "CAD", "AUD", "NZD", "CHF",
+  "MXN", "ARS", "COP", "CLP", "BRL", "RUB", "UAH", "TRY",
+  "CNY", "HKD", "JPY", "KRW", "INR", "AED", "SAR", "EGP",
 ] as const;
 
 export type CurrencyCode = (typeof CURRENCY_CODES)[number];
@@ -49,7 +40,7 @@ export function currencySymbol(code: string, locale = "en"): string {
 }
 
 /** Currency per country (region subtag of a browser language, or an IANA timezone's country). */
-const REGION_CURRENCY: Record<string, CurrencyCode> = {
+const REGION_CURRENCY: Record<string, string> = {
   IL: "ILS", US: "USD", CA: "CAD", GB: "GBP", AU: "AUD", NZ: "NZD", JP: "JPY", CN: "CNY", HK: "HKD",
   TW: "TWD", KR: "KRW", IN: "INR", SG: "SGD", MY: "MYR", TH: "THB", VN: "VND", ID: "IDR", PH: "PHP",
   PK: "PKR", BD: "BDT", LK: "LKR", NP: "NPR", AE: "AED", SA: "SAR", QA: "QAR", KW: "KWD", BH: "BHD",
@@ -86,9 +77,17 @@ export function suggestCurrency(
 ): CurrencyCode {
   for (const tag of languages) {
     const region = tag.split("-").find((part, i) => i > 0 && /^[A-Za-z]{2}$/.test(part))?.toUpperCase();
-    if (region && REGION_CURRENCY[region]) return REGION_CURRENCY[region];
+    const code = region ? REGION_CURRENCY[region] : undefined;
+    if (code && isCurrencyCode(code)) return code;
   }
   const tzRegion = timeZone ? TIMEZONE_REGION[timeZone] : undefined;
-  if (tzRegion && REGION_CURRENCY[tzRegion]) return REGION_CURRENCY[tzRegion];
+  const tzCode = tzRegion ? REGION_CURRENCY[tzRegion] : undefined;
+  if (tzCode && isCurrencyCode(tzCode)) return tzCode;
   return "USD";
+}
+
+/** The picker's options: the closed list, plus the restaurant's current currency when it is not on it. */
+export function currencyOptions(current?: string | null): string[] {
+  const code = (current ?? "").toUpperCase();
+  return code && !isCurrencyCode(code) ? [code, ...CURRENCY_CODES] : [...CURRENCY_CODES];
 }

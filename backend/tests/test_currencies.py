@@ -9,8 +9,8 @@ def _settings(fake_db, rid="rest-A"):
 
 
 def test_list_is_the_iso_set() -> None:
-    assert len(CURRENCIES) == len(SUPPORTED_CURRENCIES) > 140
-    assert {"ILS", "USD", "EUR", "JPY", "HUF", "AED", "BRL"} <= SUPPORTED_CURRENCIES
+    assert len(CURRENCIES) == len(SUPPORTED_CURRENCIES) == 24
+    assert {"ILS", "USD", "EUR", "JPY", "AED", "BRL"} <= SUPPORTED_CURRENCIES
     assert DEFAULT_CURRENCY in SUPPORTED_CURRENCIES
     assert all(len(c) == 3 and c.isupper() for c in CURRENCIES)
 

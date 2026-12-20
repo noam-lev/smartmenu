@@ -1,6 +1,6 @@
 "use client";
 
-import { CURRENCY_CODES, currencyLabel } from "../../../../../lib/currencies";
+import { currencyLabel, currencyOptions } from "../../../../../lib/currencies";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
@@ -247,7 +247,7 @@ function OverviewSection({
                 setForm((f) => ({ ...f, currency: e.target.value }))
               }
             >
-              {CURRENCY_CODES.map((c) => (
+              {currencyOptions(restaurant.currency).map((c) => (
                 <option key={c} value={c}>
                   {currencyLabel(c)}
                 </option>

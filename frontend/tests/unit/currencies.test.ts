@@ -9,7 +9,7 @@ describe("currency list", () => {
     const body = src.slice(src.indexOf("tuple("));
     const backend = [...body.matchAll(/\b[A-Z]{3}\b/g)].map((x) => x[0]);
     expect([...CURRENCY_CODES].sort()).toEqual([...new Set(backend)].sort());
-    expect(CURRENCY_CODES.length).toBeGreaterThan(100);
+    expect(CURRENCY_CODES.length).toBe(24);
   });
 
   it("validates codes", () => {
@@ -21,5 +21,15 @@ describe("currency list", () => {
     expect(suggestCurrency(["en-GB"], "Europe/London")).toBe("GBP");
     expect(suggestCurrency(["he-IL"], "Asia/Jerusalem")).toBe("ILS");
     expect(suggestCurrency(["xx"], "Nowhere/Land")).toBe("USD");
+  });
+});
+
+describe("currency outside the list", () => {
+  it("is still offered and formatted for an existing restaurant", async () => {
+    const { currencyOptions } = await import("../../lib/currencies");
+    const { formatCurrency } = await import("../../utils/currency");
+    expect(currencyOptions("HUF")[0]).toBe("HUF");
+    expect(currencyOptions("usd")).not.toContain("usd");
+    expect(formatCurrency(1500, "HUF", "en")).toContain("1,500");
   });
 });

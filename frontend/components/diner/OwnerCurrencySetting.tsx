@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import type { Locale } from "../../types/menu";
-import { CURRENCY_CODES, currencyLabel } from "../../lib/currencies";
+import { currencyLabel, currencyOptions } from "../../lib/currencies";
 import { updateRestaurantCurrency } from "../../lib/menuApi";
 import { getUiMessage } from "../../utils/i18n";
 
@@ -49,7 +49,7 @@ export default function OwnerCurrencySetting({ locale, restaurantSlug, currency,
         disabled={isSaving}
         className="w-full rounded-xl border border-zinc-300 bg-white px-3 py-2.5 text-sm text-zinc-900 shadow-sm focus:border-zinc-500 focus:outline-none focus:ring-1 focus:ring-zinc-500"
       >
-        {CURRENCY_CODES.map((code) => (
+        {currencyOptions(currency).map((code) => (
           <option key={code} value={code}>
             {currencyLabel(code, locale)}
           </option>
