@@ -331,7 +331,7 @@ export function TafritoLandingPage({ initialLocale }: { initialLocale: LandingLo
     router.push(`/${next}`);
   };
   const [leadOpen, setLeadOpen] = useState(false);
-  const [yearly, setYearly] = useState(false);
+  const [yearlyByPlan, setYearlyByPlan] = useState<Record<string, boolean>>({});
   const [leadSource, setLeadSource] = useState<LeadSource>("general");
   const openLead = (source: LeadSource) => {
     setLeadSource(source);
@@ -998,19 +998,7 @@ export function TafritoLandingPage({ initialLocale }: { initialLocale: LandingLo
               <h2 className="mb-6 text-4xl font-black leading-tight text-espresso md:text-5xl">
                 {t.pricingTitle}
               </h2>
-              <p className="mx-auto mb-8 max-w-2xl text-lg leading-snug text-warm-brown">{t.pricingSub}</p>
-
-              <div className="mb-20 flex items-center justify-center gap-3" role="group" aria-label={t.billingYearly}>
-                <div className="inline-flex rounded-sm border border-espresso/15 bg-parchment/40 p-1 text-sm font-semibold">
-                  <button type="button" aria-pressed={!yearly} onClick={() => setYearly(false)} className={`cursor-pointer rounded-sm px-4 py-1.5 transition ${!yearly ? "bg-espresso text-kraft" : "text-warm-brown"}`}>
-                    {t.billingMonthly}
-                  </button>
-                  <button type="button" aria-pressed={yearly} onClick={() => setYearly(true)} className={`cursor-pointer rounded-sm px-4 py-1.5 transition ${yearly ? "bg-espresso text-kraft" : "text-warm-brown"}`}>
-                    {t.billingYearly}
-                  </button>
-                </div>
-                <span className="text-xs font-bold text-fresh-green">{t.billingSave}</span>
-              </div>
+              <p className="mx-auto mb-16 max-w-2xl text-lg leading-snug text-warm-brown">{t.pricingSub}</p>
 
               <div className="relative pt-10 sm:pt-12 md:pt-8">
                 <div
@@ -1039,10 +1027,20 @@ export function TafritoLandingPage({ initialLocale }: { initialLocale: LandingLo
                   )}
                   <h3 className="text-2xl font-bold text-espresso">{t[plan.nameKey]}</h3>
                   <p className="mt-1 mb-8 font-mono text-xs text-warm-brown/70">{t[plan.noteKey]}</p>
-                  <div className="mb-8">
-                    <span className="text-4xl font-black text-espresso">{yearly ? yearlyPrice(t[plan.priceKey]) : t[plan.priceKey]}</span>
-                    <span className="ms-1 text-sm text-warm-brown/60">{yearly ? t.planPeriodYear : t[plan.periodKey]}</span>
-                    {yearly ? <p className="mt-1 text-xs font-semibold text-fresh-green">{t.planYearlyNote}</p> : null}
+                  {(
+                    <div className="mb-5 inline-flex self-start rounded-sm border border-espresso/15 bg-kraft/60 p-0.5 text-xs font-semibold" role="group" aria-label={t.billingYearly}>
+                      <button type="button" aria-pressed={!yearlyByPlan[plan.key]} onClick={() => setYearlyByPlan((v) => ({ ...v, [plan.key]: false }))} className={`cursor-pointer rounded-sm px-3 py-1 transition ${!yearlyByPlan[plan.key] ? "bg-espresso text-kraft" : "text-warm-brown"}`}>
+                        {t.billingMonthly}
+                      </button>
+                      <button type="button" aria-pressed={!!yearlyByPlan[plan.key]} onClick={() => setYearlyByPlan((v) => ({ ...v, [plan.key]: true }))} className={`cursor-pointer rounded-sm px-3 py-1 transition ${yearlyByPlan[plan.key] ? "bg-espresso text-kraft" : "text-warm-brown"}`}>
+                        {t.billingYearly}
+                      </button>
+                    </div>
+                  )}
+                  <div className="mb-8 min-h-[4.75rem]">
+                    <span className="text-4xl font-black text-espresso">{yearlyByPlan[plan.key] ? yearlyPrice(t[plan.priceKey]) : t[plan.priceKey]}</span>
+                    <span className="ms-1 text-sm text-warm-brown/60">{yearlyByPlan[plan.key] ? t.planPeriodYear : t[plan.periodKey]}</span>
+                    {yearlyByPlan[plan.key] ? <p className="mt-1 text-xs font-semibold text-fresh-green">{t.billingSave} · {t.planYearlyNote}</p> : null}
                   </div>
                   <ul className="mb-10 flex-1 space-y-4 border-t border-dashed border-espresso/10 pt-8">
                     {t[plan.featuresKey].map((feat) => (
