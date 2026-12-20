@@ -11,7 +11,6 @@ import { getUiMessage, localeFlagSrc, otherLocale } from "../../utils/i18n";
 import { HeroMagicDemo } from "./HeroMagicDemo";
 import { LeadCaptureDialog } from "./LeadCaptureDialog";
 import type { LeadSource } from "@/lib/marketingApi";
-import { LandingLoginDialog } from "./LandingLoginDialog";
 import { WhatsAppFloatingButton } from "./WhatsAppFloatingButton";
 import { LandingFaq } from "./LandingFaq";
 import { useAuthUser } from "../../hooks/useAuthUser";
@@ -338,7 +337,6 @@ export function TafritoLandingPage({ initialLocale }: { initialLocale: LandingLo
     setLeadSource(source);
     setLeadOpen(true);
   };
-  const [loginOpen, setLoginOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const { userId, isLoading: authLoading } = useAuthUser();
   const [headerBlend, setHeaderBlend] = useState(0);
@@ -390,7 +388,7 @@ export function TafritoLandingPage({ initialLocale }: { initialLocale: LandingLo
       }
       return;
     }
-    setLoginOpen(true);
+    window.location.assign(`/start?mode=login&lang=${locale}`);
   }
 
   const authNavLabel = isLoggedIn ? t.navLogout : t.navLogin;
@@ -576,7 +574,6 @@ export function TafritoLandingPage({ initialLocale }: { initialLocale: LandingLo
   return (
     <div dir={dir} lang={locale} className="min-h-screen bg-kraft font-sans tracking-tight leading-snug text-warm-brown selection:bg-fresh-green/10">
       <LeadCaptureDialog open={leadOpen} onClose={() => setLeadOpen(false)} locale={locale} source={leadSource} />
-      <LandingLoginDialog open={loginOpen} onClose={() => setLoginOpen(false)} locale={locale} />
       <WhatsAppFloatingButton locale={locale} />
 
       <header
