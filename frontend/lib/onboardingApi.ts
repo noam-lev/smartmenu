@@ -2,7 +2,44 @@ import { createClient } from "../utils/supabase/client";
 import { API_BASE_URL } from "./apiBase";
 import { START_TEXT } from "./startI18n";
 import type { StartLang } from "./startLang";
-import type { ParsedMenu } from "./superadminApi";
+import type { Locale } from "../types/menu";
+
+/** A translated name/description of one language. */
+export type DraftText = { name: string; description?: string | null };
+
+/** The wizard's menu: the source language on `name`/`description`, other languages in `translations`. */
+export type DraftItem = {
+  name: string;
+  description: string | null;
+  base_price: number;
+  image_url?: string | null;
+  translations: Partial<Record<Locale, DraftText>>;
+};
+export type DraftCategory = {
+  name: string;
+  translations: Partial<Record<Locale, DraftText>>;
+  items: DraftItem[];
+};
+export type DraftMenu = {
+  categories: DraftCategory[];
+  banner_image_url?: string | null;
+};
+
+/** The source language first, then every language that has translated text. */
+export function menuLanguages(menu: DraftMenu | null | undefined, source: Locale): Locale[] {
+  const found: Locale[] = [];
+  for (const cat of menu?.categories ?? []) {
+    const groups = [cat.translations, ...cat.items.map((i) => i.translations)];
+    for (const group of groups) {
+      for (const [code, text] of Object.entries(group ?? {}) as [Locale, DraftText | undefined][]) {
+        if (code !== source && !found.includes(code) && (text?.name?.trim() || text?.description?.trim())) {
+          found.push(code);
+        }
+      }
+    }
+  }
+  return [source, ...found];
+}
 
 export type DraftStatus = "details" | "uploaded" | "parsing" | "parsed" | "failed" | "published";
 
@@ -10,11 +47,11 @@ export type Draft = {
   id: string;
   restaurant_name: string;
   slug: string;
-  default_locale: "he" | "en";
+  default_locale: Locale;
   currency: string;
   status: DraftStatus;
   image_urls: string[];
-  parsed_menu: ParsedMenu | null;
+  parsed_menu: DraftMenu | null;
   error: string | null;
   /** Set when the draft adds a menu to an existing restaurant instead of creating one. */
   target_restaurant_id?: string | null;
@@ -109,7 +146,7 @@ export const createAddMenuDraft = (restaurantSlug: string, menuName: string) =>
     method: "POST",
     body: JSON.stringify({ restaurant_slug: restaurantSlug, menu_name: menuName }),
   });
-export const patchDraft = (id: string, body: Partial<Pick<Draft, "restaurant_name" | "slug" | "default_locale" | "currency">> & { parsed_menu?: ParsedMenu }) =>
+export const patchDraft = (id: string, body: Partial<Pick<Draft, "restaurant_name" | "slug" | "default_locale" | "currency">> & { parsed_menu?: DraftMenu }) =>
   call<Draft>(`/drafts/${id}`, { method: "PATCH", body: JSON.stringify(body) });
 export function uploadDraftImages(id: string, files: File[]) {
   const form = new FormData();
@@ -126,8 +163,8 @@ export const startParse = (id: string) =>
   call<Draft>(`/drafts/${id}/parse`, { method: "POST", body: JSON.stringify({}) });
 /** Discard an unfinished draft. Only its owner can; published drafts are kept. */
 export const deleteDraft = (id: string) => call<void>(`/drafts/${id}`, { method: "DELETE" });
-export const translateDraft = (id: string) =>
-  call<Draft>(`/drafts/${id}/translate`, { method: "POST" });
+export const translateDraft = (id: string, targetLocale: Locale) =>
+  call<Draft>(`/drafts/${id}/translate`, { method: "POST", body: JSON.stringify({ target_locale: targetLocale }) });
 
 export const publishDraft = (id: string) =>
   call<PublishResult>(`/drafts/${id}/publish`, { method: "POST" });
