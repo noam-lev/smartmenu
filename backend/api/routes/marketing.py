@@ -5,13 +5,14 @@ from __future__ import annotations
 import logging
 import time
 from datetime import datetime, timezone
-from typing import Any, Literal
+from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request, status
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 from api.dependencies import get_supabase_client
 from core.config import get_settings
+from core.locales import FALLBACK_LOCALE, is_supported_locale
 from services.lead_notification import send_lead_notification, send_welcome_email_safe
 
 logger = logging.getLogger(__name__)
@@ -71,7 +72,13 @@ class LeadSubmissionBody(BaseModel):
     restaurant: str = Field(min_length=1, max_length=120)
     email: EmailStr
     phone: str = Field(default="", max_length=40)
-    locale: Literal["he", "en"] = "he"
+    # Any supported language; an unknown code falls back to English instead of rejecting the lead.
+    locale: str = "he"
+
+    @field_validator("locale", mode="before")
+    @classmethod
+    def _known_locale(cls, value: object) -> str:
+        return str(value).strip().lower() if is_supported_locale(value) else FALLBACK_LOCALE
 
 
 @router.post("/leads", status_code=status.HTTP_201_CREATED)

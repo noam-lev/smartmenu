@@ -9,14 +9,14 @@ from db.stores.base import Store
 
 class LifecycleStore(Store):
     async def open_trials(self) -> list[dict[str, Any]]:
-        """Free-plan subscriptions still in trialing/grace, each with its restaurant."""
+        """Free-plan subscriptions in trialing/grace/expired, each with its restaurant."""
         return await self._run(self._open_trials_sync)
 
     def _open_trials_sync(self) -> list[dict[str, Any]]:
         subs = (
             self._client.table("subscriptions")
             .select("id,restaurant_id,status,current_period_end,lifecycle_notice")
-            .in_("status", ["trialing", "grace"])
+            .in_("status", ["trialing", "grace", "expired"])
             .eq("plan_tier", "free")
             .execute()
             .data
@@ -83,3 +83,7 @@ class LifecycleStore(Store):
         await self._run(
             lambda: self._client.table("restaurants").update({"is_active": active}).eq("id", restaurant_id).execute()
         )
+
+    async def delete_restaurant(self, restaurant_id: str) -> None:
+        """Permanent delete. Child tables cascade on restaurant_id. Only the purge step calls this."""
+        await self._run(lambda: self._client.table("restaurants").delete().eq("id", restaurant_id).execute())
