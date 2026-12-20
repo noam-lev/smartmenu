@@ -26,13 +26,26 @@ function authMessage(err: { message?: string } | null, t: StartText): string {
 }
 
 /** Sign-in / sign-up for owners: Google, email link + 6-digit code, or email + password. */
-export default function AuthPanel({ nextPath, lang }: { nextPath: string; lang: StartLang }) {
+export type AuthIntent = "signup" | "login";
+
+export default function AuthPanel({
+  nextPath,
+  lang,
+  intent,
+  onIntentChange,
+}: {
+  nextPath: string;
+  lang: StartLang;
+  intent: AuthIntent;
+  onIntentChange: (intent: AuthIntent) => void;
+}) {
   const t = START_TEXT[lang];
   const supabase = createClient();
   const [mode, setMode] = useState<Mode>("link");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [isSignup, setIsSignup] = useState(false);
+  const isSignup = intent === "signup";
+  const [notice, setNotice] = useState<string | null>(null);
   const [sent, setSent] = useState<"link" | "signup" | "reset" | null>(null);
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
@@ -52,7 +65,8 @@ export default function AuthPanel({ nextPath, lang }: { nextPath: string; lang: 
     // Keep the spinner up when a successful sign-in is about to navigate away.
     if (err || !navigating.current) setBusy(false);
     if (needsCaptcha) setCaptchaReset((n) => n + 1);
-    if (err) setError(authMessage(err, t));
+    if (err?.message === "account_exists") setError(null);
+    else if (err) setError(authMessage(err, t));
     else after?.();
   }
 
@@ -97,7 +111,21 @@ export default function AuthPanel({ nextPath, lang }: { nextPath: string; lang: 
     e.preventDefault();
     if (isSignup) {
       void run(
-        () => supabase.auth.signUp({ email, password, options: { emailRedirectTo: redirectTo, ...captchaOpts } }),
+        async () => {
+          const { data, error: err } = await supabase.auth.signUp({
+            email,
+            password,
+            options: { emailRedirectTo: redirectTo, ...captchaOpts },
+          });
+          // Supabase hides existing accounts: a user with no identities means the email is taken.
+          if (!err && data.user && (data.user.identities?.length ?? 1) === 0) {
+            onIntentChange("login");
+            setMode("password");
+            setNotice(t.accountExists);
+            return { error: { message: "account_exists" } };
+          }
+          return { error: err };
+        },
         () => setSent("signup"),
       );
     } else {
@@ -161,8 +189,29 @@ export default function AuthPanel({ nextPath, lang }: { nextPath: string; lang: 
     );
   }
 
+  const switchIntent = (next: AuthIntent) => {
+    onIntentChange(next);
+    setError(null);
+    setNotice(null);
+  };
+
   return (
     <div className="space-y-4">
+      <div role="tablist" aria-label={t.authTitle} className="grid grid-cols-2 gap-1 rounded-xl bg-ticket p-1 text-sm font-semibold">
+        {(["signup", "login"] as const).map((i) => (
+          <button
+            key={i}
+            type="button"
+            role="tab"
+            aria-selected={intent === i}
+            onClick={() => switchIntent(i)}
+            className={`rounded-lg py-2 ${intent === i ? "bg-parchment text-espresso shadow-sm" : "text-[#795548]"}`}
+          >
+            {i === "signup" ? t.tabCreate : t.tabLogin}
+          </button>
+        ))}
+      </div>
+      {notice && <p role="status" className="rounded-xl bg-ticket/60 px-3 py-2 text-center text-xs text-espresso">{notice}</p>}
       <button
         type="button"
         onClick={() => void google()}
@@ -180,19 +229,6 @@ export default function AuthPanel({ nextPath, lang }: { nextPath: string; lang: 
       </button>
       <div className="flex items-center gap-3 text-xs text-[#8D6E63]">
         <span className="h-px flex-1 bg-ticket-rule" /> {t.orEmail} <span className="h-px flex-1 bg-ticket-rule" />
-      </div>
-
-      <div className="grid grid-cols-2 gap-1 rounded-xl bg-ticket p-1 text-xs font-medium">
-        {(["link", "password"] as const).map((m) => (
-          <button
-            key={m}
-            type="button"
-            onClick={() => { setMode(m); setError(null); }}
-            className={`rounded-lg py-2 ${mode === m ? "bg-parchment text-espresso shadow-sm" : "text-[#795548]"}`}
-          >
-            {m === "link" ? t.tabLink : t.tabPassword}
-          </button>
-        ))}
       </div>
 
       <form onSubmit={mode === "link" ? sendLink : passwordSubmit} className="space-y-3">
@@ -223,20 +259,27 @@ export default function AuthPanel({ nextPath, lang }: { nextPath: string; lang: 
         <button type="submit" disabled={blocked} className={primary}>
           {busy ? t.oneMoment : mode === "link" ? t.sendLink : isSignup ? t.createAccount : t.signIn}
         </button>
-        {mode === "password" && (
-          <div className="flex justify-between text-xs text-[#795548]">
-            <button type="button" onClick={() => { setIsSignup(!isSignup); setError(null); }} className="underline">
-              {isSignup ? t.haveAccount : t.newAccount}
+        <div className="flex flex-wrap justify-between gap-2 text-xs text-[#795548]">
+          <button type="button" onClick={() => { setMode(mode === "link" ? "password" : "link"); setError(null); }} className="underline">
+            {mode === "link" ? t.usePasswordInstead : t.useLinkInstead}
+          </button>
+          {mode === "password" && !isSignup && (
+            <button type="button" onClick={forgot} className="underline">
+              {t.forgot}
             </button>
-            {!isSignup && (
-              <button type="button" onClick={forgot} className="underline">
-                {t.forgot}
-              </button>
-            )}
-          </div>
-        )}
+          )}
+        </div>
       </form>
       {error && <p className="text-center text-xs text-terracotta">{error}</p>}
+      {mode === "link" && (
+        <p className="text-center text-xs text-[#795548]">{isSignup ? t.newHereNote : t.loginNoAccountNote}</p>
+      )}
+      {!isSignup && error === t.authInvalidLogin && (
+        <p className="text-center text-xs text-[#795548]">
+          {t.noAccountYet}{" "}
+          <button type="button" onClick={() => switchIntent("signup")} className="font-semibold underline">{t.switchToCreate}</button>
+        </p>
+      )}
     </div>
   );
 }
