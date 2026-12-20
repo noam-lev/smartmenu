@@ -228,6 +228,13 @@ function positionPhoneLayer(phoneLayer: HTMLElement, x: number, y: number, scale
   phoneLayer.classList.add("is-ready");
 }
 
+/** Yearly price = 10 months of the monthly price (2 months free). */
+function yearlyPrice(monthly: string) {
+  const amount = Number(monthly.replace(/[^0-9.]/g, ""));
+  const symbol = monthly.replace(/[0-9.,\s]/g, "");
+  return `${symbol}${Math.round(amount * 10)}`;
+}
+
 const PLANS = [
   { key: "starter", nameKey: "planStarterName" as const, priceKey: "planStarterPrice" as const, periodKey: "planStarterPeriod" as const, noteKey: "planStarterNote" as const, featuresKey: "planStarterFeatures" as const, popular: false },
   { key: "pro", nameKey: "planProName" as const, priceKey: "planProPrice" as const, periodKey: "planProPeriod" as const, noteKey: "planProNote" as const, featuresKey: "planProFeatures" as const, popular: true },
@@ -324,6 +331,7 @@ export function TafritoLandingPage({ initialLocale }: { initialLocale: LandingLo
     router.push(`/${next}`);
   };
   const [leadOpen, setLeadOpen] = useState(false);
+  const [yearly, setYearly] = useState(false);
   const [leadSource, setLeadSource] = useState<LeadSource>("general");
   const openLead = (source: LeadSource) => {
     setLeadSource(source);
@@ -990,7 +998,19 @@ export function TafritoLandingPage({ initialLocale }: { initialLocale: LandingLo
               <h2 className="mb-6 text-4xl font-black leading-tight text-espresso md:text-5xl">
                 {t.pricingTitle}
               </h2>
-              <p className="mx-auto mb-16 max-w-2xl text-lg leading-snug text-warm-brown">{t.pricingSub}</p>
+              <p className="mx-auto mb-8 max-w-2xl text-lg leading-snug text-warm-brown">{t.pricingSub}</p>
+
+              <div className="mb-20 flex items-center justify-center gap-3" role="group" aria-label={t.billingYearly}>
+                <div className="inline-flex rounded-sm border border-espresso/15 bg-parchment/40 p-1 text-sm font-semibold">
+                  <button type="button" aria-pressed={!yearly} onClick={() => setYearly(false)} className={`cursor-pointer rounded-sm px-4 py-1.5 transition ${!yearly ? "bg-espresso text-kraft" : "text-warm-brown"}`}>
+                    {t.billingMonthly}
+                  </button>
+                  <button type="button" aria-pressed={yearly} onClick={() => setYearly(true)} className={`cursor-pointer rounded-sm px-4 py-1.5 transition ${yearly ? "bg-espresso text-kraft" : "text-warm-brown"}`}>
+                    {t.billingYearly}
+                  </button>
+                </div>
+                <span className="text-xs font-bold text-fresh-green">{t.billingSave}</span>
+              </div>
 
               <div className="relative pt-10 sm:pt-12 md:pt-8">
                 <div
@@ -1020,8 +1040,9 @@ export function TafritoLandingPage({ initialLocale }: { initialLocale: LandingLo
                   <h3 className="text-2xl font-bold text-espresso">{t[plan.nameKey]}</h3>
                   <p className="mt-1 mb-8 font-mono text-xs text-warm-brown/70">{t[plan.noteKey]}</p>
                   <div className="mb-8">
-                    <span className="text-4xl font-black text-espresso">{t[plan.priceKey]}</span>
-                    <span className="ms-1 text-sm text-warm-brown/60">{t[plan.periodKey]}</span>
+                    <span className="text-4xl font-black text-espresso">{yearly ? yearlyPrice(t[plan.priceKey]) : t[plan.priceKey]}</span>
+                    <span className="ms-1 text-sm text-warm-brown/60">{yearly ? t.planPeriodYear : t[plan.periodKey]}</span>
+                    {yearly ? <p className="mt-1 text-xs font-semibold text-fresh-green">{t.planYearlyNote}</p> : null}
                   </div>
                   <ul className="mb-10 flex-1 space-y-4 border-t border-dashed border-espresso/10 pt-8">
                     {t[plan.featuresKey].map((feat) => (
