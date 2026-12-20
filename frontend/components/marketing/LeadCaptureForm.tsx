@@ -3,6 +3,7 @@
 import { useState } from "react";
 import type { LandingLocale } from "./landingDictionary";
 import { landingCopy } from "./landingDictionary";
+import Turnstile, { TURNSTILE_SITE_KEY } from "@/components/start/Turnstile";
 import { submitLead, type LeadSource } from "@/lib/marketingApi";
 
 type LeadCaptureFormProps = {
@@ -20,6 +21,9 @@ export function LeadCaptureForm({ locale, source = "general" }: LeadCaptureFormP
   const [done, setDone] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [captcha, setCaptcha] = useState<string | null>(null);
+  const [captchaReset, setCaptchaReset] = useState(0);
+  const needsCaptcha = Boolean(TURNSTILE_SITE_KEY);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -39,6 +43,7 @@ export function LeadCaptureForm({ locale, source = "general" }: LeadCaptureFormP
         locale,
         source,
         message: message.trim() || undefined,
+        turnstile_token: captcha ?? undefined,
       });
       setDone(true);
     } catch (submitError) {
@@ -47,6 +52,7 @@ export function LeadCaptureForm({ locale, source = "general" }: LeadCaptureFormP
           ? submitError.message
           : t.leadError;
       setError(message);
+      if (needsCaptcha) setCaptchaReset((n) => n + 1); // tokens are single-use
     } finally {
       setSubmitting(false);
     }
@@ -128,6 +134,7 @@ export function LeadCaptureForm({ locale, source = "general" }: LeadCaptureFormP
           />
         </label>
       ) : null}
+      <Turnstile onToken={setCaptcha} resetKey={captchaReset} action="lead" />
       {error ? (
         <p className="text-sm leading-snug text-terracotta" role="alert">
           {error}
@@ -135,7 +142,7 @@ export function LeadCaptureForm({ locale, source = "general" }: LeadCaptureFormP
       ) : null}
       <button
         type="submit"
-        disabled={submitting}
+        disabled={submitting || (needsCaptcha && !captcha)}
         className="mt-1 w-full cursor-pointer rounded-sm bg-fresh-green py-3 text-sm font-semibold tracking-tight text-kraft transition hover:bg-fresh-green/90 active:translate-y-px disabled:cursor-not-allowed disabled:opacity-70"
       >
         {submitting ? t.leadSubmitting : t.leadSubmit}
