@@ -13,6 +13,7 @@ from supabase import Client
 from api.dependencies import get_supabase_client
 from core.config import get_settings
 from db.stores.lifecycle import LifecycleStore
+from services.email import Email
 from services.lead_notification import _post_resend
 from services.trial_lifecycle import run_lifecycle
 
@@ -36,7 +37,13 @@ async def run_trial_lifecycle(
     _check_secret(x_cron_secret)
     settings = get_settings()
 
-    def send(to: list[str], subject: str, text: str) -> None:
+    if not settings.lifecycle_enabled:
+        # Dormant until subscription billing exists (see services/trial_lifecycle.py).
+        raise HTTPException(status_code=404, detail="Not found.")
+
+    reply_to = (settings.lead_reply_to_email or "").strip() or None
+
+    def send(to: list[str], mail: Email) -> None:
         if not settings.resend_api_key:
             logger.warning("RESEND_API_KEY not set: lifecycle email not sent")
             return
@@ -45,15 +52,21 @@ async def run_trial_lifecycle(
             {
                 "from": settings.signup_from_email,
                 "to": to,
-                "reply_to": settings.lead_reply_to_email or None,
-                "subject": subject,
-                "text": text,
+                "reply_to": reply_to,
+                "subject": mail.subject,
+                "text": mail.text,
+                "html": mail.html,
             },
         )
 
-    async def send_async(to: list[str], subject: str, text: str) -> None:
-        await asyncio.to_thread(send, to, subject, text)
+    async def send_async(to: list[str], mail: Email) -> None:
+        await asyncio.to_thread(send, to, mail)
 
     return await run_lifecycle(
-        LifecycleStore(client), send_async, datetime.now(UTC), settings.lead_site_url.rstrip("/")
+        LifecycleStore(client),
+        send_async,
+        datetime.now(UTC),
+        settings.lead_site_url.rstrip("/"),
+        reply_to,
+        purge_enabled=settings.lifecycle_purge_enabled,
     )
