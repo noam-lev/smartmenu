@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from core.locales import SUPPORTED_LOCALES
 from models.schemas import (
     MenuSummary,
     CategoryResponse,
@@ -17,7 +18,7 @@ from models.schemas import (
     UpsellRuleResponse,
 )
 
-_ALLOWED_LOCALES = frozenset({"en", "he"})
+_ALLOWED_LOCALES = SUPPORTED_LOCALES
 
 
 def normalize_locale(value: str | None, fallback: str = "en") -> str:

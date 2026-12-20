@@ -1,5 +1,6 @@
 from typing import Any
 
+from core.locales import SUPPORTED_LOCALES
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 
@@ -148,8 +149,8 @@ class CategoryCreateRequest(BaseModel):
     @classmethod
     def normalize_locale(cls, value: str) -> str:
         low = value.strip().lower()
-        if low not in ("en", "he"):
-            raise ValueError("locale must be 'en' or 'he'.")
+        if low not in SUPPORTED_LOCALES:
+            raise ValueError("locale is not a supported language.")
         return low
 
     @field_validator("header_color")
@@ -188,8 +189,8 @@ class CategoryPatchRequest(BaseModel):
         if value is None:
             return None
         low = value.strip().lower()
-        if low not in ("en", "he"):
-            raise ValueError("locale must be 'en' or 'he'.")
+        if low not in SUPPORTED_LOCALES:
+            raise ValueError("locale is not a supported language.")
         return low
 
     @field_validator("header_color")
@@ -229,8 +230,8 @@ class LocalizedNameUpdateRequest(BaseModel):
     @classmethod
     def normalize_locale(cls, value: str) -> str:
         low = value.strip().lower()
-        if low not in ("en", "he"):
-            raise ValueError("locale must be 'en' or 'he'.")
+        if low not in SUPPORTED_LOCALES:
+            raise ValueError("locale is not a supported language.")
         return low
 
 
@@ -252,15 +253,15 @@ class MenuUpdateRequest(BaseModel):
         names: dict[str, str] = {}
         for code, value in (self.translations or {}).items():
             low = str(code).strip().lower()
-            if low not in ("en", "he"):
-                raise ValueError("translations keys must be 'en' or 'he'.")
+            if low not in SUPPORTED_LOCALES:
+                raise ValueError("translations keys must be supported language codes.")
             stripped = str(value or "").strip()
             if stripped:
                 names[low] = stripped
         if self.name is not None:
             low = (self.locale or "").strip().lower()
-            if low not in ("en", "he"):
-                raise ValueError("locale must be 'en' or 'he'.")
+            if low not in SUPPORTED_LOCALES:
+                raise ValueError("locale is not a supported language.")
             stripped = self.name.strip()
             if not stripped:
                 raise ValueError("Name must not be empty.")

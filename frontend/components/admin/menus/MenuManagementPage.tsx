@@ -51,6 +51,7 @@ import {
   getUiMessage,
   getUiTemplate,
   isRtlLocale,
+  uiDictionaryLocale,
   type UiMessageKey,
 } from "../../../utils/i18n";
 import Modal from "../../ui/Modal";
@@ -281,7 +282,7 @@ export default function MenuManagementPage({ restaurantSlug }: { restaurantSlug:
       } catch (error) {
         await alert({
           title: getUiMessage("dialogErrorTitle", locale),
-          message: onboardingErrorMessage(error, locale),
+          message: onboardingErrorMessage(error, uiDictionaryLocale(locale)),
         });
       }
     });

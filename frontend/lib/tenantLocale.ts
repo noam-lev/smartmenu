@@ -1,13 +1,12 @@
 import type { Locale } from "../types/menu";
+import { isLocaleCode } from "./locales";
 import { getSupportedLocalesFromSettings } from "./supportedLocales";
 
 export const LANG_SEARCH_PARAM = "lang";
 export const LOCALE_STORAGE_PREFIX = "smartmenu:locale:";
 
-const VALID_LOCALES = new Set<Locale>(["en", "he"]);
-
 export function isValidLocale(value: string | null | undefined): value is Locale {
-  return typeof value === "string" && VALID_LOCALES.has(value as Locale);
+  return isLocaleCode(value);
 }
 
 export function localeStorageKey(restaurantSlug: string): string {

@@ -1,4 +1,6 @@
-export type Locale = "en" | "he";
+import type { LocaleCode } from "../lib/locales";
+
+export type Locale = LocaleCode;
 
 export type LocalizedFields = Partial<Record<string, string>>;
 

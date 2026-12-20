@@ -1,6 +1,7 @@
 ﻿"use client";
 
 import { useEffect, useRef, useState } from "react";
+import { localeNativeName } from "../lib/locales";
 import type { Locale } from "../types/menu";
 import { getUiMessage, isRtlLocale, localeFlagSrc } from "../utils/i18n";
 
@@ -11,8 +12,19 @@ type LanguageMenuProps = {
   className?: string;
 };
 
-function localeLabelKey(code: Locale): "languageHebrew" | "languageEnglish" {
-  return code === "he" ? "languageHebrew" : "languageEnglish";
+/** Flag for the two original languages; every other language shows its own name. */
+function LocaleBadge({ code }: { code: Locale }) {
+  if (code === "he" || code === "en") {
+    return (
+      <img
+        src={localeFlagSrc[code]}
+        alt=""
+        className="h-4 w-[1.375rem] rounded-[2px] object-cover"
+        aria-hidden
+      />
+    );
+  }
+  return <span className="text-xs font-semibold">{localeNativeName(code)}</span>;
 }
 
 export default function LanguageMenu({
@@ -58,12 +70,7 @@ export default function LanguageMenu({
         aria-label={getUiMessage("selectLanguage", locale)}
         className="inline-flex items-center gap-1 rounded-full border border-zinc-300 bg-white px-3 py-1.5 text-xs font-semibold text-zinc-700 shadow-sm"
       >
-        <img
-          src={localeFlagSrc[locale]}
-          alt=""
-          className="h-4 w-[1.375rem] rounded-[2px] object-cover"
-          aria-hidden
-        />
+        <LocaleBadge code={locale} />
         <span className="text-[10px] text-zinc-500">▾</span>
       </button>
 
@@ -79,18 +86,14 @@ export default function LanguageMenu({
               key={code}
               type="button"
               role="menuitem"
-              aria-label={getUiMessage(localeLabelKey(code), locale)}
+              aria-label={localeNativeName(code)}
               onClick={() => {
                 onLocaleChange(code);
                 setIsOpen(false);
               }}
               className="flex w-full justify-center rounded-lg px-3 py-2 hover:bg-zinc-100"
             >
-              <img
-                src={localeFlagSrc[code]}
-                alt=""
-                className="h-4 w-[1.375rem] rounded-[2px] object-cover"
-              />
+              <LocaleBadge code={code} />
             </button>
           ))}
         </div>
