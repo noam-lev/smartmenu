@@ -1,4 +1,5 @@
 import type { Locale } from "../types/menu";
+import { pickSupportedBrowserLocale } from "./browserLocale";
 import { isLocaleCode } from "./locales";
 import { getSupportedLocalesFromSettings } from "./supportedLocales";
 
@@ -105,6 +106,8 @@ export function resolveTenantLocale(input: {
   storedLang: Locale | null;
   serverDefaultLocale: Locale | null | undefined;
   supportedLocales?: Locale[] | null;
+  /** Browser languages (navigator.languages), used when the visitor has made no choice yet. */
+  browserLocales?: readonly Locale[] | null;
 }): Locale {
   const defaultLocale = isValidLocale(input.serverDefaultLocale)
     ? input.serverDefaultLocale
@@ -117,6 +120,10 @@ export function resolveTenantLocale(input: {
   }
   if (input.storedLang) {
     return clamp(input.storedLang);
+  }
+  const fromBrowser = pickSupportedBrowserLocale(input.browserLocales ?? [], input.supportedLocales);
+  if (fromBrowser) {
+    return fromBrowser;
   }
   if (defaultLocale) {
     return clamp(defaultLocale);

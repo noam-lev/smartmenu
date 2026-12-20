@@ -1,4 +1,5 @@
 import logging
+from typing import Any
 
 from fastapi import APIRouter, Depends, Query
 
@@ -58,6 +59,13 @@ async def get_diner_menu(
 async def get_diner_indexing(
     restaurant_slug: str,
     client: Client = Depends(get_supabase_client),
-) -> dict[str, bool]:
-    """Whether search engines should skip this restaurant (new restaurants for 14 days)."""
-    return {"noindex": await OnboardingStore(client).is_noindex(restaurant_slug)}
+) -> dict[str, Any]:
+    """Whether search engines should skip this restaurant (new restaurants for 14 days), and the
+    languages it works in (hreflang lists only those)."""
+    return await OnboardingStore(client).indexing_info(restaurant_slug)
+
+
+@router.get("/sitemap")
+async def get_diner_sitemap(client: Client = Depends(get_supabase_client)) -> dict[str, list[dict[str, Any]]]:
+    """Restaurants a search engine may index, with their languages (for sitemap.xml)."""
+    return {"restaurants": await OnboardingStore(client).indexable_restaurants()}

@@ -235,10 +235,14 @@ def test_new_restaurant_is_noindex_until_the_window_ends(client, fake_db) -> Non
     client.post(f"/api/onboarding/drafts/{draft_id}/publish", headers=auth(STRANGER))
     row = next(r for r in fake_db.tables["restaurants"] if r["slug"] == "new-cafe")
     row["noindex_until"] = (datetime.now(UTC) + timedelta(days=3)).isoformat()
-    assert client.get("/api/diner/menus/new-cafe/indexing").json() == {"noindex": True}
+    assert client.get("/api/diner/menus/new-cafe/indexing").json()["noindex"] is True
+    assert "new-cafe" not in [r["slug"] for r in client.get("/api/diner/sitemap").json()["restaurants"]]
     row["noindex_until"] = (datetime.now(UTC) - timedelta(days=1)).isoformat()
-    assert client.get("/api/diner/menus/new-cafe/indexing").json() == {"noindex": False}
-    assert client.get("/api/diner/menus/nope/indexing").json() == {"noindex": False}
+    info = client.get("/api/diner/menus/new-cafe/indexing").json()
+    assert info["noindex"] is False and info["default_locale"] in info["locales"]
+    listed = {r["slug"]: r for r in client.get("/api/diner/sitemap").json()["restaurants"]}
+    assert listed["new-cafe"]["locales"] == info["locales"]
+    assert client.get("/api/diner/menus/nope/indexing").json() == {"noindex": False, "default_locale": None, "locales": []}
 
 
 CLOUD = "https://res.cloudinary.com/demo/image/upload/"

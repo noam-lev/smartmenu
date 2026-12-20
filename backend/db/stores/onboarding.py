@@ -10,6 +10,7 @@ from typing import Any
 from postgrest.exceptions import APIError
 
 from core.features import tier_level
+from core.locales import restaurant_languages
 from db.mappers import _first
 from db.stores.base import Store
 
@@ -55,6 +56,12 @@ def slug_problem(slug: str) -> str | None:
 
 def _now() -> datetime:
     return datetime.now(UTC)
+
+
+def _in_noindex_window(until: Any) -> bool:
+    if not until:
+        return False
+    return datetime.fromisoformat(str(until).replace("Z", "+00:00")) > datetime.now(UTC)
 
 
 class OnboardingStore(Store):
@@ -145,10 +152,45 @@ class OnboardingStore(Store):
             .execute()
         )
         row = _first(resp.data or [])
-        until = row.get("noindex_until") if row else None
-        if not until:
-            return False
-        return datetime.fromisoformat(str(until).replace("Z", "+00:00")) > datetime.now(UTC)
+        return _in_noindex_window(row.get("noindex_until") if row else None)
+
+    async def indexing_info(self, slug: str) -> dict[str, Any]:
+        """noindex flag plus the restaurant's languages (for hreflang). Unknown slug: indexable, no languages."""
+        return await self._run(self._indexing_info_sync, slug)
+
+    def _indexing_info_sync(self, slug: str) -> dict[str, Any]:
+        resp = (
+            self._client.table("restaurants")
+            .select("noindex_until,settings")
+            .eq("slug", slug.lower())
+            .limit(1)
+            .execute()
+        )
+        row = _first(resp.data or [])
+        if not row:
+            return {"noindex": False, "default_locale": None, "locales": []}
+        default, locales = restaurant_languages(row.get("settings"))
+        return {"noindex": _in_noindex_window(row.get("noindex_until")), "default_locale": default, "locales": locales}
+
+    async def indexable_restaurants(self, limit: int = 5000) -> list[dict[str, Any]]:
+        """Active restaurants outside their noindex window, with their languages (for the sitemap)."""
+        return await self._run(self._indexable_sync, limit)
+
+    def _indexable_sync(self, limit: int) -> list[dict[str, Any]]:
+        resp = (
+            self._client.table("restaurants")
+            .select("slug,settings,noindex_until,is_active")
+            .eq("is_active", True)
+            .limit(limit)
+            .execute()
+        )
+        out: list[dict[str, Any]] = []
+        for row in resp.data or []:
+            if not row.get("slug") or _in_noindex_window(row.get("noindex_until")):
+                continue
+            default, locales = restaurant_languages(row.get("settings"))
+            out.append({"slug": row["slug"], "default_locale": default, "locales": locales})
+        return out
 
     async def owned_restaurant_count(self, user_id: str) -> tuple[int, int]:
         """(restaurants the user owns, the user's max_restaurants)."""

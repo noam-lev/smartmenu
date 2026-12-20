@@ -1,6 +1,9 @@
 import type { Metadata } from "next";
 import { buildApiUrl } from "../../../../../../lib/apiBase";
 import { createClient } from "../../../../../../utils/supabase/server";
+import { dinerAlternates, type IndexingInfo } from "../../../../../../lib/hreflang";
+import { menuPath } from "../../../../../../lib/menuPath";
+import { getSiteUrl } from "../../../../../../lib/siteUrl";
 import { TenantDinerPage } from "../../../../tenant-diner-page";
 
 type DinerMenuPageProps = {
@@ -8,17 +11,32 @@ type DinerMenuPageProps = {
     restaurant_slug: string;
     menu_slug: string;
   }>;
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
 };
 
 /** New restaurants stay out of search engines for their first days (restaurants.noindex_until). */
-export async function generateMetadata({ params }: DinerMenuPageProps): Promise<Metadata> {
-  const { restaurant_slug } = await params;
+export async function generateMetadata({ params, searchParams }: DinerMenuPageProps): Promise<Metadata> {
+  const { restaurant_slug, menu_slug } = await params;
   try {
     const res = await fetch(buildApiUrl(`/api/diner/menus/${encodeURIComponent(restaurant_slug)}/indexing`), {
       next: { revalidate: 300 },
     });
-    if (res.ok && ((await res.json()) as { noindex?: boolean }).noindex) {
-      return { robots: { index: false, follow: false } };
+    if (res.ok) {
+      const info = (await res.json()) as IndexingInfo;
+      if (info.noindex) {
+        return { robots: { index: false, follow: false } };
+      }
+      // hreflang only where it helps search: an indexable restaurant with more than one language.
+      const requested = (await searchParams)?.lang;
+      return {
+        alternates: dinerAlternates(
+          getSiteUrl(),
+          menuPath(restaurant_slug, menu_slug),
+          info.locales ?? [],
+          info.default_locale,
+          typeof requested === "string" ? requested : null,
+        ),
+      };
     }
   } catch {
     // Backend unavailable: fall back to the site-wide robots setting.
