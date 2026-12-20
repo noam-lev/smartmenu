@@ -170,7 +170,7 @@ export default function EditItemDrawer({
   item,
   categoryId = null,
   restaurantDefaultLocale = "en",
-  supportedLocales = ["en", "he"],
+  supportedLocales = [],
   allMenuItems = [],
   onRefreshMenu,
   isOpen,
@@ -648,6 +648,7 @@ export default function EditItemDrawer({
                   menuItemId={item.id}
                   attachedGroups={item.modifier_groups ?? []}
                   restaurantDefaultLocale={restaurantDefaultLocale}
+                  supportedLocales={supportedLocales}
                   locale={locale}
                   isRtl={isRtl}
                   onRefreshMenu={onRefreshMenu}
