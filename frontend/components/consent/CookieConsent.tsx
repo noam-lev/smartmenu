@@ -1,6 +1,7 @@
 "use client";
 
 import { Fredoka } from "next/font/google";
+import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   OPEN_SETTINGS_EVENT,
@@ -30,16 +31,22 @@ function readLang(): string {
   return document.documentElement.lang || "";
 }
 
+// Marketing and app-shell pages get the full friendly card; restaurant menu pages get a slim,
+// black-and-white bar that blends into the menu.
+const FULL_CARD_ROOTS = new Set(["", "en", "he", "start", "auth", "login", "privacy", "terms", "superadmin"]);
+
 function Switch({
   checked,
   disabled,
   onChange,
   label,
+  compact,
 }: {
   checked: boolean;
   disabled?: boolean;
   onChange?: (v: boolean) => void;
   label: string;
+  compact?: boolean;
 }) {
   return (
     <button
@@ -49,13 +56,17 @@ function Switch({
       aria-label={label}
       disabled={disabled}
       onClick={() => onChange?.(!checked)}
-      className={`relative h-7 w-12 shrink-0 rounded-full border-2 border-espresso transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fresh-green disabled:opacity-60 ${
-        checked ? "bg-fresh-green" : "bg-ticket"
+      className={`relative shrink-0 rounded-full border-2 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60 ${
+        compact
+          ? `h-5 w-9 border-zinc-900 focus-visible:outline-zinc-900 ${checked ? "bg-zinc-900" : "bg-white"}`
+          : `h-6 w-10 border-espresso focus-visible:outline-fresh-green ${checked ? "bg-fresh-green" : "bg-ticket"}`
       }`}
     >
       <span
-        className={`absolute top-0.5 h-4 w-4 rounded-full border-2 border-espresso bg-parchment transition-all ${
-          checked ? "start-[calc(100%-1.375rem)]" : "start-0.5"
+        className={`absolute top-px rounded-full border-2 transition-all ${
+          compact
+            ? `h-3 w-3 ${checked ? "start-[calc(100%-1.0625rem)] border-white bg-white" : "start-px border-zinc-900 bg-zinc-900"}`
+            : `h-3.5 w-3.5 border-espresso bg-parchment ${checked ? "start-[calc(100%-1.1875rem)]" : "start-px"}`
         }`}
       />
     </button>
@@ -67,6 +78,8 @@ export default function CookieConsent() {
   const code = rawLang.toLowerCase().split("-")[0];
   const lang: LocaleCode = isLocaleCode(code) ? code : "en";
   const t = CONSENT_STRINGS[lang];
+  const pathname = usePathname() ?? "/";
+  const compact = !FULL_CARD_ROOTS.has(pathname.split("/")[1] ?? "");
   const rtl = isRtlCode(lang);
 
   // undefined on the server and during hydration, so nothing flashes for returning visitors.
@@ -124,10 +137,107 @@ export default function CookieConsent() {
   if (!visible) return null;
 
   const privacyHref = lang === "he" ? "/privacy" : "/privacy?lang=en";
+  const fredokaFont = { fontFamily: "var(--font-fredoka), var(--font-assistant), system-ui, sans-serif" };
+
+  if (compact) {
+    // Slim black-and-white bar for restaurant menu pages: quiet, same choices, same stored consent.
+    const btn =
+      "rounded-full border border-zinc-900 px-3 py-1 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-900";
+    return (
+      <div
+        className="pointer-events-none fixed inset-x-0 bottom-16 z-[100] flex justify-center px-3"
+        dir={rtl ? "rtl" : "ltr"}
+        lang={lang}
+      >
+        <section
+          role="dialog"
+          aria-modal="false"
+          aria-labelledby="tf-consent-title"
+          className="pointer-events-auto w-full max-w-md rounded-xl border border-zinc-900 bg-white px-3 py-2.5 text-zinc-900 shadow-sm"
+        >
+          <h2
+            id="tf-consent-title"
+            ref={headingRef}
+            tabIndex={-1}
+            className="text-xs font-bold outline-none"
+          >
+            {customizing ? t.settingsTitle : t.title}
+          </h2>
+          {!customizing ? (
+            <>
+              <p className="mt-0.5 text-[11px] leading-4 text-zinc-600">
+                {t.body}{" "}
+                <a href={privacyHref} className="underline underline-offset-2">
+                  {t.privacy}
+                </a>
+              </p>
+              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                <button type="button" onClick={() => decide(true)} className={`${btn} bg-zinc-900 text-white`}>
+                  {t.accept}
+                </button>
+                <button type="button" onClick={() => decide(false)} className={`${btn} bg-white`}>
+                  {t.reject}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAnalytics(false);
+                    setCustomizing(true);
+                  }}
+                  className="px-1 text-xs font-semibold text-zinc-600 underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-zinc-900"
+                >
+                  {t.customize}
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <ul className="mt-1.5 divide-y divide-zinc-200">
+                <li className="flex items-center justify-between gap-3 py-1.5">
+                  <div>
+                    <p className="text-xs font-semibold">
+                      {t.necessaryTitle} <span className="font-normal text-zinc-500">· {t.alwaysOn}</span>
+                    </p>
+                    <p className="text-[11px] leading-4 text-zinc-600">{t.necessaryDesc}</p>
+                  </div>
+                  <Switch compact checked disabled label={t.necessaryTitle} />
+                </li>
+                <li className="flex items-center justify-between gap-3 py-1.5">
+                  <div>
+                    <p className="text-xs font-semibold">{t.analyticsTitle}</p>
+                    <p className="text-[11px] leading-4 text-zinc-600">{t.analyticsDesc}</p>
+                  </div>
+                  <Switch compact checked={analytics} onChange={setAnalytics} label={t.analyticsTitle} />
+                </li>
+              </ul>
+              <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                <button type="button" onClick={() => decide(analytics)} className={`${btn} bg-zinc-900 text-white`}>
+                  {t.save}
+                </button>
+                {reopened && (
+                  <button type="button" onClick={dismiss} className={`${btn} bg-white`}>
+                    {t.close}
+                  </button>
+                )}
+                <a href={privacyHref} className="px-1 text-xs text-zinc-600 underline underline-offset-2">
+                  {t.privacy}
+                </a>
+              </div>
+            </>
+          )}
+        </section>
+      </div>
+    );
+  }
+
+  const primary =
+    "rounded-full border-2 border-espresso bg-fresh-green px-3 py-2 text-sm font-bold text-white transition active:translate-y-px focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fresh-green";
+  const secondary =
+    "rounded-full border-2 border-espresso bg-kraft px-3 py-2 text-sm font-bold text-espresso transition active:translate-y-px focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fresh-green";
 
   return (
     <div
-      className={`${fredoka.variable} pointer-events-none fixed inset-x-0 bottom-0 z-[100] flex justify-center px-3 pb-3 pt-10 sm:justify-end sm:px-5 sm:pb-5`}
+      className={`${fredoka.variable} pointer-events-none fixed inset-x-0 bottom-0 z-[100] flex justify-center px-3 pb-3 pt-8 sm:justify-end sm:px-5 sm:pb-5`}
       dir={rtl ? "rtl" : "ltr"}
       lang={lang}
     >
@@ -135,42 +245,34 @@ export default function CookieConsent() {
         role="dialog"
         aria-modal="false"
         aria-labelledby="tf-consent-title"
-        className="pointer-events-auto relative w-full max-w-md rounded-3xl border-2 border-espresso bg-parchment px-5 pb-5 pt-6 text-espresso shadow-[5px_5px_0_0_#3E2723] motion-safe:animate-[tf-consent-in_.35s_ease-out]"
+        className="pointer-events-auto relative w-full max-w-[22rem] rounded-2xl border-2 border-espresso bg-parchment px-4 pb-4 pt-4 text-espresso shadow-[4px_4px_0_0_#3E2723] motion-safe:animate-[tf-consent-in_.35s_ease-out]"
       >
-        <CookieMascot className="tf-cookie-wobble pointer-events-none absolute -top-9 end-4 h-[4.5rem] w-[4.5rem] drop-shadow-sm" />
+        <CookieMascot className="tf-cookie-wobble pointer-events-none absolute -top-7 end-3 h-14 w-14 drop-shadow-sm" />
         <span className="sr-only">{t.imgAlt}</span>
 
         <h2
           id="tf-consent-title"
           ref={headingRef}
           tabIndex={-1}
-          className="pe-20 text-xl font-bold leading-tight outline-none"
-          style={{ fontFamily: "var(--font-fredoka), var(--font-assistant), system-ui, sans-serif" }}
+          className="pe-14 text-lg font-bold leading-tight outline-none"
+          style={fredokaFont}
         >
           {customizing ? t.settingsTitle : t.title}
         </h2>
 
         {!customizing ? (
           <>
-            <p className="mt-2 text-[15px] leading-relaxed text-warm-brown">
+            <p className="mt-1.5 text-sm leading-snug text-warm-brown">
               {t.body}{" "}
               <a href={privacyHref} className="font-semibold text-fresh-green underline underline-offset-2">
                 {t.privacy}
               </a>
             </p>
-            <div className="mt-4 grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => decide(true)}
-                className="rounded-full border-2 border-espresso bg-fresh-green px-4 py-2.5 text-[15px] font-bold text-white transition active:translate-y-px focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fresh-green"
-              >
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              <button type="button" onClick={() => decide(true)} className={primary}>
                 {t.accept}
               </button>
-              <button
-                type="button"
-                onClick={() => decide(false)}
-                className="rounded-full border-2 border-espresso bg-kraft px-4 py-2.5 text-[15px] font-bold text-espresso transition active:translate-y-px focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fresh-green"
-              >
+              <button type="button" onClick={() => decide(false)} className={secondary}>
                 {t.reject}
               </button>
             </div>
@@ -180,51 +282,43 @@ export default function CookieConsent() {
                 setAnalytics(false);
                 setCustomizing(true);
               }}
-              className="mt-3 w-full text-center text-sm font-semibold text-warm-brown underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fresh-green"
+              className="mt-2.5 w-full text-center text-sm font-semibold text-warm-brown underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fresh-green"
             >
               {t.customize}
             </button>
           </>
         ) : (
           <>
-            <ul className="mt-3 space-y-3">
-              <li className="flex items-start justify-between gap-3 rounded-2xl bg-kraft p-3">
+            <ul className="mt-2.5 space-y-2">
+              <li className="flex items-start justify-between gap-3 rounded-xl bg-kraft p-2.5">
                 <div>
-                  <p className="font-bold">{t.necessaryTitle}</p>
-                  <p className="mt-0.5 text-sm leading-snug text-warm-brown">{t.necessaryDesc}</p>
-                  <p className="mt-1 text-xs font-bold text-fresh-green">{t.alwaysOn}</p>
+                  <p className="text-sm font-bold">{t.necessaryTitle}</p>
+                  <p className="mt-0.5 text-xs leading-snug text-warm-brown">{t.necessaryDesc}</p>
+                  <p className="mt-0.5 text-xs font-bold text-fresh-green">{t.alwaysOn}</p>
                 </div>
                 <Switch checked disabled label={t.necessaryTitle} />
               </li>
-              <li className="flex items-start justify-between gap-3 rounded-2xl bg-kraft p-3">
+              <li className="flex items-start justify-between gap-3 rounded-xl bg-kraft p-2.5">
                 <div>
-                  <p className="font-bold">{t.analyticsTitle}</p>
-                  <p className="mt-0.5 text-sm leading-snug text-warm-brown">{t.analyticsDesc}</p>
+                  <p className="text-sm font-bold">{t.analyticsTitle}</p>
+                  <p className="mt-0.5 text-xs leading-snug text-warm-brown">{t.analyticsDesc}</p>
                 </div>
                 <Switch checked={analytics} onChange={setAnalytics} label={t.analyticsTitle} />
               </li>
             </ul>
-            <div className="mt-4 flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => decide(analytics)}
-                className="flex-1 rounded-full border-2 border-espresso bg-fresh-green px-4 py-2.5 text-[15px] font-bold text-white transition active:translate-y-px focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fresh-green"
-              >
+            <div className="mt-3 flex items-center gap-2">
+              <button type="button" onClick={() => decide(analytics)} className={`${primary} flex-1`}>
                 {t.save}
               </button>
               {reopened && (
-                <button
-                  type="button"
-                  onClick={dismiss}
-                  className="rounded-full border-2 border-espresso bg-kraft px-4 py-2.5 text-[15px] font-bold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fresh-green"
-                >
+                <button type="button" onClick={dismiss} className={secondary}>
                   {t.close}
                 </button>
               )}
             </div>
             <a
               href={privacyHref}
-              className="mt-3 block text-center text-sm font-semibold text-fresh-green underline underline-offset-2"
+              className="mt-2.5 block text-center text-sm font-semibold text-fresh-green underline underline-offset-2"
             >
               {t.privacy}
             </a>
