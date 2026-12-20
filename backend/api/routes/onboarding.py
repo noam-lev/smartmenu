@@ -177,16 +177,27 @@ async def _expire_stale_parse(store: OnboardingStore, draft: dict[str, Any]) -> 
     return {**draft, **fields}
 
 
-async def _parse_quota_problem(store: OnboardingStore, user_id: str, ip: str) -> str | None:
+async def _scan_limit(
+    store: OnboardingStore, client: Client, user_id: str
+) -> tuple[int, str]:
+    """(scans allowed, "total" | "day") for this account: the limit of its highest paid plan."""
+    tier = await store.paid_tier(user_id)
+    limits = await PlanLimitsStore(client).overrides()
+    return effective_limit(tier, "max_scans", limits), q.scan_period(tier)
+
+
+async def _parse_quota_problem(
+    store: OnboardingStore, user_id: str, ip: str, allowed: int, period: str
+) -> str | None:
     day = timedelta(days=1)
     if await store.usage_count("parse", within=day) >= q.GLOBAL_PARSES_PER_DAY:
         return "global_parse_limit"
     if await store.usage_count("parse", ip=ip, within=day) >= q.PARSES_PER_IP_PER_DAY:
         return "ip_parse_limit"
-    if await store.has_paid_plan(user_id):
-        if await store.usage_count("parse", user_id=user_id, within=day) >= q.PAID_PARSES_PER_DAY:
+    if period == "day":
+        if await store.usage_count("parse", user_id=user_id, within=day) >= allowed:
             return "daily_parse_limit"
-    elif await store.usage_count("parse", user_id=user_id) >= q.UNPAID_PARSES_TOTAL:
+    elif await store.usage_count("parse", user_id=user_id) >= allowed:
         return "trial_parse_limit"
     return None
 
@@ -224,20 +235,21 @@ async def slug_available(
 @router.get("/status")
 async def onboarding_status(
     user_id: str = Depends(get_current_user),
+    client: Client = Depends(get_supabase_client),
     store: OnboardingStore = Depends(get_onboarding_store),
 ) -> dict[str, Any]:
     owned, max_restaurants = await store.owned_restaurant_count(user_id)
-    paid = await store.has_paid_plan(user_id)
+    allowed, period = await _scan_limit(store, client, user_id)
     used = await store.usage_count(
-        "parse", user_id=user_id, within=timedelta(days=1) if paid else None
+        "parse", user_id=user_id, within=timedelta(days=1) if period == "day" else None
     )
     return {
         "restaurants_owned": owned,
         "max_restaurants": max_restaurants,
         "can_create": owned < max_restaurants,
         "parses_used": used,
-        "parse_limit": q.PAID_PARSES_PER_DAY if paid else q.UNPAID_PARSES_TOTAL,
-        "parse_limit_period": "day" if paid else "total",
+        "parse_limit": allowed,
+        "parse_limit_period": period,
     }
 
 
@@ -498,6 +510,7 @@ async def start_parse(
     payload: ParseRequest,
     request: Request,
     user_id: str = Depends(get_current_user),
+    client: Client = Depends(get_supabase_client),
     store: OnboardingStore = Depends(get_onboarding_store),
 ) -> dict[str, Any]:
     draft = await _load_draft(store, user_id, draft_id)
@@ -506,7 +519,8 @@ async def start_parse(
     ip = _client_ip(request)
     if not await verify_turnstile(payload.turnstile_token, ip):
         raise _err(400, "captcha_failed", "Verification failed, please try again.")
-    problem = await _parse_quota_problem(store, user_id, ip)
+    allowed, period = await _scan_limit(store, client, user_id)
+    problem = await _parse_quota_problem(store, user_id, ip, allowed, period)
     if problem:
         raise _err(429, problem, "You reached the menu-scan limit.")
 
