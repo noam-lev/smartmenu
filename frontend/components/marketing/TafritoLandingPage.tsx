@@ -446,7 +446,7 @@ export function TafritoLandingPage({ initialLocale }: { initialLocale: LandingLo
 
       positionPhoneLayer(phoneLayer, x, y, scale);
 
-      const landed = landedRef.current ? progress >= 0.85 : progress >= 0.9;
+      const landed = landedRef.current ? progress >= 0.77 : progress >= 0.82;
       if (landed !== landedRef.current) {
         landedRef.current = landed;
         setCaptionsIn(landed);
