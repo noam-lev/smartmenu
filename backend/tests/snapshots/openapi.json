@@ -6654,6 +6654,31 @@
         ]
       }
     },
+    "/api/webhooks/polar": {
+      "post": {
+        "operationId": "polar_webhook_api_webhooks_polar_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Polar Webhook Api Webhooks Polar Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Polar Webhook",
+        "tags": [
+          "webhooks"
+        ]
+      }
+    },
     "/health": {
       "get": {
         "operationId": "health_check_health_get",
