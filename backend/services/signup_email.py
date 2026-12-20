@@ -6,38 +6,13 @@ Best effort: a failure is logged and never affects the signup itself.
 from __future__ import annotations
 
 import logging
-from html import escape
 from typing import Any
 
 from core.config import Settings, get_settings
+from services.email import build_email
 from services.lead_notification import _post_resend
 
 logger = logging.getLogger(__name__)
-
-
-def _welcome(name: str, slug: str, locale: str, site: str) -> tuple[str, str, str]:
-    menu = f"{site}/restaurants/{slug}/menus/main-menu"
-    admin = f"{site}/{slug}/admin"
-    if locale == "he":
-        subject = f"התפריט של {name} באוויר"
-        text = (
-            f"ברוכים הבאים ל־Tafrito!\n\nהתפריט של {name} מפורסם:\n{menu}\n\n"
-            f"לעריכה ולניהול: {admin}\n\n"
-            "יש לכם 30 ימי ניסיון חינם. נזכיר לכם לפני שהם מסתיימים.\n"
-            "לשאלות אפשר פשוט להשיב למייל הזה."
-        )
-        direction = "rtl"
-    else:
-        subject = f"{name}'s menu is live"
-        text = (
-            f"Welcome to Tafrito!\n\nThe menu for {name} is published:\n{menu}\n\n"
-            f"Edit and manage it here: {admin}\n\n"
-            "You have a free 30-day trial. We'll remind you before it ends.\n"
-            "Questions? Just reply to this email."
-        )
-        direction = "ltr"
-    html = f'<div dir="{direction}" style="font-family:sans-serif;white-space:pre-line">{escape(text)}</div>'
-    return subject, text, html
 
 
 def send_signup_emails(
@@ -53,7 +28,14 @@ def send_signup_emails(
         return
     site = settings.lead_site_url.rstrip("/")
     if owner_email:
-        subject, text, html = _welcome(restaurant_name, slug, locale, site)
+        mail = build_email(
+            "welcome_owner",
+            locale,
+            name=restaurant_name,
+            site=site,
+            cta_url=f"{site}/{slug}/admin",
+            link_url=f"{site}/restaurants/{slug}/menus/main-menu",
+        )
         try:
             _post_resend(
                 settings,
@@ -61,9 +43,9 @@ def send_signup_emails(
                     "from": settings.signup_from_email,
                     "to": [owner_email],
                     "reply_to": settings.lead_reply_to_email or None,
-                    "subject": subject,
-                    "text": text,
-                    "html": html,
+                    "subject": mail.subject,
+                    "text": mail.text,
+                    "html": mail.html,
                 },
             )
         except Exception:

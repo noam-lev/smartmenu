@@ -31,6 +31,11 @@ def _sub(end: datetime, status: str = "trialing", notice: str | None = None) -> 
         (NOW - timedelta(days=3), "grace", "ended", None),
         (NOW - timedelta(days=8), "grace", "ended", "offline"),
         (NOW - timedelta(days=9), "grace", "offline", None),
+        (NOW - timedelta(days=50), "expired", "offline", None),
+        (NOW - timedelta(days=91), "expired", "offline", "purge_warn"),
+        (NOW - timedelta(days=91), "expired", "purge_warn", None),
+        (NOW - timedelta(days=98), "expired", "purge_warn", "purge"),
+        (NOW - timedelta(days=200), "expired", None, None),  # expired by an admin, not by this job
     ],
 )
 def test_decide(end, status, notice, expected) -> None:
@@ -49,8 +54,8 @@ def test_run_moves_through_the_steps_once(fake_db, monkeypatch) -> None:
     rid = _add_trial(fake_db, "alpha", NOW - timedelta(hours=1))
     sent: list[tuple[list[str], str]] = []
 
-    async def send(to, subject, text):
-        sent.append((to, subject))
+    async def send(to, mail):
+        sent.append((to, mail.subject))
 
     async def emails(self, restaurant_id):
         return ["owner@x.com"]
@@ -74,7 +79,7 @@ def test_run_moves_through_the_steps_once(fake_db, monkeypatch) -> None:
 def test_email_failure_keeps_state_and_does_not_raise(fake_db, monkeypatch) -> None:
     rid = _add_trial(fake_db, "alpha", NOW - timedelta(hours=1))
 
-    async def boom(to, subject, text):
+    async def boom(to, mail):
         raise RuntimeError("resend down")
 
     async def emails(self, restaurant_id):
@@ -97,6 +102,7 @@ def test_cron_endpoint_needs_the_secret(client, monkeypatch) -> None:
     from core.config import get_settings
 
     settings = get_settings()
+    monkeypatch.setattr(settings, "lifecycle_enabled", True)
     monkeypatch.setattr(settings, "cron_secret", "")
     assert client.post("/api/internal/lifecycle/run").status_code == 404
     monkeypatch.setattr(settings, "cron_secret", "s3cret")
@@ -112,8 +118,8 @@ def test_paying_restaurants_are_never_touched(client, fake_db, monkeypatch) -> N
 
     sent: list[str] = []
 
-    async def send(to, subject, text):
-        sent.append(subject)
+    async def send(to, mail):
+        sent.append(mail.subject)
 
     monkeypatch.setattr(LifecycleStore, "owner_emails", emails)
     past = NOW - timedelta(days=40)
@@ -136,8 +142,8 @@ def test_lifecycle_email_uses_owner_profile_locale(fake_db, monkeypatch) -> None
     _add_trial(fake_db, "alpha", NOW - timedelta(hours=1))
     sent: list[str] = []
 
-    async def send(to, subject, text):
-        sent.append(subject)
+    async def send(to, mail):
+        sent.append(mail.subject)
 
     async def emails(self, restaurant_id):
         return ["owner@x.com"]
@@ -148,4 +154,31 @@ def test_lifecycle_email_uses_owner_profile_locale(fake_db, monkeypatch) -> None
     monkeypatch.setattr(LifecycleStore, "owner_emails", emails)
     monkeypatch.setattr(LifecycleStore, "owner_locale", locale)
     asyncio.run(run_lifecycle(LifecycleStore(fake_db), send, NOW))
-    assert sent and "trial ended" in sent[0]
+    assert sent and "trial has ended" in sent[0]
+
+
+def test_purge_is_dormant_unless_enabled_and_deletes_after_retention(fake_db, monkeypatch) -> None:
+    rid = _add_trial(fake_db, "alpha", NOW - timedelta(days=98), status="expired", notice="purge_warn")
+    sent: list[str] = []
+
+    async def send(to, mail):
+        sent.append(mail.subject)
+
+    async def emails(self, restaurant_id):
+        return ["owner@x.com"]
+
+    monkeypatch.setattr(LifecycleStore, "owner_emails", emails)
+    store = LifecycleStore(fake_db)
+    assert asyncio.run(run_lifecycle(store, send, NOW))["purge"] == 0  # flag off: nothing happens
+    assert any(r["id"] == rid for r in fake_db.tables["restaurants"])
+    assert asyncio.run(run_lifecycle(store, send, NOW, purge_enabled=True))["purge"] == 1
+    assert not any(r["id"] == rid for r in fake_db.tables["restaurants"])
+
+
+def test_lifecycle_endpoint_is_dormant_by_default(client, monkeypatch) -> None:
+    from core.config import get_settings
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "cron_secret", "s3cret")
+    monkeypatch.setattr(settings, "lifecycle_enabled", False)
+    assert client.post("/api/internal/lifecycle/run", headers={"X-Cron-Secret": "s3cret"}).status_code == 404

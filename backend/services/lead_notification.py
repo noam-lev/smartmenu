@@ -8,6 +8,7 @@ from html import escape
 from typing import Any
 
 from core.config import Settings
+from services.email import build_email
 
 logger = logging.getLogger(__name__)
 
@@ -153,144 +154,6 @@ def _guest_first_name(name: str) -> str:
     return parts[0] if parts else name.strip()
 
 
-def _welcome_email_he(*, guest_name: str, site_url: str) -> tuple[str, str, str]:
-    subject = "ברוכים הבאים ל-Tafrito! 🥗"
-    safe = escape(guest_name)
-    text = (
-        f"היי {guest_name},\n\n"
-        "כאן נעם מ-Tafrito. איזה כיף שהשארתם פרטים — תודה על האמון.\n\n"
-        "נחזור אליכם בקרוב עם המשך ועם כל מה שצריך כדי להתחיל בנוחות.\n\n"
-        f"בינתיים אפשר לבקר אצלנו באתר: {site_url}\n\n"
-        "בברכה,\nנעם\nTafrito\n"
-    )
-    link = escape(site_url)
-    html = f"""<!DOCTYPE html>
-<html dir="rtl" lang="he">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Assistant:wght@400;600;700&display=swap" rel="stylesheet" />
-  <style>
-    body {{
-      margin: 0;
-      padding: 32px 24px;
-      background: #F5F2EB;
-      color: #3E2723;
-      font-family: 'Assistant', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-      font-size: 17px;
-      line-height: 1.55;
-      letter-spacing: -0.01em;
-    }}
-    .card {{
-      max-width: 520px;
-      margin: 0 auto;
-      background: #FFFDF8;
-      border: 1px solid #D7CCC8;
-      border-radius: 4px;
-      padding: 28px 32px;
-      box-shadow: 0 12px 40px rgba(62, 39, 35, 0.08);
-    }}
-    h1 {{
-      font-size: 1.35rem;
-      font-weight: 700;
-      margin: 0 0 20px;
-      color: #3E2723;
-    }}
-    p {{ margin: 0 0 16px; }}
-    a {{
-      color: #2E7D32;
-      font-weight: 600;
-      text-decoration: underline;
-      text-underline-offset: 3px;
-    }}
-    .signoff {{ margin-top: 28px; color: #5D4037; font-size: 0.95rem; }}
-  </style>
-</head>
-<body>
-  <div class="card">
-    <h1>ברוכים הבאים ל-Tafrito</h1>
-    <p>היי {safe},</p>
-    <p>כאן נעם מ-Tafrito. איזה כיף שהשארתם פרטים — תודה על האמון.</p>
-    <p>נחזור אליכם בקרוב עם המשך ועם כל מה שצריך כדי להתחיל בנוחות.</p>
-    <p>בינתיים אפשר לבקר אצלנו <a href="{link}">באתר</a>.</p>
-    <p class="signoff">בברכה,<br/>נעם<br/>Tafrito</p>
-  </div>
-</body>
-</html>"""
-    return subject, text, html
-
-
-def _welcome_email_en(*, guest_name: str, site_url: str) -> tuple[str, str, str]:
-    subject = "Welcome to Tafrito! 🥗"
-    safe = escape(guest_name)
-    text = (
-        f"Hi {guest_name},\n\n"
-        "This is Noam from Tafrito. Thanks so much for leaving your details — we really appreciate it.\n\n"
-        "We’ll be in touch shortly with next steps and anything you need to get started smoothly.\n\n"
-        f"In the meantime, you can visit our site: {site_url}\n\n"
-        "Warmly,\nNoam\nTafrito\n"
-    )
-    link = escape(site_url)
-    html = f"""<!DOCTYPE html>
-<html dir="ltr" lang="en">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Assistant:wght@400;600;700&display=swap" rel="stylesheet" />
-  <style>
-    body {{
-      margin: 0;
-      padding: 32px 24px;
-      background: #F5F2EB;
-      color: #3E2723;
-      font-family: 'Assistant', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-      font-size: 17px;
-      line-height: 1.55;
-      letter-spacing: -0.01em;
-    }}
-    .card {{
-      max-width: 520px;
-      margin: 0 auto;
-      background: #FFFDF8;
-      border: 1px solid #D7CCC8;
-      border-radius: 4px;
-      padding: 28px 32px;
-      box-shadow: 0 12px 40px rgba(62, 39, 35, 0.08);
-    }}
-    h1 {{
-      font-size: 1.35rem;
-      font-weight: 700;
-      margin: 0 0 20px;
-      color: #3E2723;
-    }}
-    p {{ margin: 0 0 16px; }}
-    a {{
-      color: #2E7D32;
-      font-weight: 600;
-      text-decoration: underline;
-      text-underline-offset: 3px;
-    }}
-    .signoff {{ margin-top: 28px; color: #5D4037; font-size: 0.95rem; }}
-  </style>
-</head>
-<body>
-  <div class="card">
-    <h1>Welcome to Tafrito</h1>
-    <p>Hi {safe},</p>
-    <p>This is Noam from Tafrito. Thanks so much for leaving your details — we really appreciate it.</p>
-    <p>We’ll be in touch shortly with next steps and anything you need to get started smoothly.</p>
-    <p>In the meantime, you can <a href="{link}">visit our website</a>.</p>
-    <p class="signoff">Warmly,<br/>Noam<br/>Tafrito</p>
-  </div>
-</body>
-</html>"""
-    return subject, text, html
-
-
 def send_welcome_email_safe(
     settings: Settings,
     *,
@@ -309,19 +172,17 @@ def send_welcome_email_safe(
     guest = _guest_first_name(name)
 
     try:
-        if locale == "he":
-            subject, text, html = _welcome_email_he(guest_name=guest, site_url=site_url)
-        else:
-            subject, text, html = _welcome_email_en(guest_name=guest, site_url=site_url)
+        mail = build_email("welcome_lead", locale, name=guest, site=site_url, cta_url=site_url)
 
         _post_resend(
             settings,
             {
                 "from": settings.lead_from_email,
                 "to": [to_email],
-                "subject": subject,
-                "text": text,
-                "html": html,
+                "subject": mail.subject,
+                "text": mail.text,
+                "html": mail.html,
+                "reply_to": (settings.lead_reply_to_email or "").strip() or None,
             },
         )
         logger.info("Welcome email sent to %s", to_email)

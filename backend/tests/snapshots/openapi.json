@@ -452,10 +452,6 @@
           },
           "locale": {
             "default": "he",
-            "enum": [
-              "he",
-              "en"
-            ],
             "title": "Locale",
             "type": "string"
           },
