@@ -86,6 +86,14 @@ export default function CookieConsent() {
   const raw = useSyncExternalStore(subscribeConsent, readConsentRaw, () => undefined);
   const choice = useMemo(() => (raw === undefined ? undefined : parseConsent(raw)), [raw]);
 
+  // Menu pages only learn their language (URL, saved choice, restaurant default) once the menu
+  // data loads, so the slim bar waits a moment instead of flashing the server's default language.
+  const [settled, setSettled] = useState(false);
+  useEffect(() => {
+    const id = window.setTimeout(() => setSettled(true), 1200);
+    return () => window.clearTimeout(id);
+  }, []);
+
   const [reopened, setReopened] = useState(false);
   const [customizing, setCustomizing] = useState(false);
   const [analytics, setAnalytics] = useState(false);
@@ -103,7 +111,7 @@ export default function CookieConsent() {
     return () => window.removeEventListener(OPEN_SETTINGS_EVENT, open);
   }, []);
 
-  const visible = choice === null || reopened;
+  const visible = (choice === null && (!compact || settled)) || reopened;
 
   const dismiss = useCallback(() => {
     setReopened(false);
