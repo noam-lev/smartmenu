@@ -61,6 +61,10 @@ class _Query:
         self._filters.append(("eq", col, val))
         return self
 
+    def neq(self, col: str, val: Any) -> "_Query":
+        self._filters.append(("neq", col, val))
+        return self
+
     def in_(self, col: str, vals: list[Any]) -> "_Query":
         self._filters.append(("in", col, list(vals)))
         return self
@@ -82,6 +86,8 @@ class _Query:
             if "." in col:  # embedded-resource filter: not modelled
                 continue
             if kind == "eq" and row.get(col) != val:
+                return False
+            if kind == "neq" and row.get(col) == val:
                 return False
             if kind == "in" and row.get(col) not in val:
                 return False
