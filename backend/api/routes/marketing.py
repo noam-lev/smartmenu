@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 from api.dependencies import get_supabase_client
 from core.config import get_settings
 from core.locales import FALLBACK_LOCALE, is_supported_locale
+from services.turnstile import verify_turnstile
 from services.lead_notification import send_lead_notification, send_welcome_email_safe
 
 logger = logging.getLogger(__name__)
@@ -82,6 +83,8 @@ class LeadSubmissionBody(BaseModel):
     # Which landing-page entry point the form was opened from.
     source: Literal["general", "enterprise_plan", "custom_plan"] = "general"
     message: str = Field(default="", max_length=1500)
+    # Cloudflare Turnstile token (verified only when TURNSTILE_SECRET_KEY is set).
+    turnstile_token: str | None = None
 
 
 @router.post("/leads", status_code=status.HTTP_201_CREATED)
@@ -89,6 +92,12 @@ async def submit_lead(request: Request, body: LeadSubmissionBody) -> dict[str, A
     settings = get_settings()
     client_ip = _client_ip(request)
     _enforce_lead_rate_limit(client_ip)
+
+    if not await verify_turnstile(body.turnstile_token, client_ip, action="lead"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Verification failed, please try again.",
+        )
 
     if not settings.resend_api_key:
         logger.error("Lead submission blocked: RESEND_API_KEY is not configured.")

@@ -12,6 +12,7 @@ export type LeadSubmissionPayload = {
   locale: LandingLocale;
   source?: LeadSource;
   message?: string;
+  turnstile_token?: string;
 };
 
 function readDetailFromBody(text: string): string {
