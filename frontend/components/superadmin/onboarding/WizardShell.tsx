@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import { Check } from "lucide-react";
 import { STEPS } from "./types";
+import { useSuperadminLang } from "../../../context/SuperadminLangContext";
 
 type Props = {
   currentStep: number;
@@ -25,6 +26,7 @@ export default function WizardShell({
   nextBusy,
   hideBack,
 }: Props) {
+  const { t } = useSuperadminLang();
   return (
     <div className="space-y-6">
       {/* Progress bar */}
@@ -34,7 +36,7 @@ export default function WizardShell({
             const isCompleted = idx < currentStep;
             const isCurrent = idx === currentStep;
             return (
-              <li key={step.label} className="flex items-center gap-1.5">
+              <li key={step.labelKey} className="flex items-center gap-1.5">
                 {idx > 0 && (
                   <div
                     className={`h-px w-5 shrink-0 sm:w-8 ${
@@ -58,7 +60,7 @@ export default function WizardShell({
                     isCurrent ? "text-zinc-900" : isCompleted ? "text-zinc-600" : "text-zinc-400"
                   }`}
                 >
-                  {step.label}
+                  {t(step.labelKey)}
                 </span>
               </li>
             );
@@ -81,7 +83,7 @@ export default function WizardShell({
             onClick={onBack}
             className="rounded-xl border border-zinc-300 px-5 py-2.5 text-sm font-medium text-zinc-700 hover:bg-zinc-50"
           >
-            Back
+            {t("onb.back")}
           </button>
         )}
         <button
@@ -90,7 +92,7 @@ export default function WizardShell({
           disabled={nextDisabled || nextBusy}
           className="rounded-xl bg-zinc-900 px-6 py-2.5 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60"
         >
-          {nextBusy ? "Working…" : nextLabel ?? "Next"}
+          {nextBusy ? t("onb.working") : nextLabel ?? t("onb.next")}
         </button>
       </div>
     </div>

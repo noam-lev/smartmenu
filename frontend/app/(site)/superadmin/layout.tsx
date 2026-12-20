@@ -8,11 +8,16 @@ import { Menu, X } from "lucide-react";
 import { createClient } from "../../../utils/supabase/client";
 import { pingSuperadmin } from "../../../lib/superadminApi";
 import LoginButton from "../../../components/auth/LoginButton";
+import {
+  SuperadminLangProvider,
+  useSuperadminLang,
+} from "../../../context/SuperadminLangContext";
+import type { SuperadminLang } from "../../../lib/superadminI18n";
 
 const NAV_ITEMS = [
-  { href: "/superadmin", label: "Dashboard", end: true },
-  { href: "/superadmin/restaurants", label: "Restaurants", end: false },
-  { href: "/superadmin/onboarding", label: "Onboarding", end: false },
+  { href: "/superadmin", labelKey: "nav.dashboard", end: true },
+  { href: "/superadmin/restaurants", labelKey: "nav.restaurants", end: false },
+  { href: "/superadmin/onboarding", labelKey: "nav.onboarding", end: false },
 ] as const;
 
 function navLinkClass(active: boolean) {
@@ -28,6 +33,36 @@ function isNavActive(pathname: string, href: string, end: boolean) {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
+function LanguageSwitch({ className = "" }: { className?: string }) {
+  const { lang, setLang, t } = useSuperadminLang();
+  const options: { value: SuperadminLang; label: string }[] = [
+    { value: "he", label: "עברית" },
+    { value: "en", label: "English" },
+  ];
+  return (
+    <div
+      role="group"
+      aria-label={t("lang.label")}
+      dir="ltr"
+      className={`flex gap-1 rounded-lg border border-zinc-700 p-0.5 ${className}`}
+    >
+      {options.map((o) => (
+        <button
+          key={o.value}
+          type="button"
+          onClick={() => setLang(o.value)}
+          aria-pressed={lang === o.value}
+          className={`flex-1 rounded-md px-2 py-1.5 text-xs font-medium transition ${
+            lang === o.value ? "bg-white text-zinc-900" : "text-zinc-300 hover:bg-zinc-800"
+          }`}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function NavLinks({
   pathname,
   onLinkClick,
@@ -35,6 +70,7 @@ function NavLinks({
   pathname: string;
   onLinkClick?: () => void;
 }) {
+  const { t } = useSuperadminLang();
   return (
     <nav className="flex flex-col gap-1 p-3">
       {NAV_ITEMS.map((item) => (
@@ -44,7 +80,7 @@ function NavLinks({
           onClick={onLinkClick}
           className={navLinkClass(isNavActive(pathname, item.href, item.end))}
         >
-          {item.label}
+          {t(item.labelKey)}
         </Link>
       ))}
     </nav>
@@ -54,6 +90,15 @@ function NavLinks({
 type AuthState = "loading" | "unauthenticated" | "forbidden" | "authed";
 
 export default function SuperadminLayout({ children }: { children: ReactNode }) {
+  return (
+    <SuperadminLangProvider>
+      <SuperadminShell>{children}</SuperadminShell>
+    </SuperadminLangProvider>
+  );
+}
+
+function SuperadminShell({ children }: { children: ReactNode }) {
+  const { t, dir } = useSuperadminLang();
   const pathname = usePathname();
   const [authState, setAuthState] = useState<AuthState>("loading");
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -126,23 +171,24 @@ export default function SuperadminLayout({ children }: { children: ReactNode }) 
 
   if (authState === "loading") {
     return (
-      <div className="flex min-h-[100dvh] items-center justify-center bg-zinc-950 text-zinc-400">
-        <p className="text-sm">Loading…</p>
+      <div dir={dir} className="flex min-h-[100dvh] items-center justify-center bg-zinc-950 text-zinc-400">
+        <p className="text-sm">{t("shell.loading")}</p>
       </div>
     );
   }
 
   if (authState === "unauthenticated") {
     return (
-      <div className="flex min-h-[100dvh] flex-col items-center justify-center bg-zinc-950 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))]">
+      <div dir={dir} className="flex min-h-[100dvh] flex-col items-center justify-center bg-zinc-950 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))]">
         <div className="w-full max-w-sm rounded-2xl border border-zinc-800 bg-zinc-900 p-6 shadow-xl">
-          <h1 className="text-center text-lg font-semibold text-white">Superadmin</h1>
+          <h1 className="text-center text-lg font-semibold text-white">{t("shell.superadmin")}</h1>
           <p className="mt-1 text-center text-xs text-zinc-500">
-            Sign in with your Google account to access the control center.
+            {t("shell.signInHint")}
           </p>
           <div className="mt-6 flex justify-center">
             <LoginButton nextPath="/superadmin" />
           </div>
+          <LanguageSwitch className="mt-5" />
         </div>
       </div>
     );
@@ -150,29 +196,29 @@ export default function SuperadminLayout({ children }: { children: ReactNode }) 
 
   if (authState === "forbidden") {
     return (
-      <div className="flex min-h-[100dvh] flex-col items-center justify-center bg-zinc-950 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))]">
+      <div dir={dir} className="flex min-h-[100dvh] flex-col items-center justify-center bg-zinc-950 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))]">
         <div className="w-full max-w-sm rounded-2xl border border-zinc-800 bg-zinc-900 p-6 shadow-xl text-center">
-          <h1 className="text-lg font-semibold text-white">Access Denied</h1>
+          <h1 className="text-lg font-semibold text-white">{t("shell.accessDenied")}</h1>
           <p className="mt-2 text-sm text-zinc-400">
-            Your account does not have superadmin privileges.
+            {t("shell.noPrivileges")}
           </p>
           <button
             type="button"
             onClick={() => void handleLogout()}
             className="mt-5 min-h-11 w-full rounded-xl bg-white py-2.5 text-sm font-semibold text-zinc-900"
           >
-            Sign out
+            {t("shell.signOut")}
           </button>
         </div>
       </div>
     );
   }
 
-  const currentSectionLabel =
-    NAV_ITEMS.find((i) => isNavActive(pathname, i.href, i.end))?.label ?? "Control center";
+  const currentItem = NAV_ITEMS.find((i) => isNavActive(pathname, i.href, i.end));
+  const currentSectionLabel = currentItem ? t(currentItem.labelKey) : t("shell.controlCenter");
 
   return (
-    <div className="flex min-h-[100dvh] flex-col bg-zinc-100 text-zinc-900 md:flex-row">
+    <div dir={dir} className="flex min-h-[100dvh] flex-col bg-zinc-100 text-zinc-900 md:flex-row">
       {/* Mobile top bar */}
       <header className="sticky top-0 z-30 flex min-h-14 shrink-0 items-center gap-3 border-b border-zinc-200 bg-white px-3 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2 shadow-sm md:hidden">
         <button
@@ -181,12 +227,12 @@ export default function SuperadminLayout({ children }: { children: ReactNode }) 
           className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-zinc-200 bg-zinc-50 text-zinc-900 active:bg-zinc-100"
           aria-expanded={mobileNavOpen}
           aria-controls="superadmin-mobile-nav"
-          aria-label="Open menu"
+          aria-label={t("shell.openMenu")}
         >
           <Menu className="h-5 w-5" aria-hidden />
         </button>
         <div className="min-w-0 flex-1 py-1">
-          <p className="truncate text-xs font-semibold uppercase tracking-wide text-zinc-500">Superadmin</p>
+          <p className="truncate text-xs font-semibold uppercase tracking-wide text-zinc-500">{t("shell.superadmin")}</p>
           <p className="truncate text-sm font-bold text-zinc-900">{currentSectionLabel}</p>
         </div>
       </header>
@@ -202,21 +248,21 @@ export default function SuperadminLayout({ children }: { children: ReactNode }) 
 
       <aside
         id="superadmin-mobile-nav"
-        className={`fixed inset-y-0 left-0 z-50 flex w-[min(20rem,calc(100vw-2.5rem))] max-w-[20rem] flex-col border-r border-zinc-800 bg-zinc-950 text-zinc-100 shadow-2xl transition-transform duration-200 ease-out md:hidden ${
-          mobileNavOpen ? "translate-x-0" : "-translate-x-full pointer-events-none"
+        className={`fixed inset-y-0 start-0 z-50 flex w-[min(20rem,calc(100vw-2.5rem))] max-w-[20rem] flex-col border-e border-zinc-800 bg-zinc-950 text-zinc-100 shadow-2xl transition-transform duration-200 ease-out md:hidden ${
+          mobileNavOpen ? "translate-x-0" : "-translate-x-full rtl:translate-x-full pointer-events-none"
         }`}
         aria-hidden={!mobileNavOpen}
       >
         <div className="flex items-center justify-between border-b border-zinc-800 px-4 py-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
           <div className="min-w-0">
-            <p className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Superadmin</p>
-            <p className="truncate text-sm font-bold text-white">Menu</p>
+            <p className="text-xs font-semibold uppercase tracking-wide text-zinc-500">{t("shell.superadmin")}</p>
+            <p className="truncate text-sm font-bold text-white">{t("shell.menu")}</p>
           </div>
           <button
             type="button"
             onClick={() => setMobileNavOpen(false)}
             className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-zinc-400 hover:bg-zinc-800 hover:text-white"
-            aria-label="Close menu"
+            aria-label={t("shell.closeMenu")}
           >
             <X className="h-5 w-5" aria-hidden />
           </button>
@@ -224,7 +270,8 @@ export default function SuperadminLayout({ children }: { children: ReactNode }) 
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
           <NavLinks pathname={pathname} onLinkClick={() => setMobileNavOpen(false)} />
         </div>
-        <div className="border-t border-zinc-800 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        <div className="space-y-2 border-t border-zinc-800 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+          <LanguageSwitch />
           <button
             type="button"
             onClick={() => {
@@ -233,21 +280,22 @@ export default function SuperadminLayout({ children }: { children: ReactNode }) 
             }}
             className="min-h-11 w-full rounded-lg border border-zinc-700 px-3 py-2.5 text-sm font-medium text-zinc-200 hover:bg-zinc-900 sm:min-h-0 sm:py-2"
           >
-            Logout
+            {t("shell.logout")}
           </button>
         </div>
       </aside>
 
       {/* Desktop sidebar */}
-      <aside className="hidden w-56 shrink-0 flex-col border-r border-zinc-800 bg-zinc-950 text-zinc-100 md:flex">
+      <aside className="hidden w-56 shrink-0 flex-col border-e border-zinc-800 bg-zinc-950 text-zinc-100 md:flex">
         <div className="border-b border-zinc-800 px-4 py-4">
-          <p className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Superadmin</p>
-          <p className="text-sm font-bold text-white">Control center</p>
+          <p className="text-xs font-semibold uppercase tracking-wide text-zinc-500">{t("shell.superadmin")}</p>
+          <p className="text-sm font-bold text-white">{t("shell.controlCenter")}</p>
         </div>
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
           <NavLinks pathname={pathname} />
         </div>
-        <div className="border-t border-zinc-800 p-3">
+        <div className="space-y-2 border-t border-zinc-800 p-3">
+          <LanguageSwitch />
           <button
             type="button"
             onClick={() => {
@@ -255,7 +303,7 @@ export default function SuperadminLayout({ children }: { children: ReactNode }) 
             }}
             className="w-full rounded-lg border border-zinc-700 px-3 py-2 text-sm font-medium text-zinc-200 hover:bg-zinc-900"
           >
-            Logout
+            {t("shell.logout")}
           </button>
         </div>
       </aside>

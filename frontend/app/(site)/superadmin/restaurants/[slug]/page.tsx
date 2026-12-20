@@ -25,6 +25,7 @@ import {
   type RestaurantMenu,
 } from "../../../../../lib/superadminApi";
 import { menuPath } from "@/lib/menuPath";
+import { useSuperadminLang } from "@/context/SuperadminLangContext";
 
 // ---------------------------------------------------------------------------
 // Shared helpers
@@ -32,13 +33,16 @@ import { menuPath } from "@/lib/menuPath";
 
 type Tab = "overview" | "members" | "subscription" | "menus" | "danger";
 
-const TABS: { key: Tab; label: string }[] = [
-  { key: "overview", label: "Overview" },
-  { key: "members", label: "Members" },
-  { key: "subscription", label: "Subscription" },
-  { key: "menus", label: "Menus" },
-  { key: "danger", label: "Danger Zone" },
+const TABS: { key: Tab; labelKey: string }[] = [
+  { key: "overview", labelKey: "det.tab.overview" },
+  { key: "members", labelKey: "det.tab.members" },
+  { key: "subscription", labelKey: "det.tab.subscription" },
+  { key: "menus", labelKey: "det.tab.menus" },
+  { key: "danger", labelKey: "det.tab.danger" },
 ];
+
+// Every status the backend accepts (superadmin_restaurants._VALID_SUB_STATUSES).
+const SUB_STATUSES = ["active", "inactive", "trialing", "grace", "expired"] as const;
 
 const PLAN_TIERS = ["free", "starter", "pro", "enterprise"] as const;
 
@@ -126,6 +130,7 @@ function OverviewSection({
   restaurant: RestaurantDetail;
   onSave: (r: RestaurantDetail) => void;
 }) {
+  const { t } = useSuperadminLang();
   const [form, setForm] = useState({
     name: restaurant.name,
     slug: restaurant.slug,
@@ -187,7 +192,7 @@ function OverviewSection({
         updates.default_locale = form.default_locale;
 
       const res = await patchRestaurant(restaurant.slug, updates);
-      setFeedback({ type: "success", msg: "Saved." });
+      setFeedback({ type: "success", msg: t("det.saved") });
       onSave({
         ...restaurant,
         ...updates,
@@ -199,7 +204,7 @@ function OverviewSection({
     } catch (err) {
       setFeedback({
         type: "error",
-        msg: err instanceof Error ? err.message : "Save failed.",
+        msg: err instanceof Error ? err.message : t("det.saveFailed"),
       });
     } finally {
       setBusy(false);
@@ -216,9 +221,9 @@ function OverviewSection({
           {feedback.msg}
         </Alert>
       )}
-      <Card title="Restaurant Info">
+      <Card title={t("det.info")}>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Name">
+          <Field label={t("det.name")}>
             <input
               className={inputCls}
               value={form.name}
@@ -227,7 +232,7 @@ function OverviewSection({
               }
             />
           </Field>
-          <Field label="Slug">
+          <Field label={t("det.slug")}>
             <input
               className={inputCls}
               value={form.slug}
@@ -239,7 +244,7 @@ function OverviewSection({
               }
             />
           </Field>
-          <Field label="Currency">
+          <Field label={t("det.currency")}>
             <select
               className={inputCls}
               value={form.currency}
@@ -254,7 +259,7 @@ function OverviewSection({
               ))}
             </select>
           </Field>
-          <Field label="Default locale">
+          <Field label={t("det.defaultLocale")}>
             <select
               className={inputCls}
               value={form.default_locale}
@@ -278,19 +283,19 @@ function OverviewSection({
             onClick={handleSave}
           >
             <Save className="h-4 w-4" />
-            {busy ? "Saving..." : "Save changes"}
+            {busy ? t("det.saving") : t("det.saveChanges")}
           </button>
         </div>
       </Card>
 
-      <Card title="Quick Info">
+      <Card title={t("det.quickInfo")}>
         <dl className="grid gap-3 text-sm sm:grid-cols-2">
           <div>
             <dt className="text-xs text-zinc-500">ID</dt>
             <dd className="font-mono text-zinc-700">{restaurant.id}</dd>
           </div>
           <div>
-            <dt className="text-xs text-zinc-500">Created</dt>
+            <dt className="text-xs text-zinc-500">{t("det.created")}</dt>
             <dd className="text-zinc-700">
               {restaurant.created_at
                 ? new Date(restaurant.created_at).toLocaleDateString()
@@ -298,7 +303,7 @@ function OverviewSection({
             </dd>
           </div>
           <div>
-            <dt className="text-xs text-zinc-500">Banner image</dt>
+            <dt className="text-xs text-zinc-500">{t("det.banner")}</dt>
             <dd className="text-zinc-700">
               {restaurant.banner_image_url ? (
                 <a
@@ -307,10 +312,10 @@ function OverviewSection({
                   rel="noreferrer"
                   className="text-blue-600 hover:underline"
                 >
-                  View
+                  {t("det.view")}
                 </a>
               ) : (
-                "None"
+                t("det.none")
               )}
             </dd>
           </div>
@@ -331,6 +336,7 @@ function MembersSection({
   slug: string;
   members: RestaurantMember[];
 }) {
+  const { t } = useSuperadminLang();
   const [members, setMembers] = useState(initialMembers);
   const [addOpen, setAddOpen] = useState(false);
   const [addEmail, setAddEmail] = useState("");
@@ -350,11 +356,11 @@ function MembersSection({
       setMembers((prev) => [...prev, res.member]);
       setAddEmail("");
       setAddOpen(false);
-      setFeedback({ type: "success", msg: "Member added." });
+      setFeedback({ type: "success", msg: t("det.memberAdded") });
     } catch (err) {
       setFeedback({
         type: "error",
-        msg: err instanceof Error ? err.message : "Failed to add member.",
+        msg: err instanceof Error ? err.message : t("det.addFailed"),
       });
     } finally {
       setBusy(false);
@@ -370,21 +376,21 @@ function MembersSection({
     } catch (err) {
       setFeedback({
         type: "error",
-        msg: err instanceof Error ? err.message : "Role update failed.",
+        msg: err instanceof Error ? err.message : t("det.roleFailed"),
       });
     }
   };
 
   const handleRemove = async (userId: string) => {
-    if (!confirm("Remove this member?")) return;
+    if (!confirm(t("det.confirmRemove"))) return;
     try {
       await removeMember(slug, userId);
       setMembers((prev) => prev.filter((m) => m.user_id !== userId));
-      setFeedback({ type: "success", msg: "Member removed." });
+      setFeedback({ type: "success", msg: t("det.memberRemoved") });
     } catch (err) {
       setFeedback({
         type: "error",
-        msg: err instanceof Error ? err.message : "Remove failed.",
+        msg: err instanceof Error ? err.message : t("det.removeFailed"),
       });
     }
   };
@@ -414,7 +420,7 @@ function MembersSection({
         {addOpen && (
           <div className="mb-4 rounded-xl border border-zinc-200 bg-zinc-50 p-3">
             <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
-              <Field label="Email">
+              <Field label={t("det.email")}>
                 <input
                   className={inputCls}
                   type="email"
@@ -423,15 +429,15 @@ function MembersSection({
                   onChange={(e) => setAddEmail(e.target.value)}
                 />
               </Field>
-              <Field label="Role">
+              <Field label={t("det.role")}>
                 <select
                   className={inputCls}
                   value={addRole}
                   onChange={(e) => setAddRole(e.target.value)}
                 >
-                  <option value="owner">Owner</option>
-                  <option value="admin">Admin</option>
-                  <option value="member">Member</option>
+                  <option value="owner">{t("det.role.owner")}</option>
+                  <option value="admin">{t("det.role.admin")}</option>
+                  <option value="member">{t("det.role.member")}</option>
                 </select>
               </Field>
               <button
@@ -440,7 +446,7 @@ function MembersSection({
                 disabled={busy || !addEmail.trim()}
                 onClick={handleAdd}
               >
-                {busy ? "Adding..." : "Add member"}
+                {busy ? t("det.adding") : t("det.addMember")}
               </button>
             </div>
           </div>
@@ -459,7 +465,7 @@ function MembersSection({
               >
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-medium text-zinc-900">
-                    {m.email ?? "Unknown"}
+                    {m.email ?? t("det.unknown")}
                   </p>
                   <p className="truncate font-mono text-xs text-zinc-400">
                     {m.user_id}
@@ -472,15 +478,15 @@ function MembersSection({
                     handleRoleChange(m.user_id, e.target.value)
                   }
                 >
-                  <option value="owner">owner</option>
-                  <option value="admin">admin</option>
-                  <option value="member">member</option>
+                  <option value="owner">{t("det.role.owner")}</option>
+                  <option value="admin">{t("det.role.admin")}</option>
+                  <option value="member">{t("det.role.member")}</option>
                 </select>
                 <button
                   type="button"
                   onClick={() => handleRemove(m.user_id)}
                   className="p-1.5 text-zinc-400 transition hover:text-red-600"
-                  title="Remove member"
+                  title={t("det.removeMember")}
                 >
                   <Trash2 className="h-4 w-4" />
                 </button>
@@ -504,6 +510,7 @@ function SubscriptionSection({
   slug: string;
   subscription: RestaurantSubscription;
 }) {
+  const { t } = useSuperadminLang();
   const [tier, setTier] = useState(initial.plan_tier);
   const [subStatus, setSubStatus] = useState(
     initial.status === "none" ? "active" : initial.status,
@@ -521,11 +528,11 @@ function SubscriptionSection({
     setFeedback(null);
     try {
       await updateSubscription(slug, tier, subStatus);
-      setFeedback({ type: "success", msg: "Subscription updated." });
+      setFeedback({ type: "success", msg: t("det.subUpdated") });
     } catch (err) {
       setFeedback({
         type: "error",
-        msg: err instanceof Error ? err.message : "Update failed.",
+        msg: err instanceof Error ? err.message : t("det.updateFailed"),
       });
     } finally {
       setBusy(false);
@@ -539,29 +546,32 @@ function SubscriptionSection({
           {feedback.msg}
         </Alert>
       )}
-      <Card title="Subscription">
+      <Card title={t("det.subscription")}>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Plan tier">
+          <Field label={t("det.planTier")}>
             <select
               className={inputCls}
               value={tier}
               onChange={(e) => setTier(e.target.value)}
             >
-              {PLAN_TIERS.map((t) => (
-                <option key={t} value={t}>
-                  {t}
+              {PLAN_TIERS.map((tierOpt) => (
+                <option key={tierOpt} value={tierOpt}>
+                  {t(`plan.${tierOpt}`)}
                 </option>
               ))}
             </select>
           </Field>
-          <Field label="Status">
+          <Field label={t("det.statusField")}>
             <select
               className={inputCls}
               value={subStatus}
               onChange={(e) => setSubStatus(e.target.value)}
             >
-              <option value="active">active</option>
-              <option value="inactive">inactive</option>
+              {SUB_STATUSES.map((st) => (
+                <option key={st} value={st}>
+                  {t(`status.${st}`)}
+                </option>
+              ))}
             </select>
           </Field>
         </div>
@@ -573,7 +583,7 @@ function SubscriptionSection({
             onClick={handleSave}
           >
             <Save className="h-4 w-4" />
-            {busy ? "Saving..." : "Update subscription"}
+            {busy ? t("det.saving") : t("det.updateSub")}
           </button>
         </div>
       </Card>
@@ -592,11 +602,12 @@ function MenusSection({
   slug: string;
   menus: RestaurantMenu[];
 }) {
+  const { t } = useSuperadminLang();
   return (
-    <Card title={`Menus (${menus.length})`}>
+    <Card title={t("det.menusTitle", { n: menus.length })}>
       {menus.length === 0 ? (
         <p className="py-6 text-center text-sm text-zinc-400">
-          No menus yet.
+          {t("det.noMenus")}
         </p>
       ) : (
         <div className="divide-y divide-zinc-100">
@@ -608,7 +619,7 @@ function MenusSection({
               <div className="min-w-0 flex-1">
                 <p className="font-medium text-zinc-900">{m.name}</p>
                 <p className="text-xs text-zinc-400">
-                  {m.item_count} item{m.item_count !== 1 ? "s" : ""}
+                  {t("det.items", { n: m.item_count })}
                 </p>
               </div>
               <span
@@ -618,14 +629,14 @@ function MenusSection({
                     : "bg-zinc-100 text-zinc-500"
                 }`}
               >
-                {m.is_active ? "Active" : "Inactive"}
+                {m.is_active ? t("status.active") : t("status.inactive")}
               </span>
               <a
                 href={`/${slug}/admin`}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="text-zinc-400 hover:text-zinc-600"
-                title="Open admin editor"
+                title={t("det.openEditor")}
               >
                 <ExternalLink className="h-4 w-4" />
               </a>
@@ -648,6 +659,7 @@ function DangerSection({
   restaurant: RestaurantDetail;
   onToggle: (active: boolean) => void;
 }) {
+  const { t } = useSuperadminLang();
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{
     type: "error" | "success";
@@ -656,8 +668,8 @@ function DangerSection({
 
   const handleToggle = async () => {
     const next = !restaurant.is_active;
-    const verb = next ? "reactivate" : "deactivate";
-    if (!confirm(`Are you sure you want to ${verb} "${restaurant.name}"?`))
+    const verb = next ? t("det.reactivate") : t("det.deactivate");
+    if (!confirm(t("det.confirmToggle", { verb, name: restaurant.name })))
       return;
 
     setBusy(true);
@@ -667,12 +679,12 @@ function DangerSection({
       onToggle(next);
       setFeedback({
         type: "success",
-        msg: `Restaurant ${next ? "reactivated" : "deactivated"}.`,
+        msg: next ? t("det.reactivated") : t("det.deactivated"),
       });
     } catch (err) {
       setFeedback({
         type: "error",
-        msg: err instanceof Error ? err.message : "Failed.",
+        msg: err instanceof Error ? err.message : t("det.failed"),
       });
     } finally {
       setBusy(false);
@@ -688,12 +700,12 @@ function DangerSection({
       )}
       <div className="rounded-2xl border-2 border-red-200 bg-white p-4 sm:p-5">
         <h3 className="mb-2 text-sm font-semibold text-red-700">
-          Danger Zone
+          {t("det.tab.danger")}
         </h3>
         <p className="mb-4 text-sm text-zinc-600">
           {restaurant.is_active
-            ? "Deactivating will hide this restaurant from diners. It can be reactivated later."
-            : "This restaurant is currently inactive. Reactivating will make it visible to diners again."}
+            ? t("det.dangerOn")
+            : t("det.dangerOff")}
         </p>
         <button
           type="button"
@@ -702,10 +714,10 @@ function DangerSection({
           onClick={handleToggle}
         >
           {busy
-            ? "Processing..."
+            ? t("det.processing")
             : restaurant.is_active
-              ? "Deactivate restaurant"
-              : "Reactivate restaurant"}
+              ? t("det.deactivateBtn")
+              : t("det.reactivateBtn")}
         </button>
       </div>
     </div>
@@ -717,6 +729,7 @@ function DangerSection({
 // ---------------------------------------------------------------------------
 
 export default function SuperadminRestaurantDetailPage() {
+  const { t } = useSuperadminLang();
   const params = useParams();
   const slug = String(params?.slug ?? "");
 
@@ -743,7 +756,7 @@ export default function SuperadminRestaurantDetailPage() {
       setMenus(data.menus);
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Failed to load restaurant.",
+        err instanceof Error ? err.message : "",
       );
     } finally {
       setLoading(false);
@@ -757,12 +770,12 @@ export default function SuperadminRestaurantDetailPage() {
   if (loading) {
     return (
       <main className="px-4 py-5 sm:px-6 sm:py-6 md:py-8">
-        <p className="text-sm text-zinc-400">Loading...</p>
+        <p className="text-sm text-zinc-400">{t("det.loading")}</p>
       </main>
     );
   }
 
-  if (error || !restaurant) {
+  if (error !== null || !restaurant) {
     return (
       <main className="px-4 py-5 sm:px-6 sm:py-6 md:py-8">
         <Link
@@ -770,9 +783,9 @@ export default function SuperadminRestaurantDetailPage() {
           className="mb-4 inline-flex items-center gap-1 text-sm text-zinc-500 hover:text-zinc-700"
         >
           <ArrowLeft className="h-4 w-4" />
-          Back to list
+          {t("det.back")}
         </Link>
-        <Alert variant="error">{error ?? "Restaurant not found."}</Alert>
+        <Alert variant="error">{error || t(restaurant ? "det.loadFailed" : "det.notFound")}</Alert>
       </main>
     );
   }
@@ -786,7 +799,7 @@ export default function SuperadminRestaurantDetailPage() {
           className="mb-3 inline-flex items-center gap-1 text-sm text-zinc-500 hover:text-zinc-700"
         >
           <ArrowLeft className="h-4 w-4" />
-          Back to list
+          {t("det.back")}
         </Link>
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div>
@@ -807,7 +820,7 @@ export default function SuperadminRestaurantDetailPage() {
                 className={`inline-block h-2 w-2 rounded-full ${restaurant.is_active ? "bg-emerald-500" : "bg-zinc-300"}`}
               />
               <span className="text-xs">
-                {restaurant.is_active ? "Active" : "Inactive"}
+                {restaurant.is_active ? t("status.active") : t("status.inactive")}
               </span>
             </p>
           </div>
@@ -817,18 +830,18 @@ export default function SuperadminRestaurantDetailPage() {
       {/* Tabs */}
       <div className="mb-5 overflow-x-auto">
         <div className="flex gap-1 rounded-xl border border-zinc-200 bg-zinc-100 p-1">
-          {TABS.map((t) => (
+          {TABS.map((tab) => (
             <button
-              key={t.key}
+              key={tab.key}
               type="button"
-              onClick={() => setActiveTab(t.key)}
+              onClick={() => setActiveTab(tab.key)}
               className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-medium transition ${
-                activeTab === t.key
+                activeTab === tab.key
                   ? "bg-white text-zinc-900 shadow-sm"
                   : "text-zinc-500 hover:text-zinc-700"
               }`}
             >
-              {t.label}
+              {t(tab.labelKey)}
             </button>
           ))}
         </div>

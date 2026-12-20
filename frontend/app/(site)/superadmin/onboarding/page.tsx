@@ -16,8 +16,10 @@ import StepSettings from "../../../../components/superadmin/onboarding/StepSetti
 import StepOwnerPlan from "../../../../components/superadmin/onboarding/StepOwnerPlan";
 import StepReview from "../../../../components/superadmin/onboarding/StepReview";
 import { menuPath } from "@/lib/menuPath";
+import { useSuperadminLang } from "@/context/SuperadminLangContext";
 
 export default function SuperadminOnboardingPage() {
+  const { t } = useSuperadminLang();
   const [step, setStep] = useState(0);
   const [state, setState] = useState<WizardState>(INITIAL_STATE);
   const [error, setError] = useState<string | null>(null);
@@ -34,25 +36,25 @@ export default function SuperadminOnboardingPage() {
 
     if (step === 0) {
       if (!state.name.trim()) {
-        setError("Restaurant name is required.");
+        setError(t("onb.nameRequired"));
         return;
       }
       if (!state.slug.trim()) {
-        setError("Slug is required.");
+        setError(t("onb.slugRequired"));
         return;
       }
       setBusy(true);
       try {
         const { available } = await checkSlugAvailability(state.slug);
         if (!available) {
-          setError(`Slug "${state.slug}" is already taken.`);
+          setError(t("onb.slugTaken", { slug: state.slug }));
           return;
         }
       } catch (err) {
         setError(
           err instanceof Error
             ? err.message
-            : "Failed to check slug availability.",
+            : t("onb.slugCheckFailed"),
         );
         return;
       } finally {
@@ -65,7 +67,7 @@ export default function SuperadminOnboardingPage() {
         !state.parsedMenu ||
         state.parsedMenu.categories.length === 0
       ) {
-        setError("Please upload and parse a menu, or add at least one category.");
+        setError(t("onb.menuRequired"));
         return;
       }
     }
@@ -97,7 +99,7 @@ export default function SuperadminOnboardingPage() {
       setResult(res);
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Failed to create restaurant.",
+        err instanceof Error ? err.message : t("onb.createFailed"),
       );
     } finally {
       setBusy(false);
@@ -109,27 +111,29 @@ export default function SuperadminOnboardingPage() {
       <main className="px-4 py-5 sm:px-6 sm:py-6 md:py-8">
         <div className="mx-auto max-w-2xl rounded-2xl border border-emerald-200 bg-emerald-50 p-6 text-center shadow-sm">
           <h1 className="text-xl font-bold text-emerald-800">
-            Restaurant Created!
+            {t("onb.created")}
           </h1>
           <p className="mt-2 text-sm text-emerald-700">
-            <strong>{result.restaurant_name}</strong> was created with{" "}
-            {result.categories_imported} categories and{" "}
-            {result.items_imported} items.
-            {result.owner_linked && " Owner has been linked."}
+            <strong>{result.restaurant_name}</strong>{" "}
+            {t("onb.createdBody", {
+              c: result.categories_imported,
+              i: result.items_imported,
+            })}
+            {result.owner_linked && ` ${t("onb.ownerLinked")}`}
           </p>
           <div className="mt-5 flex flex-col items-center gap-3 sm:flex-row sm:justify-center">
             <Link
               href={`/superadmin/restaurants/${result.restaurant_slug}`}
               className="rounded-xl bg-zinc-900 px-5 py-2.5 text-sm font-semibold text-white"
             >
-              Manage Restaurant
+              {t("onb.manageRestaurant")}
             </Link>
             <Link
               href={menuPath(result.restaurant_slug)}
               target="_blank"
               className="rounded-xl border border-zinc-300 px-5 py-2.5 text-sm font-medium text-zinc-700"
             >
-              View Diner Page
+              {t("onb.viewDiner")}
             </Link>
             <button
               type="button"
@@ -141,7 +145,7 @@ export default function SuperadminOnboardingPage() {
               }}
               className="rounded-xl border border-zinc-300 px-5 py-2.5 text-sm font-medium text-zinc-700"
             >
-              Onboard Another
+              {t("onb.another")}
             </button>
           </div>
         </div>
@@ -172,10 +176,10 @@ export default function SuperadminOnboardingPage() {
   return (
     <main className="px-4 py-5 sm:px-6 sm:py-6 md:py-8">
       <h1 className="text-xl font-bold text-zinc-900 sm:text-2xl">
-        Onboarding
+        {t("onb.title")}
       </h1>
       <p className="mt-1 max-w-3xl text-sm text-zinc-500">
-        Create a new restaurant step by step.
+        {t("onb.subtitle")}
       </p>
 
       <div className="mt-6">
@@ -183,7 +187,7 @@ export default function SuperadminOnboardingPage() {
           currentStep={step}
           onBack={() => setStep((s) => Math.max(0, s - 1))}
           onNext={() => void validateAndNext()}
-          nextLabel={step === STEPS.length - 1 ? "Create Restaurant" : "Next"}
+          nextLabel={step === STEPS.length - 1 ? t("onb.create") : t("onb.next")}
           nextDisabled={false}
           nextBusy={busy}
           hideBack={step === 0}

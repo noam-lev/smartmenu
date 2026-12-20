@@ -7,16 +7,11 @@ import {
   savePlanLimits,
   type PlanLimitsResponse,
 } from "@/lib/superadminApi";
+import { useSuperadminLang } from "@/context/SuperadminLangContext";
 
-const LABELS: Record<string, string> = {
-  max_items: "Items per restaurant",
-  max_categories: "Categories per restaurant",
-  max_scans: "Menu scans (free: total, paid: per day)",
-  max_translations: "Auto-translated texts per day (per restaurant)",
-};
-
-/** Small side card: edit the item/category/scan limits per plan. Empty field = code default. */
+/** Edit the item/category/scan/translate limits per plan. Empty field = code default. */
 export default function PlanLimitsCard() {
+  const { t } = useSuperadminLang();
   const [data, setData] = useState<PlanLimitsResponse | null>(null);
   const [draft, setDraft] = useState<Record<string, Record<string, string>>>({});
   const [status, setStatus] = useState<string | null>(null);
@@ -50,66 +45,63 @@ export default function PlanLimitsCard() {
     }
     try {
       load(await savePlanLimits(body));
-      setStatus("Saved");
+      setStatus(t("limits.saved"));
     } catch (e) {
       setStatus((e as Error).message);
     }
   }
 
   return (
-    <aside className="w-full max-w-sm rounded-lg border border-zinc-200 bg-white p-3 text-sm">
-      <h2 className="font-semibold text-zinc-900">Plan limits</h2>
+    <section className="w-full rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm sm:p-5">
+      <h2 className="text-base font-semibold text-zinc-900">{t("limits.title")}</h2>
+      <p className="mt-1 text-sm text-zinc-500">{t("limits.hint")}</p>
       {!data ? (
-        <p className="mt-2 text-zinc-500">{status ?? "Loading…"}</p>
+        <p className="mt-4 text-sm text-zinc-500">{status ?? t("shell.loading")}</p>
       ) : (
         <>
-          <table className="mt-2 w-full">
-            <thead>
-              <tr className="text-left text-xs text-zinc-500">
-                <th className="font-normal">Plan</th>
-                {data.keys.map((k) => (
-                  <th key={k} className="font-normal">
-                    {LABELS[k] ?? k}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {data.tiers.map((t) => (
-                <tr key={t.tier}>
-                  <td className="py-1 capitalize">{t.tier}</td>
+          <div className="mt-4 grid gap-3 md:grid-cols-2">
+            {data.tiers.map((tier) => (
+              <div key={tier.tier} className="rounded-xl border border-zinc-200 bg-zinc-50/60 p-3">
+                <h3 className="mb-3 text-sm font-semibold text-zinc-900">
+                  {t(`plan.${tier.tier}`) === `plan.${tier.tier}` ? tier.tier : t(`plan.${tier.tier}`)}
+                </h3>
+                <div className="grid gap-3 sm:grid-cols-2">
                   {data.keys.map((k) => (
-                    <td key={k} className="py-1 pr-1">
+                    <label key={k} className="block">
+                      <span className="mb-1 block text-xs leading-snug text-zinc-600">
+                        {t(`limits.${k}`) === `limits.${k}` ? k : t(`limits.${k}`)}
+                      </span>
                       <input
                         type="number"
                         min={1}
-                        className="w-20 rounded border border-zinc-300 px-1 py-0.5"
-                        value={draft[t.tier]?.[k] ?? ""}
+                        dir="ltr"
+                        className="w-full rounded-lg border border-zinc-300 bg-white px-2 py-1.5 text-sm"
+                        value={draft[tier.tier]?.[k] ?? ""}
                         onChange={(e) =>
                           setDraft((d) => ({
                             ...d,
-                            [t.tier]: { ...d[t.tier], [k]: e.target.value },
+                            [tier.tier]: { ...d[tier.tier], [k]: e.target.value },
                           }))
                         }
                       />
-                    </td>
+                    </label>
                   ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <div className="mt-2 flex items-center gap-2">
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className="mt-4 flex items-center gap-3">
             <button
               type="button"
               onClick={save}
-              className="rounded bg-zinc-900 px-3 py-1 text-white"
+              className="rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white"
             >
-              Save
+              {t("limits.save")}
             </button>
-            {status && <span className="text-xs text-zinc-600">{status}</span>}
+            {status && <span className="text-sm text-zinc-600">{status}</span>}
           </div>
         </>
       )}
-    </aside>
+    </section>
   );
 }

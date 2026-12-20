@@ -28,7 +28,9 @@ logger = logging.getLogger(__name__)
 router = APIRouter(tags=["superadmin-restaurants"])
 
 _VALID_PLAN_TIERS = frozenset({"free", "starter", "pro", "enterprise"})
-_VALID_SUB_STATUSES = frozenset({"active", "inactive"})
+# Every status the system writes: active/inactive (manual), trialing (self-signup trial),
+# grace/expired (trial lifecycle job, see services/trial_lifecycle.py).
+_VALID_SUB_STATUSES = frozenset({"active", "inactive", "trialing", "grace", "expired"})
 
 
 # ---------------------------------------------------------------------------
