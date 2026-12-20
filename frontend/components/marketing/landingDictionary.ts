@@ -5,7 +5,7 @@ export const landingCopy = {
     brand: "Tafrito",
     heroTitle: "המסעדה שלך יכולה למכור יותר.",
     heroSubtitle:
-      "בתוך פחות מחמש דקות אנחנו הופכים את התפריט שלכם לדיגיטלי. ואז - אנחנו הולכים לגרום לכם להרוויח יותר. איך? תמשיכו לגלול.",
+      "מצלמים את התפריט המודפס, ובתוך פחות מחמש דקות הוא מוכן כתפריט דיגיטלי עם קוד QR. הצעות מכירה חכמות עוזרות להגדיל את החשבון בכל שולחן, בלי עבודה נוספת לצוות.",
     heroCta: "צלמו את התפריט והתחילו",
     howItWorksTitle: "איך תפריטו עובד?",
     howItWorksBody:
@@ -149,7 +149,7 @@ export const landingCopy = {
     brand: "Tafrito",
     heroTitle: "Your menu can sell more.",
     heroSubtitle:
-      "Snap a photo of your printed menu and get a branded digital menu in under five minutes. Smart add-on suggestions then help every table order a little more. Keep scrolling to see how.",
+      "Photograph your printed menu and it becomes a digital menu with a QR code in under five minutes. Smart add-on suggestions help lift every check, with no extra work for your team.",
     heroCta: "Start free for 30 days",
     howItWorksTitle: "How Tafrito works",
     howItWorksBody:

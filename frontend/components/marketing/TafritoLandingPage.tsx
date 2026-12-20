@@ -698,13 +698,13 @@ export function TafritoLandingPage({ initialLocale }: { initialLocale: LandingLo
         <section className="flex min-h-[calc(100vh-80px)] flex-col items-center bg-kraft lg:flex-row">
           <div className="relative z-10 mx-auto flex w-full max-w-[1400px] flex-col items-center justify-between ps-8 pe-8 lg:flex-row lg:ps-12 lg:pe-12">
             <div className="flex w-full flex-col items-start py-16 lg:w-[45%] lg:py-24">
-              <h1 className="text-5xl font-black leading-tight text-espresso sm:text-6xl lg:text-7xl">
+              <h1 className="text-5xl font-extrabold leading-tight text-espresso sm:text-6xl lg:text-7xl">
                 {renderHeroTitle(t.heroTitle)}
               </h1>
-              <div className="mt-8 max-w-md border-s-4 border-espresso/20 ps-6">
-                <p className="text-lg font-medium leading-snug text-warm-brown">{t.heroSubtitle}</p>
+              <div className="mt-8 max-w-md">
+                <p className="text-lg font-normal leading-snug text-warm-brown">{t.heroSubtitle}</p>
               </div>
-              <a href={`/start?lang=${locale}`} className="mt-12 cursor-pointer rounded-sm bg-fresh-green py-4 ps-10 pe-10 text-sm font-bold uppercase tracking-tight text-kraft transition hover:bg-fresh-green/90 active:translate-y-px inline-block text-center">
+              <a href={`/start?lang=${locale}`} className="mt-12 cursor-pointer rounded-sm bg-fresh-green py-4 ps-10 pe-10 text-sm font-semibold uppercase tracking-tight text-kraft transition hover:bg-fresh-green/90 active:translate-y-px inline-block text-center">
                 {t.heroCta}
               </a>
             </div>
