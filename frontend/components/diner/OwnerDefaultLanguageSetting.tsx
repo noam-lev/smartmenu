@@ -2,10 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Locale } from "../../types/menu";
-import { updateRestaurantDefaultLocale } from "../../lib/menuApi";
+import { RestaurantLanguagesError, updateRestaurantLanguages } from "../../lib/menuApi";
+import { LOCALE_CODES, localeNativeName } from "../../lib/locales";
 import { getSupportedLocalesFromSettings } from "../../lib/supportedLocales";
 import { isValidLocale } from "../../lib/tenantLocale";
-import { getUiMessage, type UiMessageKey } from "../../utils/i18n";
+import { getUiMessage, getUiTemplate } from "../../utils/i18n";
 
 type OwnerDefaultLanguageSettingProps = {
   locale: Locale;
@@ -15,12 +16,7 @@ type OwnerDefaultLanguageSettingProps = {
   onSaved: (settings: Record<string, unknown>) => void;
 };
 
-function localeOptionLabel(code: Locale, uiLocale: Locale): string {
-  const key: UiMessageKey =
-    code === "he" ? "languageHebrew" : "languageEnglish";
-  return getUiMessage(key, uiLocale);
-}
-
+/** Which languages the restaurant operates in: one default plus any others (plan-limited). */
 export default function OwnerDefaultLanguageSetting({
   locale,
   restaurantSlug,
@@ -40,41 +36,64 @@ export default function OwnerDefaultLanguageSetting({
     if (typeof fromSettings === "string" && isValidLocale(fromSettings)) {
       return fromSettings;
     }
-    return "he" as Locale;
+    return "en" as Locale;
   }, [defaultLocale, settings]);
 
-  const availableLocales = useMemo(
+  const currentLanguages = useMemo(
     () => getSupportedLocalesFromSettings(settings, currentDefault),
     [settings, currentDefault],
   );
 
-  const [selected, setSelected] = useState<Locale>(currentDefault);
+  const [selectedDefault, setSelectedDefault] = useState<Locale>(currentDefault);
+  const [selected, setSelected] = useState<Locale[]>(currentLanguages);
 
   useEffect(() => {
-    setSelected(currentDefault);
-  }, [currentDefault]);
+    setSelectedDefault(currentDefault);
+    setSelected(currentLanguages);
+  }, [currentDefault, currentLanguages]);
+
+  const toggle = (code: Locale) => {
+    if (code === selectedDefault) return; // the default is always on
+    setSelected((prev) => (prev.includes(code) ? prev.filter((c) => c !== code) : [...prev, code]));
+  };
+
+  const changeDefault = (code: Locale) => {
+    setSelectedDefault(code);
+    setSelected((prev) => (prev.includes(code) ? prev : [...prev, code]));
+  };
 
   const handleSave = useCallback(async () => {
     setSaveError(null);
     setSavedFlash(false);
     setIsSaving(true);
     try {
-      const updated = await updateRestaurantDefaultLocale(restaurantSlug, selected);
+      const ordered = [selectedDefault, ...selected.filter((c) => c !== selectedDefault)];
+      const updated = await updateRestaurantLanguages(restaurantSlug, {
+        defaultLocale: selectedDefault,
+        supportedLocales: ordered,
+      });
       onSaved(updated);
       setSavedFlash(true);
       window.setTimeout(() => setSavedFlash(false), 2000);
     } catch (error) {
-      setSaveError(
-        error instanceof Error
-          ? error.message
-          : getUiMessage("failedToSaveChanges", locale),
-      );
+      if (error instanceof RestaurantLanguagesError && error.code === "languages_limit") {
+        setSaveError(
+          getUiTemplate("ownerLanguagesLimit", locale, { count: String(error.limit ?? 2) }),
+        );
+      } else {
+        setSaveError(
+          error instanceof Error ? error.message : getUiMessage("failedToSaveChanges", locale),
+        );
+      }
     } finally {
       setIsSaving(false);
     }
-  }, [locale, onSaved, restaurantSlug, selected]);
+  }, [locale, onSaved, restaurantSlug, selected, selectedDefault]);
 
-  const isDirty = selected !== currentDefault;
+  const isDirty =
+    selectedDefault !== currentDefault ||
+    selected.length !== currentLanguages.length ||
+    selected.some((code) => !currentLanguages.includes(code));
 
   return (
     <div className="space-y-4 p-4">
@@ -92,23 +111,46 @@ export default function OwnerDefaultLanguageSetting({
           {getUiMessage("ownerSettingsDefaultLanguageLabel", locale)}
         </span>
         <select
-          value={selected}
+          value={selectedDefault}
           onChange={(e) => {
-            const value = e.target.value;
-            if (isValidLocale(value)) {
-              setSelected(value);
-            }
+            if (isValidLocale(e.target.value)) changeDefault(e.target.value);
           }}
-          disabled={isSaving || availableLocales.length === 0}
+          disabled={isSaving}
           className="w-full rounded-xl border border-zinc-300 bg-white px-3 py-2.5 text-sm text-zinc-900 shadow-sm focus:border-zinc-500 focus:outline-none focus:ring-1 focus:ring-zinc-500"
         >
-          {availableLocales.map((code) => (
+          {LOCALE_CODES.map((code) => (
             <option key={code} value={code}>
-              {localeOptionLabel(code, locale)}
+              {localeNativeName(code)}
             </option>
           ))}
         </select>
       </label>
+
+      <fieldset className="space-y-2">
+        <legend className="text-xs font-medium text-zinc-600">
+          {getUiMessage("ownerLanguagesAlso", locale)}
+        </legend>
+        <p className="text-xs text-zinc-500">{getUiMessage("ownerLanguagesAlsoHint", locale)}</p>
+        <div className="grid grid-cols-2 gap-2">
+          {LOCALE_CODES.map((code) => {
+            const isDefault = code === selectedDefault;
+            return (
+              <label
+                key={code}
+                className="flex min-h-[40px] items-center gap-2 rounded-xl border border-zinc-200 px-3 text-sm text-zinc-800"
+              >
+                <input
+                  type="checkbox"
+                  checked={selected.includes(code)}
+                  disabled={isDefault || isSaving}
+                  onChange={() => toggle(code)}
+                />
+                <span>{localeNativeName(code)}</span>
+              </label>
+            );
+          })}
+        </div>
+      </fieldset>
 
       {saveError ? <p className="text-xs text-red-600">{saveError}</p> : null}
       {savedFlash ? (

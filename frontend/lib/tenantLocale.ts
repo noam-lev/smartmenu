@@ -124,7 +124,7 @@ export function resolveTenantLocale(input: {
   if (input.supportedLocales && input.supportedLocales.length > 0) {
     return input.supportedLocales[0];
   }
-  return "he";
+  return "en";
 }
 
 export function supportedLocalesFromRestaurantSettings(

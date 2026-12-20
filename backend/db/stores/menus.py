@@ -83,6 +83,24 @@ class MenuStore(Store):
         tz = _as_dict(rows[0].get("settings")).get("timezone") if rows else None
         return tz.strip() if isinstance(tz, str) and tz.strip() else DEFAULT_TIMEZONE
 
+    async def get_languages(self, restaurant_id: str) -> tuple[str, list[str]]:
+        """(default language, all the restaurant's languages, default first)."""
+        return await self._run(self._languages_sync, restaurant_id)
+
+    def _languages_sync(self, restaurant_id: str) -> tuple[str, list[str]]:
+        from core.locales import restaurant_languages
+
+        rows = (
+            self._client.table("restaurants")
+            .select("settings")
+            .eq("id", restaurant_id)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+        return restaurant_languages(rows[0].get("settings") if rows else None)
+
     def _list_sync(self, restaurant_id: str) -> list[dict[str, Any]]:
         return [_public(r) for r in self._rows(restaurant_id)]
 
@@ -105,7 +123,8 @@ class MenuStore(Store):
         names = {k: v.strip() for k, v in (spec.get("names") or {}).items() if v and v.strip()}
         if not names:
             raise MenuError("invalid_spec", "A menu needs a name.")
-        base_name = names.get("en") or names.get("he") or next(iter(names.values()))
+        default_locale = self._restaurant_default_locale(restaurant_id)
+        base_name = names.get(default_locale) or names.get("en") or next(iter(names.values()))
         slug_base = (
             slugify_menu_name(names.get("en", "")) or slugify_menu_name(base_name) or "menu"
         )
@@ -192,7 +211,8 @@ class MenuStore(Store):
         if source is None:
             raise MenuError("menu_not_found")
         if not spec.get("names"):
-            spec = {**spec, "names": {"en": f"{source.get('name')} copy"}}
+            default_locale = self._restaurant_default_locale(restaurant_id)
+            spec = {**spec, "names": {default_locale: f"{source.get('name')} copy"}}
         prepared = self._prepare_spec(restaurant_id, spec)
         try:
             resp = self._client.rpc(

@@ -53,6 +53,8 @@ class RestaurantStore(Store):
         social_links: dict[str, object] | None | object = ...,
         default_locale: str | None | object = ...,
         timezone: str | None | object = ...,
+        supported_locales: list[str] | None | object = ...,
+        max_languages: int | None = None,
     ) -> dict[str, Any] | None:
         return await self._run(
             self._patch_restaurant_settings_sync,
@@ -62,6 +64,8 @@ class RestaurantStore(Store):
             social_links,
             default_locale,
             timezone,
+            supported_locales,
+            max_languages,
         )
 
     def _patch_restaurant_settings_sync(
@@ -72,7 +76,10 @@ class RestaurantStore(Store):
         social_links: dict[str, object] | None | object,
         default_locale: str | None | object,
         timezone: str | None | object = ...,
+        supported_locales: list[str] | None | object = ...,
+        max_languages: int | None = None,
     ) -> dict[str, Any] | None:
+        from core.locales import LanguageLimitError, clean_locale_list, restaurant_languages
         from core.social_links import (
             apply_social_links_patch,
             parse_social_links_from_settings,
@@ -108,6 +115,18 @@ class RestaurantStore(Store):
                 settings.pop("default_locale", None)
             else:
                 settings["default_locale"] = str(default_locale).strip().lower()
+        if supported_locales is not ... or default_locale is not ...:
+            # The default language is always one of the restaurant's languages.
+            requested = (
+                clean_locale_list(supported_locales)
+                if supported_locales is not ... and supported_locales is not None
+                else restaurant_languages(settings)[1]
+            )
+            default, languages = restaurant_languages({**settings, "supported_locales": requested})
+            if max_languages is not None and len(languages) > max_languages:
+                raise LanguageLimitError(max_languages)
+            settings["supported_locales"] = languages
+            settings["default_locale"] = default
         if timezone is not ...:
             if timezone is None:
                 settings.pop("timezone", None)

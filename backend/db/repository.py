@@ -215,6 +215,8 @@ class MenuRepository(ABC):
         social_links: dict[str, object] | None | object = ...,
         default_locale: str | None | object = ...,
         timezone: str | None | object = ...,
+        supported_locales: list[str] | None | object = ...,
+        max_languages: int | None = None,
     ) -> dict[str, Any] | None:
         """Merge banner_url / qr_logo_url / social_links / default_locale into restaurants.settings."""
         raise NotImplementedError

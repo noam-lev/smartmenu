@@ -350,30 +350,55 @@ export async function updateRestaurantSocialLinks(
   return data.restaurant?.settings ?? {};
 }
 
-export async function updateRestaurantDefaultLocale(
+export class RestaurantLanguagesError extends Error {
+  constructor(
+    readonly code: "languages_limit" | "unknown",
+    message: string,
+    readonly limit?: number,
+  ) {
+    super(message);
+    this.name = "RestaurantLanguagesError";
+  }
+}
+
+/** Save the restaurant's default language and the full list of languages it operates in. */
+export async function updateRestaurantLanguages(
   restaurantSlug: string,
-  defaultLocale: Locale,
+  input: { defaultLocale: Locale; supportedLocales: Locale[] },
 ): Promise<Record<string, unknown>> {
   const response = await fetch(
     `${API_BASE_URL}/api/owner/${encodeURIComponent(restaurantSlug)}/restaurant`,
     {
       method: "PATCH",
       headers: await getOwnerAuthHeaders(true),
-      body: JSON.stringify({ default_locale: defaultLocale }),
+      body: JSON.stringify({
+        default_locale: input.defaultLocale,
+        supported_locales: input.supportedLocales,
+      }),
     },
   );
 
   if (!response.ok) {
-    let detail = `Failed to update default language (${response.status})`;
+    let message = `Failed to update languages (${response.status})`;
+    let code: "languages_limit" | "unknown" = "unknown";
+    let limit: number | undefined;
     try {
-      const body = (await response.json()) as { detail?: string };
+      const body = (await response.json()) as {
+        detail?: string | { code?: string; message?: string; limit?: number };
+      };
       if (typeof body.detail === "string" && body.detail.trim()) {
-        detail = body.detail;
+        message = body.detail;
+      } else if (body.detail && typeof body.detail === "object") {
+        if (body.detail.code === "languages_limit") {
+          code = "languages_limit";
+          limit = body.detail.limit;
+        }
+        if (body.detail.message) message = body.detail.message;
       }
     } catch {
       // ignore parse errors
     }
-    throw new Error(detail);
+    throw new RestaurantLanguagesError(code, message, limit);
   }
 
   const data = (await response.json()) as {
