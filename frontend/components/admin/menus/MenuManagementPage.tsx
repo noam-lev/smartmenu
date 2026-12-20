@@ -135,6 +135,9 @@ export default function MenuManagementPage({ restaurantSlug }: { restaurantSlug:
   const [data, setData] = useState<OwnerMenusList | null>(null);
   const [loadError, setLoadError] = useState(false);
   const [busy, setBusy] = useState(false);
+  // True from the moment we leave for another page (new menu's editor, the photo wizard) until it
+  // opens: a full-page spinner, and the list is not reloaded underneath it.
+  const [navigating, setNavigating] = useState(false);
   const [openActions, setOpenActions] = useState<string | null>(null);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [names, setNames] = useState<Names>(EMPTY_NAMES);
@@ -200,16 +203,21 @@ export default function MenuManagementPage({ restaurantSlug }: { restaurantSlug:
     [alert, locale],
   );
 
-  const run = async (action: () => Promise<void>) => {
+  const run = async (action: () => Promise<void | "navigating">) => {
     setBusy(true);
+    let leaving = false;
     try {
-      await action();
+      if ((await action()) === "navigating") {
+        leaving = true;
+        setNavigating(true); // keep busy; the page is being replaced
+        return;
+      }
       await load();
     } catch (error) {
       await showError(error);
       await load();
     } finally {
-      setBusy(false);
+      if (!leaving) setBusy(false);
     }
   };
 
@@ -265,6 +273,7 @@ export default function MenuManagementPage({ restaurantSlug }: { restaurantSlug:
       if (current.type === "add") {
         const created = await createOwnerMenu(restaurantSlug, { names: payload, kind });
         window.location.href = tenantHref(adminMenuHref(restaurantSlug, created), locale);
+        return "navigating";
       } else if (current.type === "rename") {
         await patchOwnerMenu(restaurantSlug, current.menu.slug, { names: payload });
       } else {
@@ -296,6 +305,7 @@ export default function MenuManagementPage({ restaurantSlug }: { restaurantSlug:
       try {
         const draft = await createAddMenuDraft(restaurantSlug, name);
         window.location.href = `/start/${draft.id}`;
+        return "navigating";
       } catch (error) {
         await alert({
           title: getUiMessage("dialogErrorTitle", locale),
@@ -364,6 +374,16 @@ export default function MenuManagementPage({ restaurantSlug }: { restaurantSlug:
       lang={locale}
       className="mx-auto min-h-[100dvh] max-w-2xl bg-white px-4 pb-16 pt-4"
     >
+      {navigating ? (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed inset-0 z-[100] flex flex-col items-center justify-center gap-3 bg-white/90"
+        >
+          <span className="h-8 w-8 animate-spin rounded-full border-4 border-zinc-300 border-t-zinc-900" />
+          <p className="text-sm font-semibold text-zinc-700">{t("ownerMenusOpening")}</p>
+        </div>
+      ) : null}
       <a
         href={adminHref}
         className="inline-flex min-h-[44px] items-center gap-1.5 text-sm font-semibold text-zinc-600 hover:text-zinc-900"
