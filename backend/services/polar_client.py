@@ -17,6 +17,10 @@ _BASES = {"sandbox": "https://sandbox-api.polar.sh", "production": "https://api.
 class PolarError(Exception):
     """Polar is unreachable, misconfigured or refused the request."""
 
+    def __init__(self, message: str, detail: str = "") -> None:
+        super().__init__(message)
+        self.detail = detail
+
 
 class PolarClient:
     def __init__(self, settings: Settings, transport: httpx.AsyncBaseTransport | None = None) -> None:
@@ -40,7 +44,7 @@ class PolarClient:
             raise PolarError("Could not reach the payment provider.") from exc
         if resp.status_code >= 400:
             logger.error("Polar %s returned %s: %s", path, resp.status_code, resp.text[:300])
-            raise PolarError("The payment provider rejected the request.")
+            raise PolarError("The payment provider rejected the request.", detail=resp.text[:300])
         return resp.json()
 
     async def create_checkout(
