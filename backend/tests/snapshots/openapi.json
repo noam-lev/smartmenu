@@ -130,6 +130,34 @@
         "title": "Body_upload_image_api_owner__restaurant_slug__upload_image_post",
         "type": "object"
       },
+      "CancelAndRefundBody": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "description": "Cents to refund; at most what is still refundable on the order.",
+            "exclusiveMinimum": 0.0,
+            "title": "Amount",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "amount"
+        ],
+        "title": "CancelAndRefundBody",
+        "type": "object"
+      },
+      "CancelBody": {
+        "additionalProperties": false,
+        "properties": {
+          "immediate": {
+            "default": false,
+            "title": "Immediate",
+            "type": "boolean"
+          }
+        },
+        "title": "CancelBody",
+        "type": "object"
+      },
       "CategoryCreateRequest": {
         "description": "Create a category on the restaurant's active menu.",
         "properties": {
@@ -269,6 +297,34 @@
           "sort_order"
         ],
         "title": "CategoryResponse",
+        "type": "object"
+      },
+      "CheckoutPayload": {
+        "additionalProperties": false,
+        "properties": {
+          "interval": {
+            "default": "month",
+            "enum": [
+              "month",
+              "year"
+            ],
+            "title": "Interval",
+            "type": "string"
+          },
+          "plan": {
+            "enum": [
+              "starter",
+              "pro",
+              "enterprise"
+            ],
+            "title": "Plan",
+            "type": "string"
+          }
+        },
+        "required": [
+          "plan"
+        ],
+        "title": "CheckoutPayload",
         "type": "object"
       },
       "DeleteImagePayload": {
@@ -3250,6 +3306,261 @@
         "summary": "Ping Owner",
         "tags": [
           "owner"
+        ]
+      }
+    },
+    "/api/owner/{restaurant_slug}/billing": {
+      "get": {
+        "operationId": "get_billing_api_owner__restaurant_slug__billing_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "restaurant_slug",
+            "required": true,
+            "schema": {
+              "title": "Restaurant Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Billing Api Owner  Restaurant Slug  Billing Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Billing",
+        "tags": [
+          "owner-billing"
+        ]
+      }
+    },
+    "/api/owner/{restaurant_slug}/billing/checkout": {
+      "post": {
+        "operationId": "start_checkout_api_owner__restaurant_slug__billing_checkout_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "restaurant_slug",
+            "required": true,
+            "schema": {
+              "title": "Restaurant Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckoutPayload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Start Checkout Api Owner  Restaurant Slug  Billing Checkout Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start Checkout",
+        "tags": [
+          "owner-billing"
+        ]
+      }
+    },
+    "/api/owner/{restaurant_slug}/billing/portal": {
+      "post": {
+        "operationId": "open_portal_api_owner__restaurant_slug__billing_portal_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "restaurant_slug",
+            "required": true,
+            "schema": {
+              "title": "Restaurant Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Open Portal Api Owner  Restaurant Slug  Billing Portal Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Open Portal",
+        "tags": [
+          "owner-billing"
+        ]
+      }
+    },
+    "/api/owner/{restaurant_slug}/billing/prices": {
+      "get": {
+        "description": "The plans' prices exactly as Polar will charge them, so the page never drifts from checkout.",
+        "operationId": "get_prices_api_owner__restaurant_slug__billing_prices_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "restaurant_slug",
+            "required": true,
+            "schema": {
+              "title": "Restaurant Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Prices Api Owner  Restaurant Slug  Billing Prices Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Prices",
+        "tags": [
+          "owner-billing"
         ]
       }
     },
@@ -6591,6 +6902,270 @@
         ]
       }
     },
+    "/api/superadmin/restaurants/{slug}/subscription/cancel": {
+      "post": {
+        "description": "Cancel the Polar subscription: at period end (default) or immediately.\n\nThe plan changes when Polar's webhook arrives. Refunds are issued by hand in the Polar dashboard.",
+        "operationId": "cancel_polar_subscription_api_superadmin_restaurants__slug__subscription_cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Cancel Polar Subscription Api Superadmin Restaurants  Slug  Subscription Cancel Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Polar Subscription",
+        "tags": [
+          "superadmin-restaurants"
+        ]
+      }
+    },
+    "/api/superadmin/restaurants/{slug}/subscription/cancel-and-refund": {
+      "post": {
+        "description": "Cancel immediately, then refund `amount` of the latest paid order.\n\nThe subscription is cancelled first: a failed refund can be redone in the Polar dashboard, whereas money\nalready returned cannot be taken back.",
+        "operationId": "cancel_and_refund_api_superadmin_restaurants__slug__subscription_cancel_and_refund_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelAndRefundBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Cancel And Refund Api Superadmin Restaurants  Slug  Subscription Cancel And Refund Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel And Refund",
+        "tags": [
+          "superadmin-restaurants"
+        ]
+      }
+    },
+    "/api/superadmin/restaurants/{slug}/subscription/detach": {
+      "post": {
+        "description": "Make the plan manual again. Does NOT cancel the subscription in Polar.",
+        "operationId": "detach_polar_subscription_api_superadmin_restaurants__slug__subscription_detach_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Detach Polar Subscription Api Superadmin Restaurants  Slug  Subscription Detach Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Detach Polar Subscription",
+        "tags": [
+          "superadmin-restaurants"
+        ]
+      }
+    },
+    "/api/superadmin/restaurants/{slug}/subscription/refund-preview": {
+      "get": {
+        "description": "What cancelling now would give back: the unused part of the latest paid period.",
+        "operationId": "refund_preview_api_superadmin_restaurants__slug__subscription_refund_preview_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Refund Preview Api Superadmin Restaurants  Slug  Subscription Refund Preview Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Refund Preview",
+        "tags": [
+          "superadmin-restaurants"
+        ]
+      }
+    },
     "/api/superadmin/upload-image": {
       "post": {
         "operationId": "superadmin_upload_image_api_superadmin_upload_image_post",
@@ -6651,6 +7226,31 @@
         "summary": "Superadmin Upload Image",
         "tags": [
           "superadmin-restaurants"
+        ]
+      }
+    },
+    "/api/webhooks/polar": {
+      "post": {
+        "operationId": "polar_webhook_api_webhooks_polar_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Polar Webhook Api Webhooks Polar Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Polar Webhook",
+        "tags": [
+          "webhooks"
         ]
       }
     },

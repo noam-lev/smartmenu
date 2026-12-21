@@ -28,6 +28,24 @@ class AccountStore(Store):
         """The restaurant's newest subscription row that grants its tier (plan_tier, status), if any."""
         return await self._run(self._active_subscription_sync, restaurant_id)
 
+    async def billing_summary(self, restaurant_id: str) -> dict[str, Any]:
+        """The newest subscription row with its billing columns ({} when none)."""
+        return await self._run(self._billing_summary_sync, restaurant_id)
+
+    def _billing_summary_sync(self, restaurant_id: str) -> dict[str, Any]:
+        resp = (
+            self._client.table("subscriptions")
+            .select(
+                "plan_tier,status,current_period_end,billing_interval,cancel_at_period_end,past_due,"
+                "payment_provider,external_customer_id,external_subscription_id"
+            )
+            .eq("restaurant_id", restaurant_id)
+            .order("created_at", desc=True)
+            .limit(1)
+            .execute()
+        )
+        return dict(_first(resp.data or []) or {})
+
     async def subscription_status(self, restaurant_id: str) -> tuple[str, str]:
         """(status, plan_tier) of the restaurant's newest subscription row ('', '' when none)."""
         return await self._run(self._subscription_status_sync, restaurant_id)

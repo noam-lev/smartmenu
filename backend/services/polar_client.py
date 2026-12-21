@@ -1,0 +1,110 @@
+"""Thin async client for the parts of the Polar API we use (checkouts, customer portal, revoke)."""
+
+from __future__ import annotations
+
+import logging
+from typing import Any
+
+import httpx
+
+from core.config import Settings
+
+logger = logging.getLogger(__name__)
+
+_BASES = {"sandbox": "https://sandbox-api.polar.sh", "production": "https://api.polar.sh"}
+
+
+class PolarError(Exception):
+    """Polar is unreachable, misconfigured or refused the request."""
+
+    def __init__(self, message: str, detail: str = "") -> None:
+        super().__init__(message)
+        self.detail = detail
+
+
+class PolarClient:
+    def __init__(self, settings: Settings, transport: httpx.AsyncBaseTransport | None = None) -> None:
+        if not settings.polar_access_token:
+            raise PolarError("Billing is not configured.")
+        self._base = _BASES.get(settings.polar_server, _BASES["production"])
+        self._token = settings.polar_access_token
+        self._transport = transport
+
+    async def _post(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
+        return await self._send("POST", path, body)
+
+    async def _send(self, method: str, path: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
+        try:
+            async with httpx.AsyncClient(timeout=15, transport=self._transport) as client:
+                resp = await client.request(
+                    method, f"{self._base}{path}", json=body, headers={"Authorization": f"Bearer {self._token}"}
+                )
+        except httpx.HTTPError as exc:
+            logger.error("Polar request %s failed: %s", path, exc)
+            raise PolarError("Could not reach the payment provider.") from exc
+        if resp.status_code >= 400:
+            logger.error("Polar %s returned %s: %s", path, resp.status_code, resp.text[:300])
+            raise PolarError("The payment provider rejected the request.", detail=resp.text[:300])
+        return resp.json()
+
+    async def create_checkout(
+        self,
+        *,
+        product_id: str,
+        external_customer_id: str,
+        restaurant_id: str,
+        success_url: str,
+        return_url: str,
+        customer_email: str | None = None,
+        customer_ip: str | None = None,
+    ) -> str:
+        body: dict[str, Any] = {
+            "products": [product_id],
+            "external_customer_id": external_customer_id,
+            "metadata": {"restaurant_id": restaurant_id},
+            "success_url": success_url,
+            "return_url": return_url,
+        }
+        if customer_email:
+            body["customer_email"] = customer_email
+        if customer_ip:
+            body["customer_ip_address"] = customer_ip
+        return str((await self._post("/v1/checkouts/", body))["url"])
+
+    async def create_portal_url(self, *, customer_id: str, return_url: str) -> str:
+        """Pre-authenticated customer portal link; `customer_id` is Polar's own customer id."""
+        data = await self._post("/v1/customer-sessions/", {"customer_id": customer_id, "return_url": return_url})
+        return str(data["customer_portal_url"])
+
+    async def get_product_prices(self, product_id: str) -> dict[str, int]:
+        """{currency: amount in cents} of a product's fixed prices (currency lower-case)."""
+        data = await self._send("GET", f"/v1/products/{product_id}", None)  # type: ignore[arg-type]
+        out: dict[str, int] = {}
+        for price in data.get("prices") or []:
+            amount, currency = price.get("price_amount"), price.get("price_currency")
+            if isinstance(amount, int) and not isinstance(amount, bool) and isinstance(currency, str) and amount >= 0:
+                out[currency.lower()] = amount
+        return out
+
+    async def cancel_subscription(self, subscription_id: str, *, immediate: bool) -> None:
+        """Cancel at the end of the paid period, or revoke right away (access ends now; no refund is issued)."""
+        body = {"revoke": True} if immediate else {"cancel_at_period_end": True}
+        await self._send("PATCH", f"/v1/subscriptions/{subscription_id}", body)
+
+    async def get_subscription(self, subscription_id: str) -> dict[str, Any]:
+        return await self._send("GET", f"/v1/subscriptions/{subscription_id}")
+
+    async def latest_paid_order(self, subscription_id: str) -> dict[str, Any] | None:
+        """The newest order of this subscription that was actually charged (None when there is none)."""
+        data = await self._send("GET", f"/v1/orders/?subscription_id={subscription_id}&limit=10")
+        for order in data.get("items") or []:
+            if order.get("status") in ("paid", "partially_refunded"):
+                return dict(order)
+        return None
+
+    async def create_refund(self, *, order_id: str, amount_cents: int, comment: str) -> dict[str, Any]:
+        """Refund `amount_cents` of an order (Polar treats it as the amount returned to the customer)."""
+        return await self._post(
+            "/v1/refunds/",
+            {"order_id": order_id, "reason": "customer_request", "amount": amount_cents, "comment": comment},
+        )

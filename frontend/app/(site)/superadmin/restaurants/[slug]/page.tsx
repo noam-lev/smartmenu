@@ -23,6 +23,10 @@ import {
   type RestaurantMember,
   type RestaurantSubscription,
   type RestaurantMenu,
+  cancelAndRefund,
+  cancelPolarSubscription,
+  getRefundPreview,
+  detachPolarSubscription,
 } from "../../../../../lib/superadminApi";
 import { menuPath } from "@/lib/menuPath";
 import { useSuperadminLang } from "@/context/SuperadminLangContext";
@@ -506,9 +510,11 @@ function MembersSection({
 function SubscriptionSection({
   slug,
   subscription: initial,
+  onChanged,
 }: {
   slug: string;
   subscription: RestaurantSubscription;
+  onChanged?: () => void;
 }) {
   const { t } = useSuperadminLang();
   const [tier, setTier] = useState(initial.plan_tier);
@@ -522,6 +528,22 @@ function SubscriptionSection({
   } | null>(null);
 
   const dirty = tier !== initial.plan_tier || subStatus !== initial.status;
+  const polarManaged = initial.payment_provider === "polar";
+
+  const runPolar = async (action: () => Promise<void>, confirmKey?: string) => {
+    if (confirmKey && !window.confirm(t(confirmKey))) return;
+    setBusy(true);
+    setFeedback(null);
+    try {
+      await action();
+      setFeedback({ type: "success", msg: t("det.polarDone") });
+      onChanged?.();
+    } catch (err) {
+      setFeedback({ type: "error", msg: err instanceof Error ? err.message : t("det.updateFailed") });
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const handleSave = async () => {
     setBusy(true);
@@ -539,6 +561,30 @@ function SubscriptionSection({
     }
   };
 
+  const runRefund = async () => {
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const preview = await getRefundPreview(slug);
+      if (preview.suggested_amount <= 0) {
+        setFeedback({ type: "error", msg: t("det.polarRefundNothing") });
+        return;
+      }
+      const money = new Intl.NumberFormat(undefined, {
+        style: "currency",
+        currency: (preview.currency || "usd").toUpperCase(),
+      }).format(preview.suggested_amount / 100);
+      if (!window.confirm(t("det.polarRefundConfirm", { amount: money }))) return;
+      await cancelAndRefund(slug, preview.suggested_amount);
+      setFeedback({ type: "success", msg: t("det.polarDone") });
+      onChanged?.();
+    } catch (err) {
+      setFeedback({ type: "error", msg: err instanceof Error ? err.message : t("det.updateFailed") });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="space-y-4">
       {feedback && (
@@ -547,6 +593,29 @@ function SubscriptionSection({
         </Alert>
       )}
       <Card title={t("det.subscription")}>
+        {polarManaged && (
+          <div className="mb-4 space-y-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
+            <p>{t("det.polarManaged")}</p>
+            {initial.past_due && <p className="font-semibold">{t("det.polarPastDue")}</p>}
+            {initial.cancel_at_period_end && <p className="font-semibold">{t("det.polarCanceling")}</p>}
+            <div className="flex flex-wrap gap-2">
+              {!initial.cancel_at_period_end && (
+                <button type="button" className={btnSecondary} disabled={busy} onClick={() => runPolar(() => cancelPolarSubscription(slug, false))}>
+                  {t("det.polarCancelEnd")}
+                </button>
+              )}
+              <button type="button" className={btnDanger} disabled={busy} onClick={() => runPolar(() => cancelPolarSubscription(slug, true), "det.polarCancelNowConfirm")}>
+                {t("det.polarCancelNow")}
+              </button>
+              <button type="button" className={btnDanger} disabled={busy} onClick={runRefund}>
+                {t("det.polarRefund")}
+              </button>
+              <button type="button" className={btnSecondary} disabled={busy} onClick={() => runPolar(() => detachPolarSubscription(slug), "det.polarDetachConfirm")}>
+                {t("det.polarDetach")}
+              </button>
+            </div>
+          </div>
+        )}
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label={t("det.planTier")}>
             <select
@@ -579,7 +648,7 @@ function SubscriptionSection({
           <button
             type="button"
             className={btnPrimary}
-            disabled={!dirty || busy}
+            disabled={!dirty || busy || polarManaged}
             onClick={handleSave}
           >
             <Save className="h-4 w-4" />
@@ -861,6 +930,7 @@ export default function SuperadminRestaurantDetailPage() {
         <SubscriptionSection
           slug={restaurant.slug}
           subscription={subscription}
+          onChanged={() => void load()}
         />
       )}
       {activeTab === "menus" && (
