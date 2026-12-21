@@ -118,12 +118,12 @@ def polar_refund(monkeypatch):
     monkeypatch.setattr(s, "polar_access_token", "tok", raising=False)
     monkeypatch.setattr(s, "polar_server", "sandbox", raising=False)
     start, end = _period(15)
-    state = {"refund_status": 201}
+    state = {"refund_status": 201, "sub_extra": {}}
 
     def handler(req: httpx.Request) -> httpx.Response:
         SEEN.append(req)
         if req.method == "GET" and req.url.path == "/v1/subscriptions/sub-1":
-            return httpx.Response(200, json={"current_period_start": start.isoformat(), "current_period_end": end.isoformat()})
+            return httpx.Response(200, json={"current_period_start": start.isoformat(), "current_period_end": end.isoformat(), **state["sub_extra"]})
         if req.method == "GET" and req.url.path == "/v1/orders/":
             return httpx.Response(
                 200,
@@ -159,6 +159,16 @@ def test_cancel_and_refund_cancels_first_then_refunds(client, fake_db, polar_ref
     assert writes == [("PATCH", "/v1/subscriptions/sub-1"), ("POST", "/v1/refunds/")]
     refund = json.loads([q for q in SEEN if q.url.path == "/v1/refunds/"][0].content)
     assert refund["order_id"] == "ord-1" and refund["amount"] == 4000
+
+
+def test_refund_on_an_already_cancelled_subscription_skips_the_cancel(client, fake_db, polar_refund):
+    _polar_row(fake_db)
+    polar_refund["sub_extra"] = {"status": "canceled", "ended_at": "2026-12-20T10:00:00Z"}
+    r = client.post(
+        "/api/superadmin/restaurants/alpha/subscription/cancel-and-refund", json={"amount": 4000}, headers=auth(SUPER)
+    )
+    assert r.status_code == 200, r.text
+    assert [(q.method, q.url.path) for q in SEEN if q.method != "GET"] == [("POST", "/v1/refunds/")]
 
 
 def test_refund_more_than_refundable_is_rejected_before_anything_happens(client, fake_db, polar_refund):

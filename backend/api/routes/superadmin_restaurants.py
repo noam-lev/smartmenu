@@ -430,10 +430,12 @@ async def cancel_and_refund(
     refundable = int(order.get("total_amount") or 0) - int(order.get("refunded_amount") or 0)
     if body.amount > refundable:
         raise HTTPException(status_code=422, detail=f"At most {refundable} can still be refunded on this order.")
-    try:
-        await client.cancel_subscription(str(row["external_subscription_id"]), immediate=True)
-    except PolarError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from None
+    already_ended = sub.get("status") in ("canceled", "revoked") or bool(sub.get("ended_at"))
+    if not already_ended:
+        try:
+            await client.cancel_subscription(str(row["external_subscription_id"]), immediate=True)
+        except PolarError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from None
     try:
         refund = await client.create_refund(
             order_id=str(order["id"]), amount_cents=body.amount, comment="Cancelled by superadmin: unused time"
