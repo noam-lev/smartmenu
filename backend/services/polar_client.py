@@ -27,10 +27,13 @@ class PolarClient:
         self._transport = transport
 
     async def _post(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
+        return await self._send("POST", path, body)
+
+    async def _send(self, method: str, path: str, body: dict[str, Any]) -> dict[str, Any]:
         try:
             async with httpx.AsyncClient(timeout=15, transport=self._transport) as client:
-                resp = await client.post(
-                    f"{self._base}{path}", json=body, headers={"Authorization": f"Bearer {self._token}"}
+                resp = await client.request(
+                    method, f"{self._base}{path}", json=body, headers={"Authorization": f"Bearer {self._token}"}
                 )
         except httpx.HTTPError as exc:
             logger.error("Polar request %s failed: %s", path, exc)
@@ -68,3 +71,8 @@ class PolarClient:
         """Pre-authenticated customer portal link; `customer_id` is Polar's own customer id."""
         data = await self._post("/v1/customer-sessions/", {"customer_id": customer_id, "return_url": return_url})
         return str(data["customer_portal_url"])
+
+    async def cancel_subscription(self, subscription_id: str, *, immediate: bool) -> None:
+        """Cancel at the end of the paid period, or revoke right away (access ends now; no refund is issued)."""
+        body = {"revoke": True} if immediate else {"cancel_at_period_end": True}
+        await self._send("PATCH", f"/v1/subscriptions/{subscription_id}", body)

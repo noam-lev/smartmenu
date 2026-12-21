@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from supabase import Client
 
 from api.dependencies import get_supabase_client, verify_superadmin
+from core.config import get_settings
 from core.currencies import normalize_currency
 from db.stores.admin import (
     AdminStore,
@@ -21,6 +22,7 @@ from db.stores.admin import (
 )
 from models.schemas import ParsedCategory
 from services.image_service import upload_image as cloudinary_upload
+from services.polar_client import PolarClient, PolarError
 
 logger = logging.getLogger(__name__)
 
@@ -308,6 +310,15 @@ async def update_subscription(
     admin: AdminStore = Depends(get_admin_store),
 ) -> dict[str, Any]:
     rid = await _resolve_restaurant_id(admin, slug)
+    current = await admin.billing_row(rid)
+    if current.get("payment_provider") == "polar" and current.get("external_subscription_id"):
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "This subscription is billed through Polar and would be overwritten by its next update. "
+                "Cancel it, or detach it from Polar first."
+            ),
+        )
     await admin.set_subscription(rid, body.plan_tier, body.subscription_status)
 
     return {
@@ -317,6 +328,50 @@ async def update_subscription(
             "status": body.subscription_status,
         },
     }
+
+
+class CancelBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    immediate: bool = False
+
+
+@router.post("/restaurants/{slug}/subscription/cancel")
+async def cancel_polar_subscription(
+    slug: str,
+    body: CancelBody,
+    _user_id: str = Depends(verify_superadmin),
+    admin: AdminStore = Depends(get_admin_store),
+) -> dict[str, Any]:
+    """Cancel the Polar subscription: at period end (default) or immediately.
+
+    The plan changes when Polar's webhook arrives. Refunds are issued by hand in the Polar dashboard.
+    """
+    rid = await _resolve_restaurant_id(admin, slug)
+    current = await admin.billing_row(rid)
+    ext_id = current.get("external_subscription_id")
+    if current.get("payment_provider") != "polar" or not ext_id:
+        raise HTTPException(status_code=409, detail="This restaurant has no Polar subscription.")
+    try:
+        await PolarClient(get_settings()).cancel_subscription(str(ext_id), immediate=body.immediate)
+    except PolarError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from None
+    return {"success": True, "immediate": body.immediate}
+
+
+@router.post("/restaurants/{slug}/subscription/detach")
+async def detach_polar_subscription(
+    slug: str,
+    _user_id: str = Depends(verify_superadmin),
+    admin: AdminStore = Depends(get_admin_store),
+) -> dict[str, Any]:
+    """Make the plan manual again. Does NOT cancel the subscription in Polar."""
+    rid = await _resolve_restaurant_id(admin, slug)
+    current = await admin.billing_row(rid)
+    if current.get("payment_provider") != "polar":
+        raise HTTPException(status_code=409, detail="This subscription is not managed by Polar.")
+    await admin.detach_provider(str(current["id"]))
+    return {"success": True}
 
 
 # ---------------------------------------------------------------------------

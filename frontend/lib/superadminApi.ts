@@ -252,6 +252,12 @@ export type RestaurantMember = {
 export type RestaurantSubscription = {
   plan_tier: string;
   status: string;
+  /** "polar" when the plan is billed through Polar (then the manual form is locked). */
+  payment_provider?: string | null;
+  billing_interval?: string | null;
+  current_period_end?: string | null;
+  cancel_at_period_end?: boolean;
+  past_due?: boolean;
 };
 
 export type RestaurantMenu = {
@@ -403,6 +409,24 @@ export async function updateSubscription(
     success: boolean;
     subscription: RestaurantSubscription;
   };
+}
+
+export async function cancelPolarSubscription(slug: string, immediate: boolean): Promise<void> {
+  const response = await superadminApiFetch(`/api/superadmin/restaurants/${slug}/subscription/cancel`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ immediate }),
+  });
+  const raw = await response.text();
+  if (!response.ok) throw new Error(readDetailFromBody(raw));
+}
+
+export async function detachPolarSubscription(slug: string): Promise<void> {
+  const response = await superadminApiFetch(`/api/superadmin/restaurants/${slug}/subscription/detach`, {
+    method: "POST",
+  });
+  const raw = await response.text();
+  if (!response.ok) throw new Error(readDetailFromBody(raw));
 }
 
 // ---------------------------------------------------------------------------

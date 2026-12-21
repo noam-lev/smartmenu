@@ -130,6 +130,18 @@
         "title": "Body_upload_image_api_owner__restaurant_slug__upload_image_post",
         "type": "object"
       },
+      "CancelBody": {
+        "additionalProperties": false,
+        "properties": {
+          "immediate": {
+            "default": false,
+            "title": "Immediate",
+            "type": "boolean"
+          }
+        },
+        "title": "CancelBody",
+        "type": "object"
+      },
       "CategoryCreateRequest": {
         "description": "Create a category on the restaurant's active menu.",
         "properties": {
@@ -6808,6 +6820,138 @@
           }
         },
         "summary": "Update Subscription",
+        "tags": [
+          "superadmin-restaurants"
+        ]
+      }
+    },
+    "/api/superadmin/restaurants/{slug}/subscription/cancel": {
+      "post": {
+        "description": "Cancel the Polar subscription: at period end (default) or immediately.\n\nThe plan changes when Polar's webhook arrives. Refunds are issued by hand in the Polar dashboard.",
+        "operationId": "cancel_polar_subscription_api_superadmin_restaurants__slug__subscription_cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Cancel Polar Subscription Api Superadmin Restaurants  Slug  Subscription Cancel Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Polar Subscription",
+        "tags": [
+          "superadmin-restaurants"
+        ]
+      }
+    },
+    "/api/superadmin/restaurants/{slug}/subscription/detach": {
+      "post": {
+        "description": "Make the plan manual again. Does NOT cancel the subscription in Polar.",
+        "operationId": "detach_polar_subscription_api_superadmin_restaurants__slug__subscription_detach_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Detach Polar Subscription Api Superadmin Restaurants  Slug  Subscription Detach Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Detach Polar Subscription",
         "tags": [
           "superadmin-restaurants"
         ]
