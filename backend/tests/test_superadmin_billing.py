@@ -84,3 +84,111 @@ def test_owners_cannot_use_superadmin_billing(client, fake_db, polar):
     _polar_row(fake_db)
     r = client.post("/api/superadmin/restaurants/alpha/subscription/cancel", json={}, headers=auth(OWNER_A))
     assert r.status_code == 403
+
+
+# --- cancel now + refund the unused time -------------------------------------------------
+
+from datetime import UTC, datetime, timedelta  # noqa: E402
+
+from services.billing import unused_time_refund  # noqa: E402
+
+
+def _period(days_left: float, length: int = 30):
+    now = datetime.now(UTC)
+    end = now + timedelta(days=days_left)
+    return end - timedelta(days=length), end
+
+
+def test_unused_time_refund_is_proportional():
+    start = datetime(2026, 12, 1, tzinfo=UTC)
+    end = datetime(2026, 12, 31, tzinfo=UTC)
+    now = datetime(2026, 12, 16, tzinfo=UTC)
+    assert unused_time_refund(10000, 0, start, end, now) == 5000
+    assert unused_time_refund(10000, 4000, start, end, now) == 5000  # still within what is refundable
+    assert unused_time_refund(10000, 8000, start, end, now) == 2000  # capped by what is left on the order
+    assert unused_time_refund(10000, 0, start, end, end + timedelta(days=1)) == 0
+    assert unused_time_refund(10000, 0, start, end, start - timedelta(days=1)) == 10000
+    assert unused_time_refund(0, 0, start, end, now) == 0
+
+
+@pytest.fixture
+def polar_refund(monkeypatch):
+    SEEN.clear()
+    s = get_settings()
+    monkeypatch.setattr(s, "polar_access_token", "tok", raising=False)
+    monkeypatch.setattr(s, "polar_server", "sandbox", raising=False)
+    start, end = _period(15)
+    state = {"refund_status": 201}
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        SEEN.append(req)
+        if req.method == "GET" and req.url.path == "/v1/subscriptions/sub-1":
+            return httpx.Response(200, json={"current_period_start": start.isoformat(), "current_period_end": end.isoformat()})
+        if req.method == "GET" and req.url.path == "/v1/orders/":
+            return httpx.Response(
+                200,
+                json={"items": [
+                    {"id": "ord-0", "status": "pending", "total_amount": 1, "refunded_amount": 0},
+                    {"id": "ord-1", "status": "paid", "total_amount": 10000, "refunded_amount": 0, "currency": "ils"},
+                ]},
+            )
+        if req.method == "PATCH":
+            return httpx.Response(200, json={})
+        if req.method == "POST" and req.url.path == "/v1/refunds/":
+            return httpx.Response(state["refund_status"], json={"status": "succeeded"})
+        return httpx.Response(404)
+
+    monkeypatch.setattr(sr, "PolarClient", lambda settings: PolarClient(settings, transport=httpx.MockTransport(handler)))
+    return state
+
+
+def test_refund_preview_suggests_the_unused_share(client, fake_db, polar_refund):
+    _polar_row(fake_db)
+    data = client.get("/api/superadmin/restaurants/alpha/subscription/refund-preview", headers=auth(SUPER)).json()
+    assert data["currency"] == "ils" and data["paid_total"] == 10000
+    assert 4900 <= data["suggested_amount"] <= 5000  # about half of a 30 day period is left
+
+
+def test_cancel_and_refund_cancels_first_then_refunds(client, fake_db, polar_refund):
+    _polar_row(fake_db)
+    r = client.post(
+        "/api/superadmin/restaurants/alpha/subscription/cancel-and-refund", json={"amount": 4000}, headers=auth(SUPER)
+    )
+    assert r.status_code == 200, r.text
+    writes = [(q.method, q.url.path) for q in SEEN if q.method != "GET"]
+    assert writes == [("PATCH", "/v1/subscriptions/sub-1"), ("POST", "/v1/refunds/")]
+    refund = json.loads([q for q in SEEN if q.url.path == "/v1/refunds/"][0].content)
+    assert refund["order_id"] == "ord-1" and refund["amount"] == 4000
+
+
+def test_refund_more_than_refundable_is_rejected_before_anything_happens(client, fake_db, polar_refund):
+    _polar_row(fake_db)
+    r = client.post(
+        "/api/superadmin/restaurants/alpha/subscription/cancel-and-refund", json={"amount": 10001}, headers=auth(SUPER)
+    )
+    assert r.status_code == 422
+    assert [q for q in SEEN if q.method != "GET"] == []
+
+
+def test_failed_refund_still_reports_the_cancellation(client, fake_db, polar_refund):
+    _polar_row(fake_db)
+    polar_refund["refund_status"] = 500
+    r = client.post(
+        "/api/superadmin/restaurants/alpha/subscription/cancel-and-refund", json={"amount": 1000}, headers=auth(SUPER)
+    )
+    assert r.status_code == 502 and "was cancelled" in r.json()["detail"]
+
+
+def test_cancel_and_refund_needs_a_polar_subscription(client, fake_db, polar_refund):
+    r = client.post(
+        "/api/superadmin/restaurants/alpha/subscription/cancel-and-refund", json={"amount": 1000}, headers=auth(SUPER)
+    )
+    assert r.status_code == 409
+
+
+def test_cancel_and_refund_is_superadmin_only(client, fake_db, polar_refund):
+    _polar_row(fake_db)
+    r = client.post(
+        "/api/superadmin/restaurants/alpha/subscription/cancel-and-refund", json={"amount": 1000}, headers=auth(OWNER_A)
+    )
+    assert r.status_code == 403
