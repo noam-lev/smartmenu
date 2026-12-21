@@ -20,6 +20,7 @@ import {
 
   QrCode,
 
+  CreditCard,
   Settings,
 
   Share2,
@@ -29,6 +30,7 @@ import {
   X,
 
 } from "lucide-react";
+import { billingMessages } from "../../lib/billingI18n";
 
 import type { FatMenuPayload, Locale, MenuCategory, SlimMenuPayload } from "../../types/menu";
 
@@ -523,6 +525,7 @@ export default function OwnerDrawer({
               })}
 
               {ownsCurrentRestaurant ? (
+<>
 
                 <Link
 
@@ -545,6 +548,15 @@ export default function OwnerDrawer({
                   {getUiMessage("qrCodesNav", locale)}
 
                 </Link>
+                <Link
+                  href={tenantHref(`/${encodeURIComponent(currentSlug)}/admin/billing`, locale)}
+                  onClick={onClose}
+                  className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm font-medium text-zinc-800 hover:bg-zinc-100"
+                >
+                  <CreditCard className="h-5 w-5 shrink-0 text-zinc-600" strokeWidth={1.75} aria-hidden />
+                  {billingMessages(locale).nav}
+                </Link>
+</>
 
               ) : null}
 

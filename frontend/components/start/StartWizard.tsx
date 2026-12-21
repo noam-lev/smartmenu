@@ -1,5 +1,6 @@
 "use client";
 
+import { billingMessages } from "../../lib/billingI18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useAuthUser } from "../../hooks/useAuthUser";
@@ -96,10 +97,15 @@ export default function StartWizard({ draftId, initialIntent = "signup" }: { dra
 
   // The landing page passes ?plan=starter|pro|enterprise; keep it for the payments stage.
   useEffect(() => {
-    const plan = new URLSearchParams(window.location.search).get("plan");
+    const params = new URLSearchParams(window.location.search);
+    const plan = params.get("plan");
     if (plan && ["starter", "pro", "enterprise"].includes(plan)) localStorage.setItem("tafrito_plan", plan);
+    const interval = params.get("interval");
+    if (interval === "month" || interval === "year") localStorage.setItem("tafrito_interval", interval);
   }, []);
 
+  const [chosenPlan, setChosenPlan] = useState(false);
+  useEffect(() => setChosenPlan(Boolean(localStorage.getItem("tafrito_plan"))), []);
   const addMode = Boolean(draft?.target_restaurant_id);
   const nextPath = draftId ? `/start/${draftId}` : "/start";
   // Lets the owner walk back and forth; the draft keeps everything entered so far.
@@ -560,6 +566,7 @@ export default function StartWizard({ draftId, initialIntent = "signup" }: { dra
                   <Link href={published.menu_path} className={primary}>{t.viewMenu}</Link>
                   <Link href={`/${published.restaurant_slug}/admin/qr-codes`} className={secondary}>{t.printQr}</Link>
                   <Link href={published.admin_path} className={secondary}>{t.manage}</Link>
+                  {chosenPlan && <Link href={`/${published.restaurant_slug}/admin/billing`} className={secondary}>{billingMessages(lang).nav}</Link>}
                 </div>
               </>
             ) : (
