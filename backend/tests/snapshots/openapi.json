@@ -3503,6 +3503,67 @@
         ]
       }
     },
+    "/api/owner/{restaurant_slug}/billing/prices": {
+      "get": {
+        "description": "The plans' prices exactly as Polar will charge them, so the page never drifts from checkout.",
+        "operationId": "get_prices_api_owner__restaurant_slug__billing_prices_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "restaurant_slug",
+            "required": true,
+            "schema": {
+              "title": "Restaurant Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Prices Api Owner  Restaurant Slug  Billing Prices Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Prices",
+        "tags": [
+          "owner-billing"
+        ]
+      }
+    },
     "/api/owner/{restaurant_slug}/categories": {
       "post": {
         "operationId": "create_category_api_owner__restaurant_slug__categories_post",

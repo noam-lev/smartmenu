@@ -72,6 +72,16 @@ class PolarClient:
         data = await self._post("/v1/customer-sessions/", {"customer_id": customer_id, "return_url": return_url})
         return str(data["customer_portal_url"])
 
+    async def get_product_prices(self, product_id: str) -> dict[str, int]:
+        """{currency: amount in cents} of a product's fixed prices (currency lower-case)."""
+        data = await self._send("GET", f"/v1/products/{product_id}", None)  # type: ignore[arg-type]
+        out: dict[str, int] = {}
+        for price in data.get("prices") or []:
+            amount, currency = price.get("price_amount"), price.get("price_currency")
+            if isinstance(amount, int) and not isinstance(amount, bool) and isinstance(currency, str) and amount >= 0:
+                out[currency.lower()] = amount
+        return out
+
     async def cancel_subscription(self, subscription_id: str, *, immediate: bool) -> None:
         """Cancel at the end of the paid period, or revoke right away (access ends now; no refund is issued)."""
         body = {"revoke": True} if immediate else {"cancel_at_period_end": True}

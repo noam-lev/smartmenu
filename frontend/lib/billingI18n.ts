@@ -20,6 +20,8 @@ type Messages = {
   renews: string;
   endsOn: string;
   priceAtCheckout: string;
+  perMonth: string;
+  perYear: string;
   plan: Record<BillingPlan, { name: string; blurb: string }>;
   state: Record<BillingState, string>;
 };
@@ -44,6 +46,8 @@ const en: Messages = {
   renews: "Renews on {{date}}",
   endsOn: "Ends on {{date}}",
   priceAtCheckout: "Price shown at checkout",
+  perMonth: "/ month",
+  perYear: "/ year",
   plan: {
     starter: { name: "Starter", blurb: "One menu, 2 languages, AI menu scanning." },
     pro: { name: "Classic", blurb: "Unlimited languages, AI translation and up to 10 menus." },
@@ -80,6 +84,8 @@ const he: Messages = {
   renews: "מתחדש ב־{{date}}",
   endsOn: "מסתיים ב־{{date}}",
   priceAtCheckout: "המחיר מוצג בדף התשלום",
+  perMonth: "/ חודש",
+  perYear: "/ שנה",
   plan: {
     starter: { name: "סטארטר", blurb: "תפריט אחד, 2 שפות, סריקת תפריט ב־AI." },
     pro: { name: "קלאסיק", blurb: "שפות ללא הגבלה, תרגום ב־AI ועד 10 תפריטים." },
