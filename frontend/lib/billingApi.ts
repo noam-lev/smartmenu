@@ -96,3 +96,32 @@ export function billingState(s: BillingSummary): BillingState {
   if (!s.billing_enabled) return "unavailable";
   return s.status === "grace" || s.status === "expired" ? "trial_ended" : "trial";
 }
+
+/** {plan: {interval: {currency: cents}}} as Polar will charge them. */
+export type PlanPrices = Partial<Record<BillingPlan, Partial<Record<BillingInterval, Record<string, number>>>>>;
+
+export async function getPrices(slug: string): Promise<PlanPrices> {
+  const data = await request<{ plans: PlanPrices }>(billingUrl(slug, "/prices"), {
+    headers: await getOwnerAuthHeaders(false),
+  });
+  return data.plans;
+}
+
+/**
+ * The currency to show: Polar charges Israel in shekels and everyone else in dollars, so mirror that
+ * (when a price in that currency exists), else fall back to any currency the product has.
+ */
+export function pickCurrency(options: Record<string, number> | undefined, timeZone: string | undefined): string | null {
+  if (!options) return null;
+  const wanted = timeZone === "Asia/Jerusalem" || timeZone === "Asia/Tel_Aviv" ? "ils" : "usd";
+  if (wanted in options) return wanted;
+  return Object.keys(options)[0] ?? null;
+}
+
+export function formatPrice(cents: number, currency: string, locale: string): string {
+  return new Intl.NumberFormat(locale === "he" ? "he-IL" : "en-US", {
+    style: "currency",
+    currency: currency.toUpperCase(),
+    maximumFractionDigits: cents % 100 === 0 ? 0 : 2,
+  }).format(cents / 100);
+}

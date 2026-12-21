@@ -47,3 +47,22 @@ describe("billingMessages", () => {
     expect(billingMessages("fr").nav).toBe(billingMessages("en").nav);
   });
 });
+
+import { formatPrice, pickCurrency } from "../../lib/billingApi";
+
+describe("prices", () => {
+  const both = { ils: 9900, usd: 2900 };
+  it("shekels in Israel, dollars elsewhere", () => {
+    expect(pickCurrency(both, "Asia/Jerusalem")).toBe("ils");
+    expect(pickCurrency(both, "Europe/Paris")).toBe("usd");
+  });
+  it("falls back to whatever currency exists", () => {
+    expect(pickCurrency({ ils: 9900 }, "Europe/Paris")).toBe("ils");
+    expect(pickCurrency({}, "Asia/Jerusalem")).toBeNull();
+    expect(pickCurrency(undefined, undefined)).toBeNull();
+  });
+  it("formats whole amounts without decimals", () => {
+    expect(formatPrice(2900, "usd", "en")).toBe("$29");
+    expect(formatPrice(2950, "usd", "en")).toBe("$29.50");
+  });
+});

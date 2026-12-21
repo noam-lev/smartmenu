@@ -130,3 +130,53 @@ def test_billing_summary(client, fake_db, polar):
     assert data["cancel_at_period_end"] is True
     assert data["managed_by_provider"] is True
     assert data["billing_enabled"] is True
+
+
+# --- prices from Polar ----------------------------------------------------------------------
+
+def _price_handler(request: httpx.Request) -> httpx.Response:
+    SEEN.append(request)
+    if request.url.path.startswith("/v1/products/"):
+        pid = request.url.path.rsplit("/", 1)[1]
+        base = 100 if pid.endswith("-m") else 1000
+        return httpx.Response(
+            200,
+            json={"prices": [
+                {"amount_type": "fixed", "price_amount": base * 3, "price_currency": "ils"},
+                {"amount_type": "fixed", "price_amount": base, "price_currency": "usd"},
+                {"amount_type": "free"},
+            ]},
+        )
+    return httpx.Response(404)
+
+
+@pytest.fixture
+def priced(monkeypatch, polar):
+    from api.routes import owner_billing as ob
+
+    ob._price_cache.update(at=0.0, key="", data=None)
+    monkeypatch.setattr(
+        owner_billing, "PolarClient", lambda settings: PolarClient(settings, transport=httpx.MockTransport(_price_handler))
+    )
+
+
+def test_prices_come_from_polar_per_plan_and_interval(client, fake_db, priced):
+    data = client.get("/api/owner/alpha/billing/prices", headers=auth(OWNER_A)).json()["plans"]
+    assert data["pro"]["month"] == {"ils": 300, "usd": 100}
+    assert data["pro"]["year"] == {"ils": 3000, "usd": 1000}
+    assert data["starter"]["month"]["usd"] == 100
+
+
+def test_prices_are_cached(client, fake_db, priced):
+    client.get("/api/owner/alpha/billing/prices", headers=auth(OWNER_A))
+    n = len(SEEN)
+    client.get("/api/owner/alpha/billing/prices", headers=auth(OWNER_A))
+    assert len(SEEN) == n
+
+
+def test_prices_owner_only(client, fake_db, priced):
+    assert client.get("/api/owner/alpha/billing/prices", headers=auth(OWNER_B)).status_code == 403
+
+
+def test_prices_unavailable_without_billing(client, fake_db):
+    assert client.get("/api/owner/alpha/billing/prices", headers=auth(OWNER_A)).status_code == 503

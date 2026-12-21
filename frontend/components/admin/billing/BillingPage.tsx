@@ -11,13 +11,17 @@ import {
   BILLING_PLANS,
   BillingError,
   billingState,
+  formatPrice,
   getBilling,
+  getPrices,
+  pickCurrency,
   openPortal,
   parsePlanChoice,
   startCheckout,
   type BillingInterval,
   type BillingPlan,
   type BillingSummary,
+  type PlanPrices,
 } from "../../../lib/billingApi";
 import { billingMessages, formatBillingDate } from "../../../lib/billingI18n";
 import { fetchDinerMenu } from "../../../lib/menuApi";
@@ -39,6 +43,7 @@ export default function BillingPage({ restaurantSlug }: { restaurantSlug: string
   useOwnerDrawerQueryParam(setIsDrawerOpen, Boolean(userId && restaurants.length > 0));
 
   const [menuPayload, setMenuPayload] = useState<SlimMenuPayload | null>(null);
+  const [prices, setPrices] = useState<PlanPrices | null>(null);
   const [summary, setSummary] = useState<BillingSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [interval, setInterval_] = useState<BillingInterval>("month");
@@ -83,6 +88,22 @@ export default function BillingPage({ restaurantSlug }: { restaurantSlug: string
     if (!userId) return;
     void load();
   }, [userId, load]);
+
+  // Prices come from Polar, so the page always matches what checkout will charge.
+  useEffect(() => {
+    if (!userId) return;
+    let cancelled = false;
+    void getPrices(restaurantSlug)
+      .then((p) => {
+        if (!cancelled) setPrices(p);
+      })
+      .catch(() => {
+        // Without prices the cards say the price is shown at checkout.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, restaurantSlug]);
 
   // The owner drawer needs the diner menu (names, languages).
   useEffect(() => {
@@ -188,7 +209,7 @@ export default function BillingPage({ restaurantSlug }: { restaurantSlug: string
               {dateText && state === "paid_canceling" ? (
                 <p className="mt-1 text-xs text-zinc-500">{t.endsOn.replace("{{date}}", dateText)}</p>
               ) : null}
-              {summary.managed_by_provider ? (
+              {state === "paid" || state === "paid_canceling" || state === "past_due" ? (
                 <button
                   type="button"
                   disabled={busy !== null}
@@ -224,7 +245,19 @@ export default function BillingPage({ restaurantSlug }: { restaurantSlug: string
                     >
                       <h2 className="text-lg font-bold text-zinc-900">{t.plan[plan].name}</h2>
                       <p className="mt-2 flex-1 text-sm text-zinc-600">{t.plan[plan].blurb}</p>
-                      <p className="mt-3 text-xs text-zinc-500">{t.priceAtCheckout}</p>
+                      {(() => {
+                        const options = prices?.[plan]?.[interval];
+                        const currency = pickCurrency(options, Intl.DateTimeFormat().resolvedOptions().timeZone);
+                        if (!options || !currency) return <p className="mt-3 text-xs text-zinc-500">{t.priceAtCheckout}</p>;
+                        return (
+                          <p className="mt-3 text-2xl font-bold text-zinc-900">
+                            {formatPrice(options[currency], currency, locale)}
+                            <span className="ms-1 text-sm font-medium text-zinc-500">
+                              {interval === "month" ? t.perMonth : t.perYear}
+                            </span>
+                          </p>
+                        );
+                      })()}
                       <button
                         type="button"
                         disabled={busy !== null}

@@ -7,7 +7,9 @@ portal; the webhook (api/routes/webhooks.py) is what updates our subscription ro
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import time
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -45,6 +47,40 @@ def _product_for(plan: str, interval: str) -> str | None:
         if (tier, ivl) == (plan, interval):
             return product_id
     return None
+
+
+_PRICE_TTL_SECONDS = 600
+_price_cache: dict[str, Any] = {"at": 0.0, "key": "", "data": None}
+
+
+async def _plan_prices(settings: Any) -> dict[str, dict[str, dict[str, int]]]:
+    """{plan: {interval: {currency: cents}}} read from Polar, cached for ten minutes."""
+    key = f"{settings.polar_server}|{settings.polar_product_ids}"
+    if _price_cache["data"] is not None and _price_cache["key"] == key and time.time() - _price_cache["at"] < _PRICE_TTL_SECONDS:
+        return _price_cache["data"]
+    products = parse_product_ids(settings.polar_product_ids)
+    client = PolarClient(settings)
+    ids = list(products)
+    prices = await asyncio.gather(*(client.get_product_prices(pid) for pid in ids))
+    out: dict[str, dict[str, dict[str, int]]] = {}
+    for pid, by_currency in zip(ids, prices, strict=True):
+        tier, interval = products[pid]
+        out.setdefault(tier, {})[interval] = by_currency
+    _price_cache.update(at=time.time(), key=key, data=out)
+    return out
+
+
+@router.get("/{restaurant_slug}/billing/prices")
+async def get_prices(access: RestaurantAccessContext = Depends(verify_billing_access)) -> dict[str, Any]:
+    """The plans' prices exactly as Polar will charge them, so the page never drifts from checkout."""
+    _require_owner(access)
+    settings = get_settings()
+    if not settings.polar_access_token or not settings.polar_product_ids:
+        raise HTTPException(status_code=503, detail="Billing is not available yet.")
+    try:
+        return {"plans": await _plan_prices(settings)}
+    except (PolarError, KeyError, ValueError):
+        raise HTTPException(status_code=502, detail="Could not load prices.") from None
 
 
 @router.get("/{restaurant_slug}/billing")
