@@ -1,0 +1,70 @@
+"""Thin async client for the parts of the Polar API we use (checkouts, customer portal, revoke)."""
+
+from __future__ import annotations
+
+import logging
+from typing import Any
+
+import httpx
+
+from core.config import Settings
+
+logger = logging.getLogger(__name__)
+
+_BASES = {"sandbox": "https://sandbox-api.polar.sh", "production": "https://api.polar.sh"}
+
+
+class PolarError(Exception):
+    """Polar is unreachable, misconfigured or refused the request."""
+
+
+class PolarClient:
+    def __init__(self, settings: Settings, transport: httpx.AsyncBaseTransport | None = None) -> None:
+        if not settings.polar_access_token:
+            raise PolarError("Billing is not configured.")
+        self._base = _BASES.get(settings.polar_server, _BASES["production"])
+        self._token = settings.polar_access_token
+        self._transport = transport
+
+    async def _post(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
+        try:
+            async with httpx.AsyncClient(timeout=15, transport=self._transport) as client:
+                resp = await client.post(
+                    f"{self._base}{path}", json=body, headers={"Authorization": f"Bearer {self._token}"}
+                )
+        except httpx.HTTPError as exc:
+            logger.error("Polar request %s failed: %s", path, exc)
+            raise PolarError("Could not reach the payment provider.") from exc
+        if resp.status_code >= 400:
+            logger.error("Polar %s returned %s: %s", path, resp.status_code, resp.text[:300])
+            raise PolarError("The payment provider rejected the request.")
+        return resp.json()
+
+    async def create_checkout(
+        self,
+        *,
+        product_id: str,
+        external_customer_id: str,
+        restaurant_id: str,
+        success_url: str,
+        return_url: str,
+        customer_email: str | None = None,
+        customer_ip: str | None = None,
+    ) -> str:
+        body: dict[str, Any] = {
+            "products": [product_id],
+            "external_customer_id": external_customer_id,
+            "metadata": {"restaurant_id": restaurant_id},
+            "success_url": success_url,
+            "return_url": return_url,
+        }
+        if customer_email:
+            body["customer_email"] = customer_email
+        if customer_ip:
+            body["customer_ip_address"] = customer_ip
+        return str((await self._post("/v1/checkouts/", body))["url"])
+
+    async def create_portal_url(self, *, customer_id: str, return_url: str) -> str:
+        """Pre-authenticated customer portal link; `customer_id` is Polar's own customer id."""
+        data = await self._post("/v1/customer-sessions/", {"customer_id": customer_id, "return_url": return_url})
+        return str(data["customer_portal_url"])

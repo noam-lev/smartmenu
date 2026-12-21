@@ -4,7 +4,7 @@ from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from api.routes import diner, internal, marketing, onboarding, owner, owner_menus, superadmin, superadmin_plan_limits, superadmin_restaurants, webhooks
+from api.routes import diner, internal, marketing, onboarding, owner, owner_billing, owner_menus, superadmin, superadmin_plan_limits, superadmin_restaurants, webhooks
 from core.config import Settings, get_settings
 from core.exceptions import CustomHTTPException
 from core.timing import TimingMiddleware
@@ -118,6 +118,7 @@ app.include_router(marketing.router, prefix="/api/marketing")
 app.include_router(onboarding.router, prefix="/api/onboarding")
 app.include_router(owner.router, prefix="/api/owner")
 app.include_router(owner_menus.router, prefix="/api/owner")
+app.include_router(owner_billing.router, prefix="/api/owner")
 app.include_router(superadmin.router, prefix="/api/superadmin")
 app.include_router(superadmin_restaurants.router, prefix="/api/superadmin")
 app.include_router(superadmin_plan_limits.router, prefix="/api/superadmin")
