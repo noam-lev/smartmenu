@@ -12,6 +12,39 @@ import cloudinary.uploader
 logger = logging.getLogger(__name__)
 
 _configured = False
+_LEGACY_ROOT = "smartmenu"
+
+
+def folder_root() -> str:
+    """Per-environment Cloudinary root folder, e.g. ``smartmenu-prod``.
+
+    ``CLOUDINARY_FOLDER_PREFIX`` overrides; otherwise ``prod`` unless
+    ENVIRONMENT=development (then ``dev``). Keeps dev and prod uploads apart
+    in a shared Cloudinary account.
+    """
+    prefix = (os.getenv("CLOUDINARY_FOLDER_PREFIX") or "").strip().strip("/")
+    if not prefix:
+        env = os.getenv("ENVIRONMENT", "production").strip().lower()
+        prefix = "dev" if env == "development" else "prod"
+    return f"{_LEGACY_ROOT}-{prefix}"
+
+
+def restaurant_folder(slug: str) -> str:
+    return f"{folder_root()}/{slug.lower()}"
+
+
+def onboarding_folder() -> str:
+    return f"{folder_root()}/onboarding"
+
+
+def url_in_restaurant_scope(url: str, slug: str) -> bool:
+    """True if the URL lives in this restaurant's folder, in the current
+    environment root or the legacy ``smartmenu/`` root (images uploaded before
+    the per-environment split keep working)."""
+    slug = slug.lower()
+    return any(
+        f"/{root}/{slug}/" in url for root in (folder_root(), _LEGACY_ROOT)
+    )
 
 
 def _ensure_configured() -> None:

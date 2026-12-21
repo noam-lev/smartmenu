@@ -52,7 +52,12 @@ from services.translation_quota import (
     reserve_translation_units,
     restaurant_kind,
 )
-from services.image_service import upload_image as cloudinary_upload, delete_image as cloudinary_delete
+from services.image_service import (
+    delete_image as cloudinary_delete,
+    restaurant_folder,
+    upload_image as cloudinary_upload,
+    url_in_restaurant_scope,
+)
 
 
 router = APIRouter(tags=["owner"])
@@ -786,7 +791,7 @@ async def upload_image(
 
     public_url = cloudinary_upload(
         raw_bytes,
-        folder=f"smartmenu/{restaurant_slug.lower()}",
+        folder=restaurant_folder(restaurant_slug),
         content_type=file.content_type or "image/jpeg",
     )
     return {"public_url": public_url}
@@ -798,9 +803,9 @@ async def delete_image(
     payload: DeleteImagePayload,
     _access: RestaurantAccessContext = Depends(verify_restaurant_access),
 ) -> dict[str, object]:
-    # Require the slug folder as a full path segment under smartmenu/ (a plain
+    # Require the slug folder as a full path segment under an allowed root (a plain
     # substring check let other tenants' folders such as "xsmartmenu/<slug>/" match).
-    if f"/smartmenu/{restaurant_slug.lower()}/" not in payload.file_url:
+    if not url_in_restaurant_scope(payload.file_url, restaurant_slug):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Cannot delete images outside this restaurant scope.",
