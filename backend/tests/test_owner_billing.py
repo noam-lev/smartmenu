@@ -32,7 +32,7 @@ def polar(monkeypatch):
     monkeypatch.setattr(s, "polar_access_token", "tok", raising=False)
     monkeypatch.setattr(s, "polar_server", "sandbox", raising=False)
     monkeypatch.setattr(s, "polar_product_ids", PRODUCTS, raising=False)
-    monkeypatch.setattr(s, "app_url", "https://app.example", raising=False)
+    monkeypatch.setattr(s, "polar_redirect_app_url", "https://app.example", raising=False)
     monkeypatch.setattr(
         owner_billing, "PolarClient", lambda settings: PolarClient(settings, transport=httpx.MockTransport(_handler))
     )
