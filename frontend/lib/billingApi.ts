@@ -1,0 +1,98 @@
+import { API_BASE_URL } from "./apiBase";
+import { getOwnerAuthHeaders } from "./menuApi";
+
+export type BillingPlan = "starter" | "pro" | "enterprise";
+export type BillingInterval = "month" | "year";
+
+export const BILLING_PLANS: readonly BillingPlan[] = ["starter", "pro", "enterprise"];
+
+/** What GET /api/owner/{slug}/billing returns. */
+export type BillingSummary = {
+  plan_tier: string | null;
+  status: string | null;
+  billing_interval: BillingInterval | null;
+  current_period_end: string | null;
+  cancel_at_period_end: boolean;
+  past_due: boolean;
+  managed_by_provider: boolean;
+  billing_enabled: boolean;
+};
+
+export class BillingError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = "BillingError";
+  }
+}
+
+function billingUrl(slug: string, tail = ""): string {
+  return `${API_BASE_URL}/api/owner/${encodeURIComponent(slug)}/billing${tail}`;
+}
+
+async function request<T>(url: string, init: RequestInit): Promise<T> {
+  const response = await fetch(url, init);
+  if (response.ok) return (await response.json()) as T;
+  let message = `Request failed (${response.status})`;
+  try {
+    const body = (await response.json()) as { detail?: unknown };
+    if (typeof body.detail === "string") message = body.detail;
+  } catch {
+    // keep the generic message
+  }
+  throw new BillingError(response.status, message);
+}
+
+export async function getBilling(slug: string): Promise<BillingSummary> {
+  return request<BillingSummary>(billingUrl(slug), { headers: await getOwnerAuthHeaders(false) });
+}
+
+export async function startCheckout(slug: string, plan: BillingPlan, interval: BillingInterval): Promise<string> {
+  const data = await request<{ url: string }>(billingUrl(slug, "/checkout"), {
+    method: "POST",
+    headers: await getOwnerAuthHeaders(true),
+    body: JSON.stringify({ plan, interval }),
+  });
+  return data.url;
+}
+
+export async function openPortal(slug: string): Promise<string> {
+  const data = await request<{ url: string }>(billingUrl(slug, "/portal"), {
+    method: "POST",
+    headers: await getOwnerAuthHeaders(false),
+  });
+  return data.url;
+}
+
+/** Plan and interval the landing page / sign-up remembered (?plan=pro&interval=year). */
+export function parsePlanChoice(
+  plan: string | null | undefined,
+  interval: string | null | undefined,
+): { plan: BillingPlan | null; interval: BillingInterval } {
+  const p = (BILLING_PLANS as readonly string[]).includes(plan ?? "") ? (plan as BillingPlan) : null;
+  return { plan: p, interval: interval === "year" ? "year" : "month" };
+}
+
+export type BillingState =
+  | "unavailable" // billing not set up on the server
+  | "trial" // free plan, trial running
+  | "trial_ended" // free plan, read-only / offline
+  | "paid" // active paid plan managed by the payment provider
+  | "paid_canceling" // paid until the period end, then back to free
+  | "past_due" // a renewal payment failed
+  | "manual"; // plan set by hand (not billed through the provider)
+
+export function billingState(s: BillingSummary): BillingState {
+  if (s.managed_by_provider) {
+    if (s.past_due) return "past_due";
+    if (s.plan_tier && s.plan_tier !== "free" && s.status === "active") {
+      return s.cancel_at_period_end ? "paid_canceling" : "paid";
+    }
+  } else if (s.plan_tier && s.plan_tier !== "free" && s.status === "active") {
+    return "manual";
+  }
+  if (!s.billing_enabled) return "unavailable";
+  return s.status === "grace" || s.status === "expired" ? "trial_ended" : "trial";
+}

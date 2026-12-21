@@ -1052,7 +1052,7 @@ export function TafritoLandingPage({ initialLocale }: { initialLocale: LandingLo
                       {t.planTalkCta}
                     </button>
                   ) : (
-                    <a href={`/start?lang=${locale}&plan=${plan.key}`} className="w-full cursor-pointer rounded-sm bg-fresh-green py-3 text-xs font-bold uppercase tracking-tight text-kraft transition hover:bg-fresh-green/90 active:translate-y-px inline-block text-center">
+                    <a href={`/start?lang=${locale}&plan=${plan.key}&interval=${yearlyByPlan[plan.key] ? "year" : "month"}`} className="w-full cursor-pointer rounded-sm bg-fresh-green py-3 text-xs font-bold uppercase tracking-tight text-kraft transition hover:bg-fresh-green/90 active:translate-y-px inline-block text-center">
                       {t.planCta}
                     </a>
                   )}
