@@ -438,10 +438,11 @@ async def cancel_and_refund(
         refund = await client.create_refund(
             order_id=str(order["id"]), amount_cents=body.amount, comment="Cancelled by superadmin: unused time"
         )
-    except PolarError:
+    except PolarError as exc:
+        reason = f" Polar said: {exc.detail}" if exc.detail else ""
         raise HTTPException(
             status_code=502,
-            detail="The subscription was cancelled, but the refund failed. Refund it from the Polar dashboard.",
+            detail=f"The subscription was cancelled, but the refund failed. Refund it from the Polar dashboard.{reason}",
         ) from None
     return {"success": True, "refund_status": refund.get("status"), "amount": body.amount}
 
