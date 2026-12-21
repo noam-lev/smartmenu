@@ -77,6 +77,30 @@ class AdminStore(Store):
     async def remove_member(self, restaurant_id: str, user_id: str) -> bool:
         return await self._run(self._remove_member_sync, restaurant_id, user_id)
 
+    async def billing_row(self, restaurant_id: str) -> dict[str, Any]:
+        """The newest subscription row ({} when none): used to see whether Polar manages it."""
+        return await self._run(self._billing_row_sync, restaurant_id)
+
+    def _billing_row_sync(self, restaurant_id: str) -> dict[str, Any]:
+        resp = (
+            self._client.table("subscriptions")
+            .select("id,plan_tier,status,payment_provider,external_subscription_id")
+            .eq("restaurant_id", restaurant_id)
+            .order("created_at", desc=True)
+            .limit(1)
+            .execute()
+        )
+        return dict(_first(resp.data or []) or {})
+
+    async def detach_provider(self, subscription_id: str) -> None:
+        """Stop treating the row as provider-managed: later webhooks will not touch it."""
+        await self._run(
+            lambda: self._client.table("subscriptions")
+            .update({"payment_provider": None, "external_subscription_id": None, "cancel_at_period_end": False, "past_due": False})
+            .eq("id", subscription_id)
+            .execute()
+        )
+
     async def set_subscription(self, restaurant_id: str, plan_tier: str, status: str) -> None:
         await self._run(self._set_subscription_sync, restaurant_id, plan_tier, status)
 
@@ -246,8 +270,12 @@ class AdminStore(Store):
 
         sub_resp = (
             self._client.table("subscriptions")
-            .select("plan_tier,status")
+            .select(
+                "plan_tier,status,payment_provider,billing_interval,current_period_end,"
+                "cancel_at_period_end,past_due,external_subscription_id"
+            )
             .eq("restaurant_id", rid)
+            .order("created_at", desc=True)
             .limit(1)
             .execute()
         )
@@ -255,6 +283,12 @@ class AdminStore(Store):
         subscription = {
             "plan_tier": str((sub_row or {}).get("plan_tier") or "free"),
             "status": str((sub_row or {}).get("status") or "none"),
+            "payment_provider": (sub_row or {}).get("payment_provider"),
+            "billing_interval": (sub_row or {}).get("billing_interval"),
+            "current_period_end": (sub_row or {}).get("current_period_end"),
+            "cancel_at_period_end": bool((sub_row or {}).get("cancel_at_period_end")),
+            "past_due": bool((sub_row or {}).get("past_due")),
+            "external_subscription_id": (sub_row or {}).get("external_subscription_id"),
         }
 
         menus_resp = (
