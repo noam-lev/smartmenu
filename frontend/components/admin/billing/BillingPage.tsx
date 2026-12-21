@@ -48,15 +48,23 @@ export default function BillingPage({ restaurantSlug }: { restaurantSlug: string
   const [slowActivation, setSlowActivation] = useState(false);
 
   const load = useCallback(async () => {
-    try {
-      const s = await getBilling(restaurantSlug);
-      setSummary(s);
-      setError(null);
-      return s;
-    } catch (e) {
-      setError(e instanceof BillingError && e.status === 403 ? t.ownerOnly : t.loadError);
-      return null;
+    // One quiet retry: right after a payment the plan row is being rewritten by the webhook.
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        const s = await getBilling(restaurantSlug);
+        setSummary(s);
+        setError(null);
+        return s;
+      } catch (e) {
+        if (e instanceof BillingError && e.status === 403) {
+          setError(t.ownerOnly);
+          return null;
+        }
+        if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 1500));
+      }
     }
+    setError(t.loadError);
+    return null;
   }, [restaurantSlug, t.loadError, t.ownerOnly]);
 
   // Plan picked on the landing page / sign-up (?plan= in the URL, else remembered in localStorage).
