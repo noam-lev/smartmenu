@@ -75,6 +75,10 @@ class Settings:
         # deleted permanently when LIFECYCLE_PURGE_ENABLED too.
         self.lifecycle_enabled = os.getenv("LIFECYCLE_ENABLED", "").strip().lower() in ("1", "true", "yes")
         self.lifecycle_purge_enabled = os.getenv("LIFECYCLE_PURGE_ENABLED", "").strip().lower() in ("1", "true", "yes")
+        # Polar billing (stage 7). The webhook endpoint answers 404 until POLAR_WEBHOOK_SECRET is set.
+        # POLAR_PRODUCT_IDS: {"starter": {"month": "<id>", "year": "<id>"}, "pro": {...}, "enterprise": {...}}
+        self.polar_webhook_secret = os.getenv("POLAR_WEBHOOK_SECRET", "")
+        self.polar_product_ids = os.getenv("POLAR_PRODUCT_IDS", "")
         # Sender for signup emails; must be on a domain verified in Resend.
         self.signup_from_email = os.getenv("SIGNUP_FROM_EMAIL", "Tafrito <no-reply@tafrito.com>")
 
