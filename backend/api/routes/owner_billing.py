@@ -88,7 +88,7 @@ async def start_checkout(
             detail="This restaurant already has a paid subscription. Change it from the billing portal.",
         )
     slug = str(access["restaurant_slug"])
-    back = f"{settings.app_url}/{slug}/admin"
+    back = f"{settings.polar_redirect_app_url}/{slug}/admin"
     try:
         url = await PolarClient(settings).create_checkout(
             product_id=product_id,
@@ -117,7 +117,7 @@ async def open_portal(
     try:
         url = await PolarClient(settings).create_portal_url(
             customer_id=str(customer_id),
-            return_url=f"{settings.app_url}/{access['restaurant_slug']}/admin",
+            return_url=f"{settings.polar_redirect_app_url}/{access['restaurant_slug']}/admin",
         )
     except PolarError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from None
