@@ -146,3 +146,18 @@ def subscription_update(
             "lifecycle_notice": None,
         }
     return None  # incomplete, unpaid, ...: nothing was paid for yet
+
+
+def unused_time_refund(
+    paid_cents: int, refunded_cents: int, period_start: datetime, period_end: datetime, now: datetime
+) -> int:
+    """Cents to give back for the part of the paid period that has not been used yet.
+
+    Proportional to the remaining time, and never more than what is still refundable on the order.
+    """
+    total = (period_end - period_start).total_seconds()
+    remaining = (period_end - max(now, period_start)).total_seconds()
+    if total <= 0 or remaining <= 0 or paid_cents <= 0:
+        return 0
+    share = int(paid_cents * min(remaining / total, 1.0))
+    return max(0, min(share, paid_cents - max(refunded_cents, 0)))

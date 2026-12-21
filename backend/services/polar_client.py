@@ -29,7 +29,7 @@ class PolarClient:
     async def _post(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
         return await self._send("POST", path, body)
 
-    async def _send(self, method: str, path: str, body: dict[str, Any]) -> dict[str, Any]:
+    async def _send(self, method: str, path: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
         try:
             async with httpx.AsyncClient(timeout=15, transport=self._transport) as client:
                 resp = await client.request(
@@ -76,3 +76,21 @@ class PolarClient:
         """Cancel at the end of the paid period, or revoke right away (access ends now; no refund is issued)."""
         body = {"revoke": True} if immediate else {"cancel_at_period_end": True}
         await self._send("PATCH", f"/v1/subscriptions/{subscription_id}", body)
+
+    async def get_subscription(self, subscription_id: str) -> dict[str, Any]:
+        return await self._send("GET", f"/v1/subscriptions/{subscription_id}")
+
+    async def latest_paid_order(self, subscription_id: str) -> dict[str, Any] | None:
+        """The newest order of this subscription that was actually charged (None when there is none)."""
+        data = await self._send("GET", f"/v1/orders/?subscription_id={subscription_id}&limit=10")
+        for order in data.get("items") or []:
+            if order.get("status") in ("paid", "partially_refunded"):
+                return dict(order)
+        return None
+
+    async def create_refund(self, *, order_id: str, amount_cents: int, comment: str) -> dict[str, Any]:
+        """Refund `amount_cents` of an order (Polar treats it as the amount returned to the customer)."""
+        return await self._post(
+            "/v1/refunds/",
+            {"order_id": order_id, "reason": "customer_request", "amount": amount_cents, "comment": comment},
+        )

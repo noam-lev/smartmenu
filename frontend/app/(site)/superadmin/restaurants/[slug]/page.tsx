@@ -23,7 +23,9 @@ import {
   type RestaurantMember,
   type RestaurantSubscription,
   type RestaurantMenu,
+  cancelAndRefund,
   cancelPolarSubscription,
+  getRefundPreview,
   detachPolarSubscription,
 } from "../../../../../lib/superadminApi";
 import { menuPath } from "@/lib/menuPath";
@@ -559,6 +561,30 @@ function SubscriptionSection({
     }
   };
 
+  const runRefund = async () => {
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const preview = await getRefundPreview(slug);
+      if (preview.suggested_amount <= 0) {
+        setFeedback({ type: "error", msg: t("det.polarRefundNothing") });
+        return;
+      }
+      const money = new Intl.NumberFormat(undefined, {
+        style: "currency",
+        currency: (preview.currency || "usd").toUpperCase(),
+      }).format(preview.suggested_amount / 100);
+      if (!window.confirm(t("det.polarRefundConfirm", { amount: money }))) return;
+      await cancelAndRefund(slug, preview.suggested_amount);
+      setFeedback({ type: "success", msg: t("det.polarDone") });
+      onChanged?.();
+    } catch (err) {
+      setFeedback({ type: "error", msg: err instanceof Error ? err.message : t("det.updateFailed") });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="space-y-4">
       {feedback && (
@@ -580,6 +606,9 @@ function SubscriptionSection({
               )}
               <button type="button" className={btnDanger} disabled={busy} onClick={() => runPolar(() => cancelPolarSubscription(slug, true), "det.polarCancelNowConfirm")}>
                 {t("det.polarCancelNow")}
+              </button>
+              <button type="button" className={btnDanger} disabled={busy} onClick={runRefund}>
+                {t("det.polarRefund")}
               </button>
               <button type="button" className={btnSecondary} disabled={busy} onClick={() => runPolar(() => detachPolarSubscription(slug), "det.polarDetachConfirm")}>
                 {t("det.polarDetach")}

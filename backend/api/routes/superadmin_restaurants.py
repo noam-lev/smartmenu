@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
@@ -22,6 +23,7 @@ from db.stores.admin import (
 )
 from models.schemas import ParsedCategory
 from services.image_service import upload_image as cloudinary_upload
+from services.billing import unused_time_refund
 from services.polar_client import PolarClient, PolarError
 
 logger = logging.getLogger(__name__)
@@ -357,6 +359,91 @@ async def cancel_polar_subscription(
     except PolarError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from None
     return {"success": True, "immediate": body.immediate}
+
+
+async def _refund_context(admin: AdminStore, slug: str) -> tuple[PolarClient, dict[str, Any], dict[str, Any], dict[str, Any]]:
+    """(client, our row, Polar subscription, latest paid order) for an unused-time refund."""
+    rid = await _resolve_restaurant_id(admin, slug)
+    row = await admin.billing_row(rid)
+    ext_id = row.get("external_subscription_id")
+    if row.get("payment_provider") != "polar" or not ext_id:
+        raise HTTPException(status_code=409, detail="This restaurant has no Polar subscription.")
+    client = PolarClient(get_settings())
+    try:
+        sub = await client.get_subscription(str(ext_id))
+        order = await client.latest_paid_order(str(ext_id))
+    except PolarError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from None
+    if not order:
+        raise HTTPException(status_code=409, detail="No paid order found for this subscription.")
+    return client, row, sub, order
+
+
+def _suggested_refund(sub: dict[str, Any], order: dict[str, Any]) -> int:
+    try:
+        start = datetime.fromisoformat(str(sub["current_period_start"]).replace("Z", "+00:00"))
+        end = datetime.fromisoformat(str(sub["current_period_end"]).replace("Z", "+00:00"))
+    except (KeyError, ValueError):
+        return 0
+    return unused_time_refund(
+        int(order.get("total_amount") or 0), int(order.get("refunded_amount") or 0), start, end, datetime.now(UTC)
+    )
+
+
+@router.get("/restaurants/{slug}/subscription/refund-preview")
+async def refund_preview(
+    slug: str,
+    _user_id: str = Depends(verify_superadmin),
+    admin: AdminStore = Depends(get_admin_store),
+) -> dict[str, Any]:
+    """What cancelling now would give back: the unused part of the latest paid period."""
+    _client, _row, sub, order = await _refund_context(admin, slug)
+    return {
+        "currency": order.get("currency"),
+        "paid_total": int(order.get("total_amount") or 0),
+        "already_refunded": int(order.get("refunded_amount") or 0),
+        "period_start": sub.get("current_period_start"),
+        "period_end": sub.get("current_period_end"),
+        "suggested_amount": _suggested_refund(sub, order),
+    }
+
+
+class CancelAndRefundBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    amount: int = Field(gt=0, description="Cents to refund; at most what is still refundable on the order.")
+
+
+@router.post("/restaurants/{slug}/subscription/cancel-and-refund")
+async def cancel_and_refund(
+    slug: str,
+    body: CancelAndRefundBody,
+    _user_id: str = Depends(verify_superadmin),
+    admin: AdminStore = Depends(get_admin_store),
+) -> dict[str, Any]:
+    """Cancel immediately, then refund `amount` of the latest paid order.
+
+    The subscription is cancelled first: a failed refund can be redone in the Polar dashboard, whereas money
+    already returned cannot be taken back.
+    """
+    client, row, sub, order = await _refund_context(admin, slug)
+    refundable = int(order.get("total_amount") or 0) - int(order.get("refunded_amount") or 0)
+    if body.amount > refundable:
+        raise HTTPException(status_code=422, detail=f"At most {refundable} can still be refunded on this order.")
+    try:
+        await client.cancel_subscription(str(row["external_subscription_id"]), immediate=True)
+    except PolarError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from None
+    try:
+        refund = await client.create_refund(
+            order_id=str(order["id"]), amount_cents=body.amount, comment="Cancelled by superadmin: unused time"
+        )
+    except PolarError:
+        raise HTTPException(
+            status_code=502,
+            detail="The subscription was cancelled, but the refund failed. Refund it from the Polar dashboard.",
+        ) from None
+    return {"success": True, "refund_status": refund.get("status"), "amount": body.amount}
 
 
 @router.post("/restaurants/{slug}/subscription/detach")
