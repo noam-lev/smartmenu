@@ -182,3 +182,14 @@ def test_lifecycle_endpoint_is_dormant_by_default(client, monkeypatch) -> None:
     monkeypatch.setattr(settings, "cron_secret", "s3cret")
     monkeypatch.setattr(settings, "lifecycle_enabled", False)
     assert client.post("/api/internal/lifecycle/run", headers={"X-Cron-Secret": "s3cret"}).status_code == 404
+
+
+def test_compose_points_payable_steps_at_the_billing_page():
+    from services.trial_lifecycle import compose
+
+    for step in ("d23", "d28", "ended"):
+        mail = compose(step, "Rosa", "en", "https://tafrito.com", "hi@tafrito.com", "rosa")
+        assert "https://tafrito.com/rosa/admin/billing" in mail.html
+        assert "mailto:" not in mail.html
+    offline = compose("offline", "Rosa", "en", "https://tafrito.com", "hi@tafrito.com", "rosa")
+    assert "mailto:hi@tafrito.com" in offline.html

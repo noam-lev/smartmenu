@@ -35,9 +35,17 @@ class BillingStore(Store):
         self, restaurant_id: str | None, external_subscription_id: str, fields: dict[str, Any]
     ) -> str:
         """Write `fields` on the matching subscription row; returns 'applied', 'stale' or 'unknown'."""
+        result, _ = await self._run(self._apply_sync, restaurant_id, external_subscription_id, fields)
+        return result
+
+    async def apply_subscription_detail(
+        self, restaurant_id: str | None, external_subscription_id: str, fields: dict[str, Any]
+    ) -> tuple[str, str | None]:
+        """Like apply_subscription, plus the restaurant id when this write is the first failed payment
+        (past_due went from false to true), so the caller can email the owner exactly once."""
         return await self._run(self._apply_sync, restaurant_id, external_subscription_id, fields)
 
-    def _apply_sync(self, restaurant_id: str | None, ext_id: str, fields: dict[str, Any]) -> str:
+    def _apply_sync(self, restaurant_id: str | None, ext_id: str, fields: dict[str, Any]) -> tuple[str, str | None]:
         table = self._client.table
         by_ext = _first(
             table("subscriptions")
@@ -63,19 +71,20 @@ class BillingStore(Store):
             )
         if row is None:
             if not restaurant_id:
-                return "unknown"
+                return "unknown", None
             table("subscriptions").insert({"restaurant_id": restaurant_id, **fields}).execute()
-            return "applied"
+            return "applied", (restaurant_id if fields.get("past_due") else None)
         # A different Polar subscription already owns this row: only a live one may take it over.
         other = row.get("external_subscription_id") and row["external_subscription_id"] != ext_id
         if other and fields.get("status") != "active":
-            return "stale"
+            return "stale", None
         last = row.get("provider_updated_at")
         new = fields.get("provider_updated_at")
         if not other and last and new and str(new) < str(last):
-            return "stale"
+            return "stale", None
         table("subscriptions").update(fields).eq("id", row["id"]).execute()
         # Paying brings back a menu the trial-end job took offline (an admin's own deactivation is left alone).
         if fields.get("status") == "active" and row.get("lifecycle_notice") in ("offline", "purge_warn"):
             table("restaurants").update({"is_active": True}).eq("id", row["restaurant_id"]).execute()
-        return "applied"
+        newly_past_due = bool(fields.get("past_due")) and not row.get("past_due")
+        return "applied", (str(row["restaurant_id"]) if newly_past_due else None)

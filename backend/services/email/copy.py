@@ -152,3 +152,15 @@ TEMPLATES: Final[dict[str, dict[str, tuple[str, str, str]]]] = {
         "uk": ("Останнє нагадування: меню {name} буде остаточно видалено через 7 днів", "Останнє нагадування", "Меню {name} вимкнено майже 90 днів. Через 7 днів ми остаточно видалимо його разом із даними.\n\nЯкщо хочете його зберегти, дайте відповідь на цей лист до цього терміну, і ми його відновимо."),
     },
 }
+
+
+# Billing copy lives in copy_billing.py: the trial emails point at the billing page instead of "reply to us".
+from services.email.copy_billing import BODIES, LABELS, PAYMENT_FAILED  # noqa: E402
+
+for _loc, _labels in LABELS.items():
+    COMMON[_loc].update(_labels)
+for _kind, _bodies in BODIES.items():
+    for _loc, _body in _bodies.items():
+        _subject, _heading, _ = TEMPLATES[_kind][_loc]
+        TEMPLATES[_kind][_loc] = (_subject, _heading, _body)
+TEMPLATES["payment_failed"] = dict(PAYMENT_FAILED)

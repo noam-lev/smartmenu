@@ -12,6 +12,7 @@ from api.dependencies import get_supabase_client
 from core.config import get_settings
 from db.stores.billing import BillingStore
 from services import billing
+from services.billing_email import notify_payment_failed
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["webhooks"])
@@ -44,7 +45,7 @@ async def polar_webhook(request: Request, client: Client = Depends(get_supabase_
     if not await store.claim_event(event_id, event_type):
         return {"result": "duplicate"}
     try:
-        result = await store.apply_subscription(
+        result, failed_for = await store.apply_subscription_detail(
             billing.restaurant_id_of(data), str(data.get("id") or ""), fields
         )
     except Exception:
@@ -53,4 +54,6 @@ async def polar_webhook(request: Request, client: Client = Depends(get_supabase_
         raise HTTPException(status_code=500, detail="Processing failed.") from None
     if result == "unknown":
         logger.error("Polar subscription %s has no restaurant_id metadata and no known row: payment NOT applied", data.get("id"))
+    if failed_for:
+        await notify_payment_failed(client, failed_for)
     return {"result": result}
