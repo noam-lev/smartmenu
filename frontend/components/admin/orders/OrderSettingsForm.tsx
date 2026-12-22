@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 
+import StaffManager from "./StaffManager";
+
 import type { OrdersMessages } from "@/lib/ordersI18n";
 import {
   saveOrderingSettings,
@@ -133,6 +135,8 @@ export default function OrderSettingsForm({ slug, t, locale, view, onSaved }: Pr
         ) : null}
         <p className="text-xs text-zinc-500">{t.taxHint}</p>
       </section>
+
+      {view.ordering.channels.waiter ? <StaffManager slug={slug} t={t} /> : null}
 
       <button type="button" disabled={isSaving} onClick={() => void save()} className="min-h-[48px] w-full rounded-2xl bg-zinc-900 text-base font-semibold text-white disabled:bg-zinc-300">
         {t.save}

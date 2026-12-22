@@ -11,9 +11,9 @@ import { fill, type OrdersMessages } from "@/lib/ordersI18n";
 import { blockOrderSender, setOrderStatus, type RestaurantOrder } from "@/lib/ownerOrdersApi";
 import type { Locale } from "@/types/menu";
 
-type Props = { slug: string; t: OrdersMessages; locale: Locale; rtl: boolean };
+type Props = { slug: string; t: OrdersMessages; locale: Locale; rtl: boolean; canBlock?: boolean };
 
-export default function LiveOrders({ slug, t, locale, rtl }: Props) {
+export default function LiveOrders({ slug, t, locale, rtl, canBlock = true }: Props) {
   const { snapshot, error, stale, sound, enableSound, refresh } = useLiveOrders(slug);
   const { confirm } = useDialogs();
   const [movingId, setMovingId] = useState<string | null>(null);
@@ -82,6 +82,7 @@ export default function LiveOrders({ slug, t, locale, rtl }: Props) {
                     if (status === "cancelled" && !(await confirm({ title: t.cancel, message: fill(t.cancelConfirm, order.display_number), variant: "danger" }))) return;
                     await act(order, () => setOrderStatus(slug, order.id, status));
                   }}
+                  canBlock={canBlock}
                   onBlock={async () => {
                     if (!(await confirm({ title: t.block, message: t.blockConfirm, variant: "danger" }))) return;
                     await act(order, () => blockOrderSender(slug, order.id));

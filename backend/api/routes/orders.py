@@ -17,6 +17,7 @@ from api.dependencies import (
     get_accounts,
     get_supabase_client,
     verify_restaurant_access,
+    verify_staff_access,
 )
 from core.order_pricing import OrderError, RequestedLine
 from core.ordering import ordering_capabilities
@@ -215,7 +216,7 @@ class OrderStatusBody(BaseModel):
 @owner_router.get("/{restaurant_slug}/orders")
 async def list_orders(
     scope: Literal["active", "history"] = "active",
-    access: RestaurantAccessContext = Depends(verify_restaurant_access),
+    access: RestaurantAccessContext = Depends(verify_staff_access),
     store: OrderStore = Depends(get_orders),
 ) -> dict[str, Any]:
     restaurant_id = access["restaurant_id"]
@@ -249,7 +250,7 @@ async def _move(store: OrderStore, access: RestaurantAccessContext, order_id: st
 async def update_order_status(
     order_id: uuid.UUID,
     body: OrderStatusBody,
-    access: RestaurantAccessContext = Depends(verify_restaurant_access),
+    access: RestaurantAccessContext = Depends(verify_staff_access),
     store: OrderStore = Depends(get_orders),
 ) -> dict[str, str]:
     await _move(store, access, str(order_id), body.status)
