@@ -709,3 +709,35 @@ begin
   update orders set status = 'in_progress', completed_at = null where id = oid;
   if (select count(*) from print_jobs where order_id = oid) <> 1 then raise exception 'expected one print job'; end if;
 end $$;
+
+-- retention: personal details go after 30 days; after 90 the order becomes a daily summary
+do $$
+declare rid uuid; old_id uuid; mid_id uuid; new_id uuid;
+begin
+  insert into restaurants (slug, name) values ('keep-1', 'Retention') returning id into rid;
+  insert into orders (restaurant_id, status, subtotal, total, currency, source, idempotency_key,
+      guest_label, customer_phone, device_id, created_at, completed_at)
+    values (rid, 'completed', 30, 30, 'ILS', 'named', 'k-old', 'Dana', '050', 'd', now() - interval '100 days', now())
+    returning id into old_id;
+  insert into order_lines (order_id, quantity, unit_price, line_total, name_snapshot)
+    values (old_id, 2, 10, 20, 'Hummus'), (old_id, 1, 10, 10, 'Hummus');
+  insert into orders (restaurant_id, status, subtotal, total, currency, source, idempotency_key,
+      guest_label, device_id, created_at)
+    values (rid, 'new', 5, 5, 'ILS', 'named', 'k-mid', 'Noa', 'd', now() - interval '40 days')
+    returning id into mid_id;
+  insert into orders (restaurant_id, status, subtotal, total, currency, source, idempotency_key, guest_label)
+    values (rid, 'new', 5, 5, 'ILS', 'named', 'k-new', 'Gil') returning id into new_id;
+
+  perform purge_old_order_data();
+  perform purge_old_order_data();  -- a second run must not count anything twice
+
+  if exists (select 1 from orders where id = old_id) then raise exception 'old order kept'; end if;
+  if (select guest_label is not null or device_id is not null from orders where id = mid_id) then
+    raise exception 'personal details kept after 30 days'; end if;
+  if (select guest_label from orders where id = new_id) is distinct from 'Gil' then
+    raise exception 'recent order touched'; end if;
+  if (select (orders_count, cancelled_count, revenue) from order_daily_stats where restaurant_id = rid)
+      is distinct from (1, 0, 30::numeric) then raise exception 'daily summary wrong'; end if;
+  if (select (quantity, revenue) from order_daily_items where restaurant_id = rid)
+      is distinct from (3, 30::numeric) then raise exception 'dish summary wrong'; end if;
+end $$;
