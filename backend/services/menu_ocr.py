@@ -13,7 +13,9 @@ import json
 import logging
 import os
 import re
+import time
 import unicodedata
+from collections import Counter
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 from typing import Any, TypeVar
@@ -23,7 +25,8 @@ from pydantic import BaseModel, Field
 
 from services.ai_service import _LOCALE_LABELS
 
-logger = logging.getLogger(__name__)
+# Under uvicorn's logger so that INFO lines reach the server log (the app sets up no other).
+logger = logging.getLogger("uvicorn.error.menu_ocr")
 
 DEFAULT_MODEL = "gpt-6.2-sol"
 # Used when a call to the main model fails (outage, model not enabled for the key, ...).
@@ -112,6 +115,7 @@ class _Reader:
         self.model = os.getenv("OCR_MODEL", "").strip() or DEFAULT_MODEL
         self.fallback = os.getenv("OCR_FALLBACK_MODEL", "").strip() or DEFAULT_FALLBACK_MODEL
         self.slots = asyncio.Semaphore(MAX_CONCURRENT_CALLS)
+        self.answered: Counter[str] = Counter()  # successful calls per model
 
     async def ask(self, system: str, text: str, image_url: str, schema: type[_T]) -> _T:
         messages = [
@@ -140,6 +144,7 @@ class _Reader:
         parsed = completion.choices[0].message.parsed
         if parsed is None:
             raise RuntimeError("Failed to parse the menu reading response.")
+        self.answered[model] += 1
         return parsed
 
 
@@ -238,6 +243,7 @@ async def _recheck(reader: _Reader, image_url: str, items: list[_Item]) -> None:
         {"id": n, "category": item.category, "dish": item.data.original_name or item.data.name}
         for n, (item, _) in enumerate(disputed)
     ]
+    logger.info("Menu page: reads differ on %d of %d dishes, reading those again", len(disputed), len(items))
     answers: dict[int, RecheckItem] = {}
     try:
         result = await reader.ask(
@@ -325,6 +331,7 @@ async def scan_menu(image_urls: list[str], source_locale: str) -> dict[str, Any]
     A page that cannot be read at all is listed in `failed_pages` and the others are kept."""
     if not image_urls:
         raise ValueError("At least one image is required.")
+    started = time.monotonic()
     reader = _Reader()
     language = _LOCALE_LABELS.get(source_locale, "English")
     async with asyncio.timeout(SCAN_TIMEOUT_SECONDS):
@@ -349,4 +356,16 @@ async def scan_menu(image_urls: list[str], source_locale: str) -> dict[str, Any]
     if not categories:
         raise EmptyScanError("No dishes found in the menu photos.")
     _flag_oddities(categories)
+    items = [item for category in categories for item in category["items"]]
+    logger.info(
+        "Menu scan done: pages=%d failed=%s unclear=%s dishes=%d flagged=%d flags=%s calls=%s seconds=%.0f",
+        len(image_urls),
+        failed,
+        unclear,
+        len(items),
+        sum(1 for item in items if item["flags"]),
+        dict(Counter(flag for item in items for flag in item["flags"])),
+        dict(reader.answered),
+        time.monotonic() - started,
+    )
     return {"categories": categories, "failed_pages": failed, "unclear_pages": unclear}

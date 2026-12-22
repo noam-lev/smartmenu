@@ -128,3 +128,40 @@ def test_no_dishes_is_an_error(gpt) -> None:
     gpt.script = {"a": [empty, empty]}
     with pytest.raises(EmptyScanError):
         scan("a")
+
+
+@pytest.mark.parametrize(
+    ("third", "expected"),
+    [
+        ("Shakshouka green", ("Shakshouka green", 42, [])),
+        ("Shakshuka green", ("Shakshuka green", 42, [])),
+        ("Something else", ("Shakshuka green", 42, ["name_unclear"])),
+    ],
+)
+def test_third_read_settles_or_flags_a_name_dispute(gpt, third, expected) -> None:
+    gpt.script = {
+        "a": [page(("Shakshuka green", 42)), page(("Shakshouka green", 42)), recheck((True, third, 42))]
+    }
+    assert dishes(scan("a")) == [expected]
+
+
+def test_page_with_only_one_good_read_is_flagged(gpt) -> None:
+    down = RuntimeError("down")
+    # first read fails on both models, the second read works
+    gpt.script = {"a": [down, page(("Soup", 20)), down]}
+    assert dishes(scan("a")) == [("Soup", 20, ["single_read"])]
+
+
+def test_one_dish_with_two_prices_is_flagged(gpt) -> None:
+    read = page(("Soup", 20), ("Soup", 25))
+    gpt.script = {"a": [read, read]}
+    assert dishes(scan("a")) == [("Soup", 20, ["duplicate"]), ("Soup", 25, ["duplicate"])]
+
+
+def test_scan_writes_a_summary_to_the_server_log(gpt, caplog) -> None:
+    gpt.script = {"a": [page(("Soup", 20)), page(("Soup", 25)), recheck((True, "Soup", None))]}
+    with caplog.at_level("INFO", logger="uvicorn.error.menu_ocr"):
+        scan("a")
+    assert "reads differ on 1 of 1 dishes" in caplog.text
+    assert "pages=1 failed=[] unclear=[] dishes=1 flagged=1 flags={'price_unclear': 1}" in caplog.text
+    assert "calls={'gpt-6.2-sol': 3}" in caplog.text
