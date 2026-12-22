@@ -126,9 +126,9 @@ function TafritoBrandMark({
       <img
         src="/icon.svg"
         alt=""
-        className={iconClassName ?? "h-10 w-10 shrink-0"}
+        className={iconClassName ?? "h-14 w-14 shrink-0"}
       />
-      <span className={textClassName ?? "text-lg font-bold tracking-tight text-espresso"}>
+      <span className={textClassName ?? "text-2xl font-bold tracking-tight text-espresso"}>
         {label}
       </span>
     </div>
@@ -233,6 +233,13 @@ function yearlyPrice(monthly: string) {
   const amount = Number(monthly.replace(/[^0-9.]/g, ""));
   const symbol = monthly.replace(/[0-9.,\s]/g, "");
   return `${symbol}${Math.round(amount * 10)}`;
+}
+
+/** Original 12-month price (monthly x 12), shown struck through next to the yearly price. */
+function yearlyOriginalPrice(monthly: string) {
+  const amount = Number(monthly.replace(/[^0-9.]/g, ""));
+  const symbol = monthly.replace(/[0-9.,\s]/g, "");
+  return `${symbol}${Math.round(amount * 12)}`;
 }
 
 const PLANS = [
@@ -1036,6 +1043,7 @@ export function TafritoLandingPage({ initialLocale }: { initialLocale: LandingLo
                     </div>
                   )}
                   <div className="mb-8 min-h-[4.75rem]">
+                    {yearlyByPlan[plan.key] ? <s className="me-2 text-base font-medium text-warm-brown/45">{yearlyOriginalPrice(t[plan.priceKey])}</s> : null}
                     <span className="text-4xl font-black text-espresso">{yearlyByPlan[plan.key] ? yearlyPrice(t[plan.priceKey]) : t[plan.priceKey]}</span>
                     <span className="ms-1 text-sm text-warm-brown/60">{yearlyByPlan[plan.key] ? t.planPeriodYear : t[plan.periodKey]}</span>
                     {yearlyByPlan[plan.key] ? <p className="mt-1 text-xs font-semibold text-fresh-green">{t.billingSave} · {t.planYearlyNote}</p> : null}

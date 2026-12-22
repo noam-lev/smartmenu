@@ -36,6 +36,13 @@ import { getUiMessage } from "../../../utils/i18n";
 const POLL_MS = 3000;
 const POLL_MAX = 20;
 
+/** Struck-through 12-month list price, shown subtly next to a discounted yearly price. */
+function yearlyOriginal(prices: PlanPrices | null, plan: BillingPlan, currency: string, yearly: number, locale: string) {
+  const monthly = prices?.[plan]?.month?.[currency];
+  if (!monthly || monthly * 12 <= yearly) return null;
+  return formatPrice(monthly * 12, currency, locale);
+}
+
 export default function BillingPage({ restaurantSlug }: { restaurantSlug: string }) {
   const { locale, isRtl } = useTenantLocale();
   const t = billingMessages(locale);
@@ -295,6 +302,9 @@ export default function BillingPage({ restaurantSlug }: { restaurantSlug: string
                         <p className="mt-2 flex-1 text-sm text-zinc-600">{t.plan[plan].blurb}</p>
                         {options && currency ? (
                           <p className="mt-3 text-2xl font-bold text-zinc-900">
+                            {interval === "year" && yearlyOriginal(prices, plan, currency, options[currency], locale) ? (
+                              <s className="me-1.5 text-sm font-normal text-zinc-400">{yearlyOriginal(prices, plan, currency, options[currency], locale)}</s>
+                            ) : null}
                             {formatPrice(options[currency], currency, locale)}
                             <span className="ms-1 text-sm font-medium text-zinc-500">
                               {interval === "month" ? t.perMonth : t.perYear}
@@ -380,6 +390,9 @@ export default function BillingPage({ restaurantSlug }: { restaurantSlug: string
                         if (!options || !currency) return <p className="mt-3 text-xs text-zinc-500">{t.priceAtCheckout}</p>;
                         return (
                           <p className="mt-3 text-2xl font-bold text-zinc-900">
+                            {interval === "year" && yearlyOriginal(prices, plan, currency, options[currency], locale) ? (
+                              <s className="me-1.5 text-sm font-normal text-zinc-400">{yearlyOriginal(prices, plan, currency, options[currency], locale)}</s>
+                            ) : null}
                             {formatPrice(options[currency], currency, locale)}
                             <span className="ms-1 text-sm font-medium text-zinc-500">
                               {interval === "month" ? t.perMonth : t.perYear}
