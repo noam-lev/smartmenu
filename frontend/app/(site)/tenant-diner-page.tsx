@@ -11,6 +11,7 @@ import OwnerMenuButton from "../../components/diner/OwnerMenuButton";
 import ItemBottomSheet from "../../components/ItemBottomSheet";
 import MenuItemCard from "../../components/MenuItemCard";
 import MenuSwitcher from "../../components/diner/MenuSwitcher";
+import CallStaffBar from "../../components/diner/CallStaffBar";
 import OrderCheckout from "../../components/diner/OrderCheckout";
 import OrderStatusBanner from "../../components/diner/OrderStatusBanner";
 import SocialLinksFooter from "../../components/SocialLinksFooter";
@@ -469,6 +470,10 @@ export function TenantDinerPage({
             servedNow={menuPayload.served_now !== false}
           />
         </header>
+
+        {tableNumber && menuPayload.ordering?.waiter_call ? (
+          <CallStaffBar slug={restaurantSlug} tableNumber={tableNumber} locale={locale} />
+        ) : null}
 
         {trackedOrder ? (
           <OrderStatusBanner key={trackedOrder} token={trackedOrder} locale={locale} onClose={forgetOrder} />

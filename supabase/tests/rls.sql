@@ -680,3 +680,16 @@ begin
   exception when others then get stacked diagnostics caught = message_text; end;
   if caught is distinct from 'order_not_found' then raise exception 'cross-tenant status change: %', caught; end if;
 end $$;
+
+-- service calls: one open call per table and kind; closed ones do not block the next
+do $$
+declare rid uuid; dup boolean := false;
+begin
+  insert into restaurants (slug, name) values ('calls-1', 'Calls') returning id into rid;
+  insert into service_calls (restaurant_id, table_number, kind) values (rid, 1, 'waiter');
+  begin insert into service_calls (restaurant_id, table_number, kind) values (rid, 1, 'waiter');
+  exception when unique_violation then dup := true; end;
+  if not dup then raise exception 'two open calls for one table'; end if;
+  update service_calls set status = 'handled' where restaurant_id = rid;
+  insert into service_calls (restaurant_id, table_number, kind) values (rid, 1, 'waiter');
+end $$;

@@ -8,7 +8,7 @@ import OrderTicket from "./OrderTicket";
 import { useLiveOrders } from "./useLiveOrders";
 import { useDialogs } from "@/context/DialogProvider";
 import { fill, type OrdersMessages } from "@/lib/ordersI18n";
-import { blockOrderSender, setOrderStatus, type RestaurantOrder } from "@/lib/ownerOrdersApi";
+import { blockOrderSender, markCallHandled, setOrderStatus, type RestaurantOrder } from "@/lib/ownerOrdersApi";
 import type { Locale } from "@/types/menu";
 
 type Props = { slug: string; t: OrdersMessages; locale: Locale; rtl: boolean; canBlock?: boolean };
@@ -62,6 +62,24 @@ export default function LiveOrders({ slug, t, locale, rtl, canBlock = true }: Pr
       </div>
       {snapshot?.busy ? <p className="mb-3 rounded-xl bg-red-50 p-3 text-sm font-semibold text-red-800">{t.busy}</p> : null}
       {actionError || error ? <p role="alert" className="mb-3 text-sm text-red-600">{actionError ?? error}</p> : null}
+      {snapshot?.calls?.length ? (
+        <ul className="mb-4 flex flex-wrap gap-2">
+          {snapshot.calls.map((c) => (
+            <li key={c.id} className="flex items-center gap-3 rounded-2xl border border-sky-300 bg-sky-50 py-2 pe-2 ps-3">
+              <span className="text-sm font-bold text-sky-900">
+                {fill(t.table, c.table_number)} · {c.kind === "bill" ? t.callBill : t.callWaiter}
+              </span>
+              <button
+                type="button"
+                className="min-h-[40px] rounded-xl bg-zinc-900 px-3 text-sm font-semibold text-white"
+                onClick={() => void markCallHandled(slug, c.id).catch((e: Error) => setActionError(e.message)).then(refresh)}
+              >
+                {t.handled}
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
       <div className="grid gap-4 md:grid-cols-3">
         {columns.map((column, index) => (
           <section key={column.title} aria-label={column.title}>
