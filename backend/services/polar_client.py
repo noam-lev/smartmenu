@@ -111,10 +111,17 @@ class PolarClient:
         return await self._send("GET", f"/v1/subscriptions/{subscription_id}")
 
     async def latest_paid_order(self, subscription_id: str) -> dict[str, Any] | None:
-        """The newest order of this subscription that was actually charged (None when there is none)."""
+        """The newest order of this subscription that charged money and can still be refunded (None when none).
+
+        Plan changes create orders with a zero or negative total (proration credits); those are skipped,
+        otherwise they would hide the real payment and the refundable amount would read as zero.
+        """
         data = await self._send("GET", f"/v1/orders/?subscription_id={subscription_id}&limit=10")
         for order in data.get("items") or []:
-            if order.get("status") in ("paid", "partially_refunded"):
+            if order.get("status") not in ("paid", "partially_refunded"):
+                continue
+            total = int(order.get("total_amount") or 0)
+            if total > 0 and total - int(order.get("refunded_amount") or 0) > 0:
                 return dict(order)
         return None
 

@@ -129,6 +129,7 @@ def polar_refund(monkeypatch):
                 200,
                 json={"items": [
                     {"id": "ord-0", "status": "pending", "total_amount": 1, "refunded_amount": 0},
+                    {"id": "ord-credit", "status": "paid", "total_amount": -9, "refunded_amount": 0, "currency": "ils"},
                     {"id": "ord-1", "status": "paid", "total_amount": 10000, "refunded_amount": 0, "currency": "ils"},
                 ]},
             )
