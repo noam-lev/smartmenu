@@ -18,8 +18,9 @@ export const PRIVACY_HE: Section[] = [
     "איננו מוכרים מידע אישי, איננו משתפים אותו לצורך פרסום ממוקד, ואיננו משתמשים בתוכן שלכם לאימון מודלים שלנו.",
   ]},
   { h: "4. עם מי אנחנו משתפים (ספקי משנה)", p: [
-    "Supabase: מסד נתונים והתחברות. Vercel: אירוח האתר. Railway: אירוח השרת. Cloudinary: אחסון ועיבוד תמונות. OpenAI: קריאת תמונות התפריט ותרגומן. Resend: שליחת דוא״ל. Cloudflare: הגנה מפני בוטים (Turnstile). Google: התחברות, כשבוחרים בה.",
+    "Supabase: מסד נתונים והתחברות. Vercel: אירוח האתר. Railway: אירוח השרת. Cloudinary: אחסון ועיבוד תמונות. OpenAI: קריאת תמונות התפריט ותרגומן. Resend: שליחת דוא״ל. Cloudflare: הגנה מפני בוטים (Turnstile). Polar: תשלומים וחיוב (סוחר רשום). Google: התחברות, כשבוחרים בה.",
     "הספקים מעבדים מידע עבורנו על פי הסכמי עיבוד נתונים ורק לצורך מתן השירות. תוכן התפריט נשלח ל־OpenAI דרך ה־API שלו; לפי תנאיו כיום, מידע שנשלח דרך ה־API אינו משמש לאימון מודלים.",
+    "תשלומים: כשאתם רוכשים מנוי, Polar היא הסוחרת הרשומה ובעלת המאגר ביחס לפרטי התשלום שלכם (כרטיס אשראי, כתובת חיוב, מזהה מס). אנחנו לא רואים ולא שומרים את פרטי הכרטיס, ומקבלים מ־Polar רק מזהה לקוח ומנוי, התוכנית, מחזור החיוב וסטטוס התשלום. השימוש של Polar במידע כפוף למדיניות הפרטיות שלה.",
     "נוכל גם למסור מידע אם נידרש לכך בדין, או במסגרת מיזוג או מכירת עסק, בכפוף לאותן הגנות.",
   ]},
   { h: "5. העברה בין־לאומית", p: [
@@ -66,8 +67,9 @@ export const PRIVACY_EN: Section[] = [
     "We do not sell personal information, do not share it for targeted advertising, and do not use your content to train our own models.",
   ]},
   { h: "4. Who we share it with (sub-processors)", p: [
-    "Supabase: database and authentication. Vercel: website hosting. Railway: server hosting. Cloudinary: image storage and processing. OpenAI: reading and translating menu images. Resend: email delivery. Cloudflare: bot protection (Turnstile). Google: sign-in, if you choose it.",
+    "Supabase: database and authentication. Vercel: website hosting. Railway: server hosting. Cloudinary: image storage and processing. OpenAI: reading and translating menu images. Resend: email delivery. Cloudflare: bot protection (Turnstile). Polar: payments and billing (Merchant of Record). Google: sign-in, if you choose it.",
     "Providers process data for us under data processing agreements and only to provide the Service. Menu content is sent to OpenAI through its API; under its current terms, data sent through the API is not used to train models.",
+    "Payments: when you buy a subscription, Polar is the Merchant of Record and the controller of your payment details (card, billing address, tax ID). We do not see or store card details; we receive from Polar only a customer and subscription ID, the plan, the billing interval and the payment status. Polar's use of data is governed by its own privacy policy.",
     "We may also disclose information if required by law, or in a merger or sale of the business, subject to the same protections.",
   ]},
   { h: "5. International transfers", p: [
