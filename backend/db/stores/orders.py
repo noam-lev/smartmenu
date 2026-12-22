@@ -203,6 +203,16 @@ class OrderStore(Store):
     async def get(self, restaurant_id: str, order_id: str) -> dict[str, Any] | None:
         return await self._run(self._one_sync, restaurant_id, "id", order_id)
 
+    async def for_ticket(self, restaurant_id: str, order_id: str) -> dict[str, Any] | None:
+        def call() -> dict[str, Any] | None:
+            rows = (
+                self._client.table("orders").select(_ORDER_COLUMNS)
+                .eq("restaurant_id", restaurant_id).eq("id", order_id).limit(1).execute().data
+            )
+            return self._with_lines(rows)[0] if rows else None
+
+        return await self._run(call)
+
     async def list_active(self, restaurant_id: str) -> list[dict[str, Any]]:
         """Open orders plus the ones closed in the last hours, oldest first, with lines."""
         return await self._run(self._list_active_sync, restaurant_id)

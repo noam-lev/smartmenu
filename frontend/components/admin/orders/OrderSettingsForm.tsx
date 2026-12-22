@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 
+import PrinterManager from "./PrinterManager";
 import StaffManager from "./StaffManager";
 
 import type { OrdersMessages } from "@/lib/ordersI18n";
@@ -137,6 +138,7 @@ export default function OrderSettingsForm({ slug, t, locale, view, onSaved }: Pr
       </section>
 
       {view.ordering.channels.waiter ? <StaffManager slug={slug} t={t} /> : null}
+      {view.allowed ? <PrinterManager slug={slug} t={t} locale={locale} /> : null}
 
       <button type="button" disabled={isSaving} onClick={() => void save()} className="min-h-[48px] w-full rounded-2xl bg-zinc-900 text-base font-semibold text-white disabled:bg-zinc-300">
         {t.save}

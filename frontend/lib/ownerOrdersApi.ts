@@ -130,3 +130,23 @@ export const createStaffOrder = (
     notes?: string;
   },
 ) => call<{ display_number: number; total: number }>(slug, "/staff-orders", { method: "POST", body: JSON.stringify(body) });
+
+export type Printer = {
+  id: string;
+  kind: string;
+  name: string;
+  paper_width: number;
+  last_seen_at: string | null;
+};
+
+export const fetchPrinters = (slug: string) =>
+  call<{ printers: Printer[]; kinds: { kind: string; label: string }[] }>(slug, "/printers");
+
+export const addPrinter = (slug: string, body: { kind: string; name: string; paper_width: 384 | 576 }) =>
+  call<{ id: string; path: string }>(slug, "/printers", { method: "POST", body: JSON.stringify(body) });
+
+export const testPrinter = (slug: string, id: string) =>
+  call<unknown>(slug, `/printers/${id}/test`, { method: "POST" });
+
+export const removePrinter = (slug: string, id: string) =>
+  call<void>(slug, `/printers/${id}`, { method: "DELETE" });
