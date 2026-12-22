@@ -86,3 +86,54 @@ test.describe("diner menu", () => {
     await expect(page.getByText("Hummus Plate")).toHaveCount(0);
   });
 });
+
+test.describe("diner ordering", () => {
+  test.beforeEach(async ({ context }) => {
+    // The cookie banner sits over the cart bar until answered.
+    await context.addInitScript(() => {
+      localStorage.setItem("tafrito_consent", JSON.stringify({ v: 1, analytics: false, ts: Date.now() }));
+    });
+  });
+
+  const serve = (page: import("@playwright/test").Page, channels: string[]) =>
+    page.route("**/api/diner/menus/**", (route) =>
+      route.fulfill({ json: { ...MENU, ordering: { channels, waiter_call: false } }, headers: CORS }),
+    );
+
+  test("a view-only restaurant shows no add button", async ({ page }) => {
+    await serve(page, []);
+    await page.goto("/restaurants/test-hummus/menus/main-menu?table=4");
+    await page.getByText("Hummus Plate").click();
+    await expect(page.getByRole("button", { name: /Add to order/ })).toHaveCount(0);
+  });
+
+  test("a table order is sent with ids only and its status is followed", async ({ page }) => {
+    await serve(page, ["table"]);
+    let sent: Record<string, unknown> | null = null;
+    await page.route("**/api/diner/orders/test-hummus", async (route) => {
+      if (route.request().method() === "OPTIONS") {
+        return route.fulfill({ status: 204, headers: { ...CORS, "access-control-allow-headers": "*" } });
+      }
+      sent = route.request().postDataJSON();
+      await route.fulfill({
+        status: 201,
+        headers: CORS,
+        json: { order_token: "11111111-1111-1111-1111-111111111111", display_number: 5, status: "new", total: 42 },
+      });
+    });
+    await page.route("**/api/diner/order-status/**", (route) =>
+      route.fulfill({ headers: CORS, json: { display_number: 5, status: "in_progress", total: 42, currency: "ILS" } }),
+    );
+
+    await page.goto("/restaurants/test-hummus/menus/main-menu?table=4");
+    await page.getByText("Hummus Plate").click();
+    await page.getByRole("button", { name: /Add to order/ }).click();
+    await page.getByRole("button", { name: /View Order/i }).click();
+    await page.getByRole("button", { name: /Send order/ }).click();
+
+    await expect(page.getByText("Order #5")).toBeVisible();
+    await expect(page.getByText("Being prepared")).toBeVisible();
+    expect(sent).toMatchObject({ channel: "table", table_number: 4, lines: [{ item_id: "i1", quantity: 1 }] });
+    expect(JSON.stringify(sent)).not.toContain("price");
+  });
+});

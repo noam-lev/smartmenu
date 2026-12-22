@@ -11,6 +11,7 @@ export const PRIVACY_HE: Section[] = [
     "המסעדה: שם, כתובת אינטרנט, שפה, מטבע, תמונות התפריט, התפריט המפוענח, מחירים, תמונות שתעלו.",
     "שימוש ואבטחה: כתובת IP, מועדי סריקה, ונתוני טכניים (דפדפן, מכשיר, יומני שרת) לצורך מניעת ניצול לרעה, מכסות ותפעול.",
     "סועדים שצופים בתפריט: איננו מבקשים מהם להתחבר ואיננו יוצרים להם פרופיל. נאסף מידע טכני בסיסי (למשל IP ויומני שרת) הנדרש לתפעול ולאבטחה.",
+    "הזמנות וקריאות למלצר: כשסועד שולח הזמנה נשמרים פרטי ההזמנה, מספר השולחן, שם וטלפון אם נמסרו והערות, וכן מזהה מכשיר אקראי וטביעה מוצפנת (hash) של כתובת ה־IP לצורך מניעת הטרדה. המידע מוצג לצוות המסעדה, ואנחנו מעבדים אותו עבורה.",
   ]},
   { h: "3. למה אנחנו משתמשים במידע", p: [
     "הפעלת השירות (יצירת התפריט והצגתו), אימות והתחברות, מניעת הונאה וניצול לרעה, שליחת הודעות שירות (ברוך הבא, תזכורות על סיום ניסיון, אבטחה), שיפור השירות, ועמידה בדרישות החוק.",
@@ -29,6 +30,7 @@ export const PRIVACY_HE: Section[] = [
   { h: "6. כמה זמן שומרים", p: [
     "חשבון ומסעדה פעילים: כל עוד הם פעילים. טיוטות הרשמה שלא פורסמו: עד 30 יום.",
     "בסיום ניסיון ללא תשלום: שבוע חסד, אחריו הסרה מהאוויר ומחיקה רכה, ומחיקה סופית כעבור 90 יום.",
+    "הזמנות נשמרות כל עוד המסעדה פעילה. מסעדה או סועד יכולים לבקש מאיתנו למחוק אותן.",
     "יומני אבטחה ונתוני מכסות: תקופה קצרה הנדרשת למטרות אלה. מידע שנדרש לפי דין (למשל חשבוניות) יישמר כנדרש.",
   ]},
   { h: "7. הזכויות שלכם", p: [
@@ -37,7 +39,7 @@ export const PRIVACY_HE: Section[] = [
     `למימוש זכויות פנו אלינו: ${L.email}. נשיב בתוך 30 יום.`,
   ]},
   { h: "8. עוגיות ואחסון מקומי", p: [
-    "אנחנו משתמשים בעוגיות ואחסון מקומי הכרחיים, לצורך התחברות, זיכרון העדפת שפה ועגלת הקניות. איננו משתמשים בעוגיות פרסום או מעקב. Cloudflare Turnstile עשוי להציב אותות טכניים לזיהוי בוטים. סטטיסטיקה אנונימית של ביקורים ומהירות טעינה (Vercel Analytics ו-Speed Insights) נטענת רק אם אישרת זאת, וניתן לשנות את הבחירה בכל עת דרך \"הגדרות עוגיות\" בתחתית העמוד.",
+    "אנחנו משתמשים בעוגיות ואחסון מקומי הכרחיים, לצורך התחברות, זיכרון העדפת שפה, עגלת הקניות, ההזמנה האחרונה ומזהה מכשיר אקראי לשליחת הזמנות. איננו משתמשים בעוגיות פרסום או מעקב. Cloudflare Turnstile עשוי להציב אותות טכניים לזיהוי בוטים. סטטיסטיקה אנונימית של ביקורים ומהירות טעינה (Vercel Analytics ו-Speed Insights) נטענת רק אם אישרת זאת, וניתן לשנות את הבחירה בכל עת דרך \"הגדרות עוגיות\" בתחתית העמוד.",
   ]},
   { h: "9. אבטחה", p: [
     "אנחנו נוקטים אמצעים סבירים: הצפנה בתעבורה, הרשאות לפי חשבון והפרדה בין מסעדות. אין מערכת חסינה לחלוטין. במקרה של אירוע אבטחה נודיע לפי הדין.",
@@ -60,6 +62,7 @@ export const PRIVACY_EN: Section[] = [
     "Restaurant: name, web address, language, currency, menu photos, the parsed menu, prices, and images you upload.",
     "Usage and security: IP address, scan timestamps, and technical data (browser, device, server logs) for abuse prevention, quotas and operations.",
     "Diners viewing a menu: we do not ask them to sign in and do not build profiles. Basic technical data (such as IP and server logs) is processed for operation and security.",
+    "Orders and waiter calls: when a diner sends an order we store its contents, the table number, the name and phone number if given, any notes, a random device identifier and a hash of the IP address to prevent abuse. The restaurant's staff see it, and we process it on the restaurant's behalf.",
   ]},
   { h: "3. Why we use it", p: [
     "To run the Service (create and show the menu), authenticate you, prevent fraud and abuse, send service messages (welcome, trial-ending reminders, security), improve the Service, and comply with law.",
@@ -78,6 +81,7 @@ export const PRIVACY_EN: Section[] = [
   { h: "6. Retention", p: [
     "Active accounts and restaurants: while they remain active. Unpublished signup drafts: up to 30 days.",
     "Unpaid trial end: a one-week grace period, then the menu goes offline and is soft-deleted, with permanent deletion after 90 days.",
+    "Orders are kept while the restaurant is active. A restaurant or a diner may ask us to delete them.",
     "Security logs and quota data: a short period needed for those purposes. Data we must keep by law (such as invoices) is kept as required.",
   ]},
   { h: "7. Your rights", p: [
@@ -86,7 +90,7 @@ export const PRIVACY_EN: Section[] = [
     `To exercise your rights contact ${L.email}. We respond within 30 days.`,
   ]},
   { h: "8. Cookies and local storage", p: [
-    "We use strictly necessary cookies and local storage, for sign-in, remembering your language and your cart. We use no advertising or tracking cookies. Cloudflare Turnstile may set technical signals to detect bots. Anonymous statistics on visits and page speed (Vercel Analytics and Speed Insights) load only if you accept them, and you can change your choice at any time via \"Cookie settings\" at the bottom of the page.",
+    "We use strictly necessary cookies and local storage, for sign-in, remembering your language and your cart, your last order and a random device identifier used when you send an order. We use no advertising or tracking cookies. Cloudflare Turnstile may set technical signals to detect bots. Anonymous statistics on visits and page speed (Vercel Analytics and Speed Insights) load only if you accept them, and you can change your choice at any time via \"Cookie settings\" at the bottom of the page.",
   ]},
   { h: "9. Security", p: [
     "We take reasonable measures: encryption in transit, per-account permissions and separation between restaurants. No system is perfectly secure. We will notify of security incidents as the law requires.",

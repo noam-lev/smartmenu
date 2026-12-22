@@ -207,3 +207,29 @@ def test_order_round_trip_through_postgrest(client, seeded: Seeded) -> None:
         await store.unblock_all(seeded.restaurant_id)
 
     asyncio.run(flow())
+
+
+def test_accepting_an_order_queues_a_print_job(client: Any, seeded: Seeded) -> None:
+    from db.stores.printing import PrintStore
+    from db.stores.service_calls import ServiceCallStore
+
+    prints = PrintStore(client)
+    target = run(prints.add_target({
+        "restaurant_id": seeded.restaurant_id, "kind": "star", "name": "k",
+        "paper_width": 576, "token_hash": uuid.uuid4().hex, "enabled": True,
+    }))
+    order = client.table("orders").insert({
+        "restaurant_id": seeded.restaurant_id, "status": "in_progress", "subtotal": 1,
+        "currency": "ILS", "source": "waiter", "idempotency_key": uuid.uuid4().hex,
+    }).execute().data[0]
+    job = run(prints.next_job(target["id"]))
+    assert job is not None and job["order_id"] == order["id"]
+    run(prints.mark_sent(job))
+    run(prints.finish(job["id"], True))
+    assert run(prints.next_job(target["id"])) is None
+
+    calls = ServiceCallStore(client)
+    run(calls.add(seeded.restaurant_id, 1, "bill", "h"))
+    [call] = run(calls.open_calls(seeded.restaurant_id))
+    assert run(calls.handle(seeded.restaurant_id, call["id"])) is True
+    assert run(calls.open_calls(seeded.restaurant_id)) == []
