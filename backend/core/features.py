@@ -45,6 +45,9 @@ NEW_RESTAURANT_NOINDEX_DAYS: Final[int] = 14
 # lifetime total. On paid tiers it is per day, and "max_scans_month" also caps any 30 days.
 SCAN_MONTH_DAYS: Final[int] = 30
 PARSES_PER_IP_PER_DAY: Final[int] = 10
+# A failed or empty scan is not charged to the plan, but it still cost model calls, so it counts
+# toward the IP and platform caps above and toward this per-account one (IPs can be rotated).
+FAILED_SCANS_PER_ACCOUNT_PER_DAY: Final[int] = 10
 # Cost circuit breaker for the whole platform.
 GLOBAL_PARSES_PER_DAY: Final[int] = 300
 MAX_OPEN_DRAFTS: Final[int] = 3

@@ -197,7 +197,7 @@ async def _expire_stale_parse(store: OnboardingStore, draft: dict[str, Any]) -> 
     if _now() - started < timedelta(minutes=q.STALE_PARSE_MINUTES):
         return draft
     if draft.get("parse_usage_id"):
-        await store.refund_usage(draft["parse_usage_id"])
+        await store.mark_scan_failed(draft["parse_usage_id"])
     fields = {"status": "failed", "error": "parse_timeout", "parse_usage_id": None}
     await store.update_draft(draft["id"], fields)
     return {**draft, **fields}
@@ -234,10 +234,18 @@ async def _parse_quota_problem(
     store: OnboardingStore, user_id: str, ip: str, caps: list[tuple[int, str]]
 ) -> str | None:
     day = timedelta(days=1)
-    if await store.usage_count("parse", within=day) >= q.GLOBAL_PARSES_PER_DAY:
+    async def attempts(**who: str) -> int:  # charged and failed scans alike
+        return sum(
+            [await store.usage_count(kind, within=day, **who) for kind in ("parse", "parse_failed")]
+        )
+
+    if await attempts() >= q.GLOBAL_PARSES_PER_DAY:
         return "global_parse_limit"
-    if await store.usage_count("parse", ip=ip, within=day) >= q.PARSES_PER_IP_PER_DAY:
+    if await attempts(ip=ip) >= q.PARSES_PER_IP_PER_DAY:
         return "ip_parse_limit"
+    failed = await store.usage_count("parse_failed", user_id=user_id, within=day)
+    if failed >= q.FAILED_SCANS_PER_ACCOUNT_PER_DAY:
+        return "daily_parse_limit"
     for allowed, period in caps:
         used = await store.usage_count("parse", user_id=user_id, within=_SCAN_WINDOWS[period])
         if used >= allowed:
@@ -663,7 +671,7 @@ async def _run_parse(
             draft_id, {"status": "failed", "error": error, "parse_usage_id": None}
         )
         if usage_id is not None:
-            await store.refund_usage(usage_id)
+            await store.mark_scan_failed(usage_id)
 
 
 @router.post("/drafts/{draft_id}/publish")

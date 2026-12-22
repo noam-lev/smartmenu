@@ -591,3 +591,26 @@ def test_scan_with_no_dishes_is_refunded(client, fake_db, monkeypatch) -> None:
     done = _parse_and_wait(client, d["id"])
     assert done["status"] == "failed" and done["error"] == "parse_empty"
     assert not [e for e in fake_db.tables.get("usage_events", []) if e["kind"] == "parse"]
+
+
+@pytest.mark.parametrize(
+    ("cap", "reason"),
+    [("PARSES_PER_IP_PER_DAY", "ip_parse_limit"), ("FAILED_SCANS_PER_ACCOUNT_PER_DAY", "daily_parse_limit")],
+)
+def test_empty_scans_are_free_of_the_plan_but_still_capped(client, fake_db, monkeypatch, cap, reason) -> None:
+    calls = []
+
+    async def fake_scan(urls, source_locale):
+        calls.append(urls)
+        raise ob.EmptyScanError("nothing")
+
+    monkeypatch.setattr(ob, "scan_menu", fake_scan)
+    monkeypatch.setattr(q, cap, 3)
+    draft_id = _draft(client).json()["id"]
+    _upload(client, draft_id)
+    for _ in range(3):  # more than the free plan's two scans
+        assert _parse_and_wait(client, draft_id)["error"] == "parse_empty"
+    r = _parse_and_wait(client, draft_id)
+    assert r.status_code == 429 and r.json()["detail"]["reason"] == reason
+    assert len(calls) == 3
+    assert client.get("/api/onboarding/status", headers=auth(STRANGER)).json()["parses_used"] == 0
