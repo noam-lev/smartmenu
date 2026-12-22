@@ -7,6 +7,15 @@ import type { Locale } from "../types/menu";
 /** A translated name/description of one language. */
 export type DraftText = { name: string; description?: string | null };
 
+/** Something the scan was not sure about; the owner should look at the dish. */
+export type ScanFlag =
+  | "price_missing"
+  | "price_unclear"
+  | "price_outlier"
+  | "name_unclear"
+  | "single_read"
+  | "duplicate";
+
 /** The wizard's menu: the source language on `name`/`description`, other languages in `translations`. */
 export type DraftItem = {
   name: string;
@@ -14,6 +23,9 @@ export type DraftItem = {
   base_price: number;
   image_url?: string | null;
   translations: Partial<Record<Locale, DraftText>>;
+  /** 1-based number of the menu photo the dish was read from. */
+  page?: number | null;
+  flags?: ScanFlag[];
 };
 export type DraftCategory = {
   name: string;
@@ -23,6 +35,9 @@ export type DraftCategory = {
 export type DraftMenu = {
   categories: DraftCategory[];
   banner_image_url?: string | null;
+  /** Photo numbers the scan could not read at all, or only partly. */
+  failed_pages?: number[];
+  unclear_pages?: number[];
 };
 
 /** The source language first, then every language that has translated text. */
@@ -64,7 +79,7 @@ export type OnboardingStatus = {
   can_create: boolean;
   parses_used: number;
   parse_limit: number;
-  parse_limit_period: "day" | "total";
+  parse_limit_period: "day" | "month" | "total";
 };
 
 export type SlugCheck = { available: boolean; reason: string | null; suggestions: string[] };

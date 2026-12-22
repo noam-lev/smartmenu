@@ -6,7 +6,7 @@ import io
 
 import pypdfium2 as pdfium
 
-MAX_PAGE_DIMENSION_PX = 2000
+MAX_PAGE_DIMENSION_PX = 3000
 JPEG_QUALITY = 85
 
 
