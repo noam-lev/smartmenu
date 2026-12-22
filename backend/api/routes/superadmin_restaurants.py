@@ -22,6 +22,7 @@ from db.stores.admin import (
     UserLookupError,
 )
 from models.schemas import ParsedCategory
+from services.image_service import onboarding_folder
 from services.image_service import upload_image as cloudinary_upload
 from services.billing import unused_time_refund
 from services.polar_client import PolarClient, PolarError
@@ -489,7 +490,7 @@ async def superadmin_upload_image(
 
     public_url = cloudinary_upload(
         raw_bytes,
-        folder="smartmenu/onboarding",
+        folder=onboarding_folder(),
         content_type=file.content_type or "image/jpeg",
     )
     return {"public_url": public_url}

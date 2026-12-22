@@ -45,10 +45,16 @@ _CORS_REGEX_PROBES = (
 )
 
 
+def normalize_environment(raw: str | None) -> str:
+    """Lowercase ENVIRONMENT; ``dev`` is an alias for ``development``. Unset = production."""
+    value = (raw or "production").strip().lower()
+    return "development" if value in ("dev", "development") else value
+
+
 class Settings:
     def __init__(self) -> None:
         self.app_name = os.getenv("APP_NAME", "SmartMenu API")
-        self.environment = os.getenv("ENVIRONMENT", "production").strip().lower()
+        self.environment = normalize_environment(os.getenv("ENVIRONMENT"))
         self.supabase_url = os.getenv("SUPABASE_URL", "")
         self.supabase_service_key = os.getenv("SUPABASE_SERVICE_KEY", "")
         self.cors_origins = _parse_cors_origins()
