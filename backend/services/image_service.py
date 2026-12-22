@@ -16,17 +16,11 @@ _LEGACY_ROOT = "smartmenu"
 
 
 def folder_root() -> str:
-    """Per-environment Cloudinary root folder, e.g. ``smartmenu-prod``.
-
-    ``CLOUDINARY_FOLDER_PREFIX`` overrides; otherwise ``prod`` unless
-    ENVIRONMENT=development (then ``dev``). Keeps dev and prod uploads apart
-    in a shared Cloudinary account.
-    """
-    prefix = (os.getenv("CLOUDINARY_FOLDER_PREFIX") or "").strip().strip("/")
-    if not prefix:
-        env = os.getenv("ENVIRONMENT", "production").strip().lower()
-        prefix = "dev" if env == "development" else "prod"
-    return f"{_LEGACY_ROOT}-{prefix}"
+    """Per-environment Cloudinary root folder: ``smartmenu-dev`` when
+    ENVIRONMENT=development, otherwise ``smartmenu-prod``. Keeps dev and prod
+    uploads apart in a shared Cloudinary account."""
+    env = os.getenv("ENVIRONMENT", "production").strip().lower()
+    return f"{_LEGACY_ROOT}-{'dev' if env == 'development' else 'prod'}"
 
 
 def restaurant_folder(slug: str) -> str:

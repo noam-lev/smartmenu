@@ -1,13 +1,6 @@
 from __future__ import annotations
 
-import pytest
-
 from services import image_service as svc
-
-
-@pytest.fixture(autouse=True)
-def _clean(monkeypatch):
-    monkeypatch.delenv("CLOUDINARY_FOLDER_PREFIX", raising=False)
 
 
 def test_default_prod(monkeypatch):
@@ -20,11 +13,6 @@ def test_default_prod(monkeypatch):
 def test_development_default(monkeypatch):
     monkeypatch.setenv("ENVIRONMENT", "development")
     assert svc.folder_root() == "smartmenu-dev"
-
-
-def test_prefix_override(monkeypatch):
-    monkeypatch.setenv("CLOUDINARY_FOLDER_PREFIX", "/staging/")
-    assert svc.folder_root() == "smartmenu-staging"
 
 
 def test_scope_allows_current_and_legacy_only(monkeypatch):
