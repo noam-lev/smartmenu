@@ -2,6 +2,7 @@
 
 import FeatureFlagsCard from "@/components/superadmin/FeatureFlagsCard";
 import PlanLimitsCard from "@/components/superadmin/PlanLimitsCard";
+import TaxCountriesCard from "@/components/superadmin/TaxCountriesCard";
 import { useSuperadminLang } from "@/context/SuperadminLangContext";
 
 export default function SuperadminDashboardPage() {
@@ -15,6 +16,7 @@ export default function SuperadminDashboardPage() {
       <div className="space-y-6">
         <FeatureFlagsCard />
         <PlanLimitsCard />
+        <TaxCountriesCard />
       </div>
     </main>
   );

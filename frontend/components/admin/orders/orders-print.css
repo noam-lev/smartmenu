@@ -1,0 +1,22 @@
+/* 80mm kitchen ticket: hidden on screen, the only thing on paper. */
+.order-ticket {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: 80mm auto;
+    margin: 0;
+  }
+  body:has(> .order-ticket) > *:not(.order-ticket) {
+    display: none !important;
+  }
+  body > .order-ticket {
+    display: block;
+    width: 72mm;
+    padding: 4mm;
+    color: #000;
+    font-size: 13px;
+    line-height: 1.4;
+  }
+}

@@ -1,3 +1,4 @@
+import type { TaxCountry } from "./ownerOrdersApi";
 import { createClient as createSupabaseBrowserClient } from "../utils/supabase/client";
 
 import { API_BASE_URL } from "./apiBase";
@@ -579,4 +580,22 @@ export async function saveFeatureFlags(flags: FeatureFlags): Promise<FeatureFlag
   const raw = await response.text();
   if (!response.ok) throw new Error(readDetailFromBody(raw));
   return JSON.parse(raw) as FeatureFlags;
+}
+
+export async function fetchTaxCountries(): Promise<TaxCountry[]> {
+  const response = await superadminApiFetch("/api/superadmin/tax-countries");
+  const raw = await response.text();
+  if (!response.ok) throw new Error(readDetailFromBody(raw));
+  return (JSON.parse(raw) as { countries: TaxCountry[] }).countries;
+}
+
+export async function saveTaxCountries(countries: TaxCountry[]): Promise<TaxCountry[]> {
+  const response = await superadminApiFetch("/api/superadmin/tax-countries", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ countries }),
+  });
+  const raw = await response.text();
+  if (!response.ok) throw new Error(readDetailFromBody(raw));
+  return (JSON.parse(raw) as { countries: TaxCountry[] }).countries;
 }

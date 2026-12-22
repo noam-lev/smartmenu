@@ -299,6 +299,33 @@
         "title": "CategoryResponse",
         "type": "object"
       },
+      "Channels": {
+        "additionalProperties": false,
+        "properties": {
+          "general": {
+            "default": false,
+            "title": "General",
+            "type": "boolean"
+          },
+          "named": {
+            "default": false,
+            "title": "Named",
+            "type": "boolean"
+          },
+          "table": {
+            "default": false,
+            "title": "Table",
+            "type": "boolean"
+          },
+          "waiter": {
+            "default": false,
+            "title": "Waiter",
+            "type": "boolean"
+          }
+        },
+        "title": "Channels",
+        "type": "object"
+      },
       "CheckoutPayload": {
         "additionalProperties": false,
         "properties": {
@@ -1753,6 +1780,42 @@
         "title": "OrderStatusBody",
         "type": "object"
       },
+      "OrderingBody": {
+        "additionalProperties": false,
+        "properties": {
+          "auto_accept": {
+            "default": false,
+            "title": "Auto Accept",
+            "type": "boolean"
+          },
+          "channels": {
+            "$ref": "#/components/schemas/Channels"
+          },
+          "table_count": {
+            "anyOf": [
+              {
+                "maximum": 500.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Table Count"
+          },
+          "waiter_call": {
+            "default": false,
+            "title": "Waiter Call",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "channels"
+        ],
+        "title": "OrderingBody",
+        "type": "object"
+      },
       "OrderingInfo": {
         "description": "What diners may do right now; absent on owner reads.",
         "properties": {
@@ -1770,6 +1833,29 @@
           }
         },
         "title": "OrderingInfo",
+        "type": "object"
+      },
+      "OrderingSettingsBody": {
+        "additionalProperties": false,
+        "properties": {
+          "country": {
+            "default": "",
+            "pattern": "^([A-Z]{2})?$",
+            "title": "Country",
+            "type": "string"
+          },
+          "ordering": {
+            "$ref": "#/components/schemas/OrderingBody"
+          },
+          "tax": {
+            "$ref": "#/components/schemas/TaxBody"
+          }
+        },
+        "required": [
+          "ordering",
+          "tax"
+        ],
+        "title": "OrderingSettingsBody",
         "type": "object"
       },
       "ParseRequest": {
@@ -2176,6 +2262,100 @@
           "currency"
         ],
         "title": "RestaurantResponse",
+        "type": "object"
+      },
+      "TaxBody": {
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "default": "",
+            "maxLength": 30,
+            "title": "Label",
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "none",
+              "inclusive",
+              "exclusive"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "rate": {
+            "default": 0,
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Rate",
+            "type": "number"
+          }
+        },
+        "required": [
+          "mode"
+        ],
+        "title": "TaxBody",
+        "type": "object"
+      },
+      "TaxCountriesBody": {
+        "additionalProperties": false,
+        "properties": {
+          "countries": {
+            "items": {
+              "$ref": "#/components/schemas/TaxCountry"
+            },
+            "maxItems": 250,
+            "minItems": 1,
+            "title": "Countries",
+            "type": "array"
+          }
+        },
+        "required": [
+          "countries"
+        ],
+        "title": "TaxCountriesBody",
+        "type": "object"
+      },
+      "TaxCountry": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "pattern": "^[A-Z]{2}$",
+            "title": "Code",
+            "type": "string"
+          },
+          "label": {
+            "default": "",
+            "maxLength": 30,
+            "title": "Label",
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "inclusive",
+              "exclusive"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "rate": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 100.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rate"
+          }
+        },
+        "required": [
+          "code",
+          "mode"
+        ],
+        "title": "TaxCountry",
         "type": "object"
       },
       "TranslateMenuItemRequest": {
@@ -5918,6 +6098,134 @@
         ]
       }
     },
+    "/api/owner/{restaurant_slug}/ordering-settings": {
+      "get": {
+        "operationId": "get_ordering_settings_api_owner__restaurant_slug__ordering_settings_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "restaurant_slug",
+            "required": true,
+            "schema": {
+              "title": "Restaurant Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Ordering Settings Api Owner  Restaurant Slug  Ordering Settings Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Ordering Settings",
+        "tags": [
+          "owner"
+        ]
+      },
+      "put": {
+        "operationId": "put_ordering_settings_api_owner__restaurant_slug__ordering_settings_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "restaurant_slug",
+            "required": true,
+            "schema": {
+              "title": "Restaurant Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrderingSettingsBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Put Ordering Settings Api Owner  Restaurant Slug  Ordering Settings Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Ordering Settings",
+        "tags": [
+          "owner"
+        ]
+      }
+    },
     "/api/owner/{restaurant_slug}/orders": {
       "get": {
         "operationId": "list_orders_api_owner__restaurant_slug__orders_get",
@@ -8002,6 +8310,116 @@
         "summary": "Refund Preview",
         "tags": [
           "superadmin-restaurants"
+        ]
+      }
+    },
+    "/api/superadmin/tax-countries": {
+      "get": {
+        "operationId": "get_country_defaults_api_superadmin_tax_countries_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Country Defaults Api Superadmin Tax Countries Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Country Defaults",
+        "tags": [
+          "superadmin"
+        ]
+      },
+      "put": {
+        "operationId": "put_country_defaults_api_superadmin_tax_countries_put",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaxCountriesBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Put Country Defaults Api Superadmin Tax Countries Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Country Defaults",
+        "tags": [
+          "superadmin"
         ]
       }
     },

@@ -39,6 +39,34 @@ class OrderStore(Store):
         )
         return rows[0] if rows else None
 
+    async def save_preferences(self, restaurant_id: str, patch: dict[str, Any]) -> None:
+        """Merge keys (ordering, tax, country) into restaurants.settings; None removes a key."""
+
+        def call() -> None:
+            rows = (
+                self._client.table("restaurants").select("settings").eq("id", restaurant_id)
+                .limit(1).execute().data
+            )
+            settings = dict((rows[0].get("settings") if rows else None) or {})
+            for key, value in patch.items():
+                if value is None:
+                    settings.pop(key, None)
+                else:
+                    settings[key] = value
+            self._client.table("restaurants").update({"settings": settings}).eq("id", restaurant_id).execute()
+
+        await self._run(call)
+
+    async def settings(self, restaurant_id: str) -> dict[str, Any]:
+        def call() -> dict[str, Any]:
+            rows = (
+                self._client.table("restaurants").select("settings").eq("id", restaurant_id)
+                .limit(1).execute().data
+            )
+            return dict((rows[0].get("settings") if rows else None) or {})
+
+        return await self._run(call)
+
     # -- catalog ------------------------------------------------------------------------
 
     async def catalog(self, restaurant_id: str, item_ids: list[str], menu_ids: set[str]) -> Catalog:

@@ -1,0 +1,97 @@
+/** Restaurant side of the orders API (owner token). */
+import { buildApiUrl } from "./apiBase";
+import { getOwnerAuthHeaders } from "./menuApi";
+import type { OrderStatusValue } from "./ordersApi";
+
+export type OrderSource = "table" | "general" | "named" | "waiter";
+
+export type OrderLine = {
+  id: string;
+  quantity: number;
+  name_snapshot: string;
+  variant_name: string | null;
+  modifier_snapshot: { name?: string; group?: string }[] | null;
+  notes: string | null;
+  line_total: number;
+};
+
+export type RestaurantOrder = {
+  id: string;
+  display_number: number;
+  source: OrderSource;
+  table_number: number | null;
+  guest_label: string | null;
+  customer_phone: string | null;
+  notes: string | null;
+  status: OrderStatusValue;
+  subtotal: number;
+  tax_mode: string | null;
+  tax_rate: number | null;
+  tax_label: string | null;
+  tax_amount: number | null;
+  total: number;
+  currency: string;
+  created_at: string;
+  lines: OrderLine[];
+};
+
+export type OrdersSnapshot = { orders: RestaurantOrder[]; busy: boolean; server_time: string };
+
+export type OrderingPreferences = {
+  channels: { table: boolean; general: boolean; named: boolean; waiter: boolean };
+  waiter_call: boolean;
+  auto_accept: boolean;
+  table_count: number | null;
+};
+
+export type TaxPreferences = { mode: "none" | "inclusive" | "exclusive"; rate: number; label: string };
+
+export type TaxCountry = { code: string; mode: "inclusive" | "exclusive"; rate: number | null; label: string };
+
+export type OrderingSettingsView = {
+  allowed: boolean;
+  ordering: OrderingPreferences;
+  tax: TaxPreferences;
+  country: string;
+  tax_countries: TaxCountry[];
+};
+
+export class OwnerApiError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+  }
+}
+
+async function call<T>(slug: string, path: string, init: RequestInit = {}): Promise<T> {
+  const response = await fetch(buildApiUrl(`/api/owner/${encodeURIComponent(slug)}${path}`), {
+    ...init,
+    cache: "no-store",
+    headers: await getOwnerAuthHeaders(Boolean(init.body)),
+  });
+  if (!response.ok) {
+    const detail = (await response.json().catch(() => null))?.detail;
+    const message = typeof detail === "string" ? detail : detail?.message;
+    throw new OwnerApiError(response.status, message ?? `Request failed (${response.status})`);
+  }
+  return (response.status === 204 ? undefined : await response.json()) as T;
+}
+
+export const fetchOrders = (slug: string, scope: "active" | "history" = "active") =>
+  call<OrdersSnapshot>(slug, `/orders?scope=${scope}`);
+
+export const setOrderStatus = (slug: string, id: string, status: Exclude<OrderStatusValue, "new">) =>
+  call<unknown>(slug, `/orders/${id}`, { method: "PATCH", body: JSON.stringify({ status }) });
+
+export const blockOrderSender = (slug: string, id: string) =>
+  call<unknown>(slug, `/orders/${id}/block`, { method: "POST" });
+
+export const unblockAllSenders = (slug: string) =>
+  call<void>(slug, "/order-blocks", { method: "DELETE" });
+
+export const fetchOrderingSettings = (slug: string) =>
+  call<OrderingSettingsView>(slug, "/ordering-settings");
+
+export const saveOrderingSettings = (
+  slug: string,
+  body: { ordering: OrderingPreferences; tax: TaxPreferences; country: string },
+) => call<OrderingSettingsView>(slug, "/ordering-settings", { method: "PUT", body: JSON.stringify(body) });
