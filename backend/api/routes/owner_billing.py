@@ -32,6 +32,14 @@ class CheckoutPayload(BaseModel):
     interval: Literal["month", "year"] = "month"
 
 
+_TIERS = ("starter", "pro", "enterprise")
+
+
+def _rank(plan: str, interval: str) -> int:
+    """Order of offers: a higher tier always wins; within a tier yearly ranks above monthly."""
+    return _TIERS.index(plan) * 2 + (1 if interval == "year" else 0)
+
+
 def _require_owner(access: RestaurantAccessContext) -> None:
     if str(access.get("role") or "").lower() not in ("owner", "superadmin"):
         raise HTTPException(status_code=403, detail="Only the restaurant owner can manage billing.")
@@ -83,6 +91,23 @@ async def get_prices(access: RestaurantAccessContext = Depends(verify_billing_ac
         raise HTTPException(status_code=502, detail="Could not load prices.") from None
 
 
+async def _pending_change(sub: dict[str, Any]) -> dict[str, str] | None:
+    """A plan change already scheduled in Polar (a downgrade waiting for the next period), best effort."""
+    settings = get_settings()
+    sub_id = sub.get("external_subscription_id")
+    if sub.get("payment_provider") != PROVIDER or not sub_id or not settings.polar_access_token:
+        return None
+    try:
+        data = await PolarClient(settings).get_subscription(str(sub_id))
+    except PolarError:
+        return None
+    pending = data.get("pending_update") or {}
+    target = parse_product_ids(settings.polar_product_ids).get(str(pending.get("product_id") or ""))
+    if not target:
+        return None
+    return {"plan": target[0], "interval": target[1], "applies_at": str(pending.get("applies_at") or "")}
+
+
 @router.get("/{restaurant_slug}/billing")
 async def get_billing(
     access: RestaurantAccessContext = Depends(verify_billing_access),
@@ -90,7 +115,9 @@ async def get_billing(
 ) -> dict[str, Any]:
     _require_owner(access)
     sub = await accounts.billing_summary(str(access["restaurant_id"]))
+    pending = await _pending_change(sub)
     return {
+        "pending_change": pending,
         "plan_tier": access.get("plan_tier"),
         "status": access.get("subscription_status"),
         "billing_interval": sub.get("billing_interval"),
@@ -158,3 +185,53 @@ async def open_portal(
     except PolarError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from None
     return {"url": url}
+
+
+@router.post("/{restaurant_slug}/billing/change-plan")
+async def change_plan(
+    payload: CheckoutPayload,
+    access: RestaurantAccessContext = Depends(verify_billing_access),
+    accounts: AccountStore = Depends(get_accounts),
+) -> dict[str, Any]:
+    """Upgrade (charged now, prorated) or downgrade (starts next period) a paid Polar subscription.
+
+    Our subscription row is NOT edited here: Polar's `subscription.updated` webhook is the single writer,
+    so the plan only changes once Polar confirms it (immediately for upgrades, at renewal for downgrades).
+    Restaurants still on the trial or on a manual plan have no Polar subscription: they use checkout.
+    """
+    _require_owner(access)
+    settings = get_settings()
+    sub = await accounts.billing_summary(str(access["restaurant_id"]))
+    sub_id = sub.get("external_subscription_id")
+    if sub.get("payment_provider") != PROVIDER or not sub_id or sub.get("status") != "active" or sub.get("plan_tier") == "free":
+        raise HTTPException(status_code=409, detail="There is no active paid subscription to change.")
+    if sub.get("cancel_at_period_end"):
+        raise HTTPException(
+            status_code=409, detail="The subscription is set to cancel. Resume it from the billing portal first."
+        )
+    if sub.get("past_due"):
+        raise HTTPException(status_code=409, detail="Fix the failed payment before changing plan.")
+    target_id = _product_for(payload.plan, payload.interval)
+    current_tier, current_interval = str(sub.get("plan_tier")), str(sub.get("billing_interval") or "month")
+    if not target_id or not settings.polar_access_token or current_tier not in _TIERS:
+        raise HTTPException(status_code=503, detail="Billing is not available yet.")
+    delta = _rank(payload.plan, payload.interval) - _rank(current_tier, current_interval)
+    if delta == 0:
+        raise HTTPException(status_code=400, detail="This is already your current plan.")
+    client = PolarClient(settings)
+    try:
+        live = await client.get_subscription(str(sub_id))
+        currency = str(live.get("currency") or "").lower()
+        prices = await client.get_product_prices(target_id)
+        if currency and currency not in prices:
+            raise HTTPException(status_code=409, detail="That plan is not available in your billing currency.")
+        if delta > 0:
+            if live.get("pending_update"):
+                await client.clear_pending_update(str(sub_id))
+            await client.change_plan(str(sub_id), product_id=target_id, charge_now=True)
+            return {"result": "upgraded"}
+        await client.change_plan(str(sub_id), product_id=target_id, charge_now=False)
+    except PolarError as exc:
+        logger.warning("Plan change failed for %s: %s %s", access.get("restaurant_id"), exc, exc.detail)
+        raise HTTPException(status_code=502, detail=str(exc)) from None
+    return {"result": "scheduled", "applies_at": live.get("current_period_end")}

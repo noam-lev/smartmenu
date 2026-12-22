@@ -91,6 +91,22 @@ class PolarClient:
         body = {"revoke": True} if immediate else {"cancel_at_period_end": True}
         await self._send("PATCH", f"/v1/subscriptions/{subscription_id}", body)
 
+    async def change_plan(self, subscription_id: str, *, product_id: str, charge_now: bool) -> dict[str, Any]:
+        """Move a subscription to another product.
+
+        Upgrade: applies now, the prorated difference is invoiced immediately ("invoice").
+        Downgrade: scheduled for the start of the next period ("next_period"), so the customer keeps what
+        they already paid for until then.
+        """
+        behavior = "invoice" if charge_now else "next_period"
+        return await self._send(
+            "PATCH", f"/v1/subscriptions/{subscription_id}", {"product_id": product_id, "proration_behavior": behavior}
+        )
+
+    async def clear_pending_update(self, subscription_id: str) -> None:
+        """Drop a scheduled plan change (e.g. an earlier downgrade the owner just overrode with an upgrade)."""
+        await self._send("PATCH", f"/v1/subscriptions/{subscription_id}", {"pending_update": None})
+
     async def get_subscription(self, subscription_id: str) -> dict[str, Any]:
         return await self._send("GET", f"/v1/subscriptions/{subscription_id}")
 
