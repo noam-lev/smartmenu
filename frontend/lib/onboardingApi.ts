@@ -79,7 +79,7 @@ export type OnboardingStatus = {
   can_create: boolean;
   parses_used: number;
   parse_limit: number;
-  parse_limit_period: "day" | "total";
+  parse_limit_period: "day" | "month" | "total";
 };
 
 export type SlugCheck = { available: boolean; reason: string | null; suggestions: string[] };

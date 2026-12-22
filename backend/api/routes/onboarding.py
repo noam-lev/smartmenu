@@ -203,28 +203,45 @@ async def _expire_stale_parse(store: OnboardingStore, draft: dict[str, Any]) -> 
     return {**draft, **fields}
 
 
-async def _scan_limit(
+async def _scan_caps(
     store: OnboardingStore, client: Client, user_id: str
-) -> tuple[int, str]:
-    """(scans allowed, "total" | "day") for this account: the limit of its highest paid plan."""
+) -> list[tuple[int, str]]:
+    """The (scans allowed, period) caps of this account's highest paid plan. The free tier has
+    one lifetime cap; paid tiers have a 30-day cap and a daily one."""
     tier = await store.paid_tier(user_id)
     limits = await PlanLimitsStore(client).overrides()
-    return effective_limit(tier, "max_scans", limits), q.scan_period(tier)
+    if q.scan_period(tier) == "total":
+        return [(effective_limit(tier, "max_scans", limits), "total")]
+    return [
+        (effective_limit(tier, "max_scans_month", limits), "month"),
+        (effective_limit(tier, "max_scans", limits), "day"),
+    ]
+
+
+_SCAN_WINDOWS: dict[str, timedelta | None] = {
+    "total": None,
+    "month": timedelta(days=q.SCAN_MONTH_DAYS),
+    "day": timedelta(days=1),
+}
+_SCAN_LIMIT_REASONS = {
+    "total": "trial_parse_limit",
+    "month": "monthly_parse_limit",
+    "day": "daily_parse_limit",
+}
 
 
 async def _parse_quota_problem(
-    store: OnboardingStore, user_id: str, ip: str, allowed: int, period: str
+    store: OnboardingStore, user_id: str, ip: str, caps: list[tuple[int, str]]
 ) -> str | None:
     day = timedelta(days=1)
     if await store.usage_count("parse", within=day) >= q.GLOBAL_PARSES_PER_DAY:
         return "global_parse_limit"
     if await store.usage_count("parse", ip=ip, within=day) >= q.PARSES_PER_IP_PER_DAY:
         return "ip_parse_limit"
-    if period == "day":
-        if await store.usage_count("parse", user_id=user_id, within=day) >= allowed:
-            return "daily_parse_limit"
-    elif await store.usage_count("parse", user_id=user_id) >= allowed:
-        return "trial_parse_limit"
+    for allowed, period in caps:
+        used = await store.usage_count("parse", user_id=user_id, within=_SCAN_WINDOWS[period])
+        if used >= allowed:
+            return _SCAN_LIMIT_REASONS[period]
     return None
 
 
@@ -285,10 +302,12 @@ async def onboarding_status(
     store: OnboardingStore = Depends(get_onboarding_store),
 ) -> dict[str, Any]:
     owned, max_restaurants = await store.owned_restaurant_count(user_id)
-    allowed, period = await _scan_limit(store, client, user_id)
-    used = await store.usage_count(
-        "parse", user_id=user_id, within=timedelta(days=1) if period == "day" else None
-    )
+    # Report the cap with the fewest scans left (the longer period wins a tie).
+    usage = []
+    for allowed, period in await _scan_caps(store, client, user_id):
+        used = await store.usage_count("parse", user_id=user_id, within=_SCAN_WINDOWS[period])
+        usage.append((allowed, period, used))
+    allowed, period, used = min(usage, key=lambda u: u[0] - u[2])
     return {
         "restaurants_owned": owned,
         "max_restaurants": max_restaurants,
@@ -607,8 +626,8 @@ async def start_parse(
     if draft["status"] not in ("uploaded", "parsed", "failed") or not draft.get("image_urls"):
         raise _err(409, "not_ready", "Upload the menu photos first.")
     ip = _client_ip(request)
-    allowed, period = await _scan_limit(store, client, user_id)
-    problem = await _parse_quota_problem(store, user_id, ip, allowed, period)
+    caps = await _scan_caps(store, client, user_id)
+    problem = await _parse_quota_problem(store, user_id, ip, caps)
     if problem:
         raise _err(429, problem, "You reached the menu-scan limit.")
 

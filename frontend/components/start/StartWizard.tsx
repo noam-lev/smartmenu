@@ -491,7 +491,7 @@ export default function StartWizard({ draftId, initialIntent = "signup" }: { dra
                 </ul>
               </div>
             )}
-            {status && <p className="text-xs text-[#795548]">{t.scansLeft(Math.max(status.parse_limit - status.parses_used, 0), status.parse_limit_period === "total")}</p>}
+            {status && <p className="text-xs text-[#795548]">{t.scansLeft(Math.max(status.parse_limit - status.parses_used, 0), status.parse_limit_period)}</p>}
             {hasMenu && (
               <button type="button" onClick={() => setView(3)} className={`${secondary} w-full`}>{t.backToMenu} {forwardArrow}</button>
             )}
