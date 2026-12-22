@@ -39,7 +39,7 @@ def build_email(
 
     `name` fills {name}: the restaurant, or the guest's first name for `welcome_lead`.
     `cta_url` adds the main button: "open dashboard" for the owner welcome, "visit Tafrito" for the lead
-    welcome, "reply to us" (a mailto) for the trial emails. `link_url` adds the live-menu link.
+    welcome, "choose a plan" / "update payment" for the billing emails, "reply to us" (a mailto) for the rest. `link_url` adds the live-menu link.
     """
     loc = resolve_locale(locale)
     copy = TEMPLATES[kind]
@@ -50,7 +50,14 @@ def build_email(
     subject, heading, body = (s.replace("{name}", name) for s in (subject, heading, body))
     greeting = common["hello"].replace("{name}", name) if kind == "welcome_lead" else None
 
-    cta_label = {"welcome_owner": "open", "welcome_lead": "visit"}.get(kind, "cta_reply")
+    cta_label = {
+        "welcome_owner": "open",
+        "welcome_lead": "visit",
+        "trial_d23": "plan",
+        "trial_d28": "plan",
+        "trial_ended": "plan",
+        "payment_failed": "pay",
+    }.get(kind, "cta_reply")
     cta = (common[cta_label], cta_url) if cta_url else None
     link = (common["live"], link_url) if link_url else None
 

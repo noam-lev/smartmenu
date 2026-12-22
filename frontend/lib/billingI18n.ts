@@ -13,6 +13,8 @@ type Messages = {
   choose: string;
   redirecting: string;
   manage: string;
+  pastDueBanner: string;
+  pastDueAction: string;
   processing: string;
   processingSlow: string;
   checkoutFailed: string;
@@ -39,6 +41,8 @@ const en: Messages = {
   choose: "Choose plan",
   redirecting: "Opening checkout…",
   manage: "Manage subscription",
+  pastDueBanner: "Your last payment failed. Update your payment details to keep your plan.",
+  pastDueAction: "Update payment",
   processing: "Payment received. Activating your plan…",
   processingSlow: "Still activating. This can take a minute: refresh the page shortly.",
   checkoutFailed: "Could not open checkout. Please try again.",
@@ -77,6 +81,8 @@ const he: Messages = {
   choose: "בחירת מסלול",
   redirecting: "פותח את דף התשלום…",
   manage: "ניהול המנוי",
+  pastDueBanner: "החיוב האחרון נכשל. עדכנו את פרטי התשלום כדי לשמור על המסלול.",
+  pastDueAction: "עדכון תשלום",
   processing: "התשלום התקבל. מפעיל את המסלול…",
   processingSlow: "ההפעלה עדיין מתבצעת. זה יכול לקחת דקה: רעננו את הדף בעוד רגע.",
   checkoutFailed: "לא הצלחנו לפתוח את דף התשלום. נסו שוב.",

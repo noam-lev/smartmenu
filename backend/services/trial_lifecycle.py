@@ -67,11 +67,22 @@ _TEMPLATE = {
 }
 
 
-def compose(step: str, name: str, locale: str, site: str, reply_to: str | None = None) -> Email:
-    """The email for a lifecycle step, in the owner's language. The button opens a reply to us."""
-    return build_email(
-        _TEMPLATE[step], locale, name=name, site=site, cta_url=f"mailto:{reply_to}" if reply_to else None
-    )
+_BILLING_STEPS = frozenset({"d23", "d28", "ended"})
+
+
+def compose(
+    step: str, name: str, locale: str, site: str, reply_to: str | None = None, slug: str | None = None
+) -> Email:
+    """The email for a lifecycle step, in the owner's language.
+
+    While the owner can still pay (trial reminders and "ended") the button opens the billing page;
+    afterwards, and without a slug, it opens a reply to us.
+    """
+    if step in _BILLING_STEPS:
+        cta_url = f"{site.rstrip('/')}/{slug}/admin/billing" if slug else None
+    else:
+        cta_url = f"mailto:{reply_to}" if reply_to else None
+    return build_email(_TEMPLATE[step], locale, name=name, site=site, cta_url=cta_url)
 
 
 async def run_lifecycle(
@@ -104,7 +115,7 @@ async def run_lifecycle(
             locale = resolve_locale(
                 await store.owner_locale(sub["restaurant_id"]), (rest.get("settings") or {}).get("default_locale")
             )
-            mail = compose(step, rest["name"], locale, site, reply_to)
+            mail = compose(step, rest["name"], locale, site, reply_to, rest.get("slug"))
             emails = await store.owner_emails(sub["restaurant_id"])
             counts[step] += 1
             if emails:
