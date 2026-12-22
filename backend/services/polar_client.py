@@ -117,7 +117,8 @@ class PolarClient:
         otherwise they would hide the real payment and the refundable amount would read as zero.
         """
         data = await self._send("GET", f"/v1/orders/?subscription_id={subscription_id}&limit=10")
-        for order in data.get("items") or []:
+        orders = sorted(data.get("items") or [], key=lambda o: str(o.get("created_at") or ""), reverse=True)
+        for order in orders:
             if order.get("status") not in ("paid", "partially_refunded"):
                 continue
             total = int(order.get("total_amount") or 0)
