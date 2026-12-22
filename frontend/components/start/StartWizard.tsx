@@ -35,6 +35,7 @@ import {
 } from "../../lib/onboardingApi";
 import { LOCALE_CODES, localeNativeName } from "../../lib/locales";
 import type { Locale } from "../../types/menu";
+import OrderingStyleQuestion from "./OrderingStyleQuestion";
 import { CURRENCY_CODES, currencyLabel, currencySymbol, suggestCurrency } from "../../lib/currencies";
 import DraftMenuEditor from "../DraftMenuEditor";
 import AuthPanel, { type AuthIntent } from "./AuthPanel";
@@ -562,6 +563,7 @@ export default function StartWizard({ draftId, initialIntent = "signup" }: { dra
             {published ? (
               <>
                 <p dir="ltr" className="text-sm text-warm-brown">tafrito.com{published.menu_path}</p>
+                <OrderingStyleQuestion slug={published.restaurant_slug} lang={lang} />
                 <div className="flex flex-wrap justify-center gap-3">
                   <Link href={published.menu_path} className={primary}>{t.viewMenu}</Link>
                   <Link href={`/${published.restaurant_slug}/admin/qr-codes`} className={secondary}>{t.printQr}</Link>
