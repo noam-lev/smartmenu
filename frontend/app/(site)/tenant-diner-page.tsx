@@ -11,6 +11,8 @@ import OwnerMenuButton from "../../components/diner/OwnerMenuButton";
 import ItemBottomSheet from "../../components/ItemBottomSheet";
 import MenuItemCard from "../../components/MenuItemCard";
 import MenuSwitcher from "../../components/diner/MenuSwitcher";
+import OrderCheckout from "../../components/diner/OrderCheckout";
+import OrderStatusBanner from "../../components/diner/OrderStatusBanner";
 import SocialLinksFooter from "../../components/SocialLinksFooter";
 import { parseSocialLinksForDisplay } from "../../lib/socialLinks";
 import { useAuthUser } from "../../hooks/useAuthUser";
@@ -30,10 +32,12 @@ import { getClientOrigin } from "@/lib/siteUrl";
 import {
   getLocalizedText,
   getUiMessage,
+  getUiTemplate,
   isRtlLocale,
 } from "../../utils/i18n";
 import { menuPath } from "@/lib/menuPath";
 import { dinerChannel, parseTableNumber } from "@/lib/ordering";
+import { rememberOrder, rememberedOrder, type PlacedOrder } from "@/lib/ordersApi";
 
 type DinerPageProps = {
   restaurantSlug?: string;
@@ -112,6 +116,15 @@ export function TenantDinerPage({
   // Null = view-only menu: no add buttons and no cart.
   const orderChannel = dinerChannel(menuPayload?.ordering, tableNumber);
   const canOrder = orderChannel !== null;
+
+  // The order being followed; undefined = not read from this phone's storage yet.
+  const [placedToken, setPlacedToken] = useState<string | null | undefined>(undefined);
+  const trackedOrder =
+    placedToken !== undefined ? placedToken : hasMounted ? rememberedOrder(restaurantSlug) : null;
+  const forgetOrder = useCallback(() => {
+    rememberOrder(restaurantSlug, null);
+    setPlacedToken(null);
+  }, [restaurantSlug]);
 
   // One cart per menu: a diner who moves to another menu keeps each cart apart.
   const cartScope = menuPayload ? cartKey(restaurantSlug, menuPayload.menu.id) : restaurantSlug;
@@ -312,6 +325,7 @@ export function TenantDinerPage({
           translations: activeUpsellRule.offer_item_snapshot.translations,
           displayUnitPrice:
             activeUpsellRule.discount_price ?? activeUpsellRule.offer_item_snapshot.price,
+          upsell: true,
         });
       }
     }
@@ -343,6 +357,14 @@ export function TenantDinerPage({
 
   const closeCartSheet = () => {
     setIsCartSheetOpen(false);
+  };
+
+  const handlePlaced = (order: PlacedOrder) => {
+    rememberOrder(restaurantSlug, order.order_token);
+    setPlacedToken(order.order_token);
+    clearCart(cartScope);
+    closeCartSheet();
+    window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
   const handleStartOver = () => {
@@ -448,6 +470,10 @@ export function TenantDinerPage({
           />
         </header>
 
+        {trackedOrder ? (
+          <OrderStatusBanner key={trackedOrder} token={trackedOrder} locale={locale} onClose={forgetOrder} />
+        ) : null}
+
         <nav className="sticky top-0 z-20 border-b border-zinc-200 bg-white/95 px-3 py-2 backdrop-blur">
           <div className="flex gap-2 overflow-x-auto pb-1">
             {categories.map((category) => {
@@ -539,6 +565,22 @@ export function TenantDinerPage({
           subtotal: getUiMessage("subtotal", locale),
           startOver: getUiMessage("startOver", locale),
         }}
+        footer={
+          orderChannel ? (
+            <OrderCheckout
+              slug={restaurantSlug}
+              menuId={menuPayload.menu.id}
+              channel={orderChannel}
+              tableNumber={tableNumber}
+              lines={cartLines}
+              subtotal={totalPrice}
+              currency={currency}
+              locale={locale}
+              tax={menuPayload.restaurant.settings?.tax as { mode?: string; rate?: number; label?: string } | undefined}
+              onPlaced={handlePlaced}
+            />
+          ) : null
+        }
         onClose={closeCartSheet}
         onStartOver={handleStartOver}
         onIncrease={(lineId) => {
@@ -566,9 +608,11 @@ export function TenantDinerPage({
           onClick={openCartSheet}
           className={`fixed left-1/2 z-50 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 rounded-2xl bg-zinc-900 px-4 py-3 text-start text-white shadow-lg active:scale-[0.995] ${cartBottomClass}`}
         >
-          <p className="text-xs font-medium text-zinc-300">
-            {getUiMessage("softOrdering", locale)}
-          </p>
+          {orderChannel === "table" && tableNumber ? (
+            <p className="text-xs font-medium text-zinc-300">
+              {getUiTemplate("tableLabel", locale, { n: String(tableNumber) })}
+            </p>
+          ) : null}
           <p className="text-sm font-semibold">
             {getUiMessage("viewOrder", locale)} ({totalItems}{" "}
             {totalItems === 1

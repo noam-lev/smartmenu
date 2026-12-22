@@ -20,6 +20,7 @@ export type CartLine = {
   translations?: TranslationsMap;
   addedAt: string;
   addedBy?: string;
+  upsell?: boolean;
 };
 
 /** Stable fingerprint for merge-vs-split cart lines. */
