@@ -1043,8 +1043,10 @@ export function TafritoLandingPage({ initialLocale }: { initialLocale: LandingLo
                     </div>
                   )}
                   <div className="mb-8 min-h-[4.75rem]">
-                    {yearlyByPlan[plan.key] ? <s className="me-2 text-base font-medium text-warm-brown/45">{yearlyOriginalPrice(t[plan.priceKey])}</s> : null}
-                    <span className="text-4xl font-black text-espresso">{yearlyByPlan[plan.key] ? yearlyPrice(t[plan.priceKey]) : t[plan.priceKey]}</span>
+                    <span dir="ltr" className="inline-flex items-baseline gap-2.5">
+                      {yearlyByPlan[plan.key] ? <s className="text-base font-medium text-warm-brown/45">{yearlyOriginalPrice(t[plan.priceKey])}</s> : null}
+                      <span className="text-4xl font-black text-espresso">{yearlyByPlan[plan.key] ? yearlyPrice(t[plan.priceKey]) : t[plan.priceKey]}</span>
+                    </span>
                     <span className="ms-1 text-sm text-warm-brown/60">{yearlyByPlan[plan.key] ? t.planPeriodYear : t[plan.periodKey]}</span>
                     {yearlyByPlan[plan.key] ? <p className="mt-1 text-xs font-semibold text-fresh-green">{t.billingSave} · {t.planYearlyNote}</p> : null}
                   </div>

@@ -303,7 +303,7 @@ export default function BillingPage({ restaurantSlug }: { restaurantSlug: string
                         {options && currency ? (
                           <p className="mt-3 text-2xl font-bold text-zinc-900">
                             {interval === "year" && yearlyOriginal(prices, plan, currency, options[currency], locale) ? (
-                              <s className="me-1.5 text-sm font-normal text-zinc-400">{yearlyOriginal(prices, plan, currency, options[currency], locale)}</s>
+                              <s className="me-2.5 ms-0.5 inline-block text-sm font-normal text-zinc-400">{yearlyOriginal(prices, plan, currency, options[currency], locale)}</s>
                             ) : null}
                             {formatPrice(options[currency], currency, locale)}
                             <span className="ms-1 text-sm font-medium text-zinc-500">
@@ -391,7 +391,7 @@ export default function BillingPage({ restaurantSlug }: { restaurantSlug: string
                         return (
                           <p className="mt-3 text-2xl font-bold text-zinc-900">
                             {interval === "year" && yearlyOriginal(prices, plan, currency, options[currency], locale) ? (
-                              <s className="me-1.5 text-sm font-normal text-zinc-400">{yearlyOriginal(prices, plan, currency, options[currency], locale)}</s>
+                              <s className="me-2.5 ms-0.5 inline-block text-sm font-normal text-zinc-400">{yearlyOriginal(prices, plan, currency, options[currency], locale)}</s>
                             ) : null}
                             {formatPrice(options[currency], currency, locale)}
                             <span className="ms-1 text-sm font-medium text-zinc-500">
