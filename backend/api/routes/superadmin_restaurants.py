@@ -25,7 +25,7 @@ from models.schemas import ParsedCategory
 from services.image_service import onboarding_folder
 from services.image_service import upload_image as cloudinary_upload
 from services.billing import unused_time_refund
-from services.polar_client import PolarClient, PolarError
+from services.polar_client import PolarClient, PolarError, order_net, order_refundable
 
 logger = logging.getLogger(__name__)
 
@@ -386,9 +386,9 @@ def _suggested_refund(sub: dict[str, Any], order: dict[str, Any]) -> int:
         end = datetime.fromisoformat(str(sub["current_period_end"]).replace("Z", "+00:00"))
     except (KeyError, ValueError):
         return 0
-    return unused_time_refund(
-        int(order.get("total_amount") or 0), int(order.get("refunded_amount") or 0), start, end, datetime.now(UTC)
-    )
+    net = order_net(order)
+    # Polar takes refunds as net (pre-tax) cents and adds the matching tax itself.
+    return unused_time_refund(net, net - order_refundable(order), start, end, datetime.now(UTC))
 
 
 @router.get("/restaurants/{slug}/subscription/refund-preview")
@@ -402,7 +402,10 @@ async def refund_preview(
     return {
         "currency": order.get("currency"),
         "paid_total": int(order.get("total_amount") or 0),
+        "paid_net": order_net(order),
+        "tax_amount": int(order.get("tax_amount") or 0),
         "already_refunded": int(order.get("refunded_amount") or 0),
+        "refundable": order_refundable(order),
         "period_start": sub.get("current_period_start"),
         "period_end": sub.get("current_period_end"),
         "suggested_amount": _suggested_refund(sub, order),
@@ -428,7 +431,7 @@ async def cancel_and_refund(
     already returned cannot be taken back.
     """
     client, row, sub, order = await _refund_context(admin, slug)
-    refundable = int(order.get("total_amount") or 0) - int(order.get("refunded_amount") or 0)
+    refundable = order_refundable(order)
     if body.amount > refundable:
         raise HTTPException(status_code=422, detail=f"At most {refundable} can still be refunded on this order.")
     already_ended = sub.get("status") in ("canceled", "revoked") or bool(sub.get("ended_at"))

@@ -22,6 +22,20 @@ class PolarError(Exception):
         self.detail = detail
 
 
+def order_net(order: dict[str, Any]) -> int:
+    """What the order charged before tax. Polar refunds are expressed in this net amount (it adds the tax back)."""
+    value = order.get("net_amount")
+    return int(value if value is not None else order.get("total_amount") or 0)
+
+
+def order_refundable(order: dict[str, Any]) -> int:
+    """Net cents still refundable on the order, as Polar computes it (falls back to net minus refunded)."""
+    value = order.get("refundable_amount")
+    if value is not None:
+        return max(0, int(value))
+    return max(0, order_net(order) - int(order.get("refunded_amount") or 0))
+
+
 class PolarClient:
     def __init__(self, settings: Settings, transport: httpx.AsyncBaseTransport | None = None) -> None:
         if not settings.polar_access_token:
@@ -113,7 +127,7 @@ class PolarClient:
     async def latest_paid_order(self, subscription_id: str) -> dict[str, Any] | None:
         """The newest order of this subscription that charged money and can still be refunded (None when none).
 
-        Plan changes create orders with a zero or negative total (proration credits); those are skipped,
+        Amounts are net of tax, as Polar's refund API expects. Plan changes create orders with a zero or negative total (proration credits); those are skipped,
         otherwise they would hide the real payment and the refundable amount would read as zero.
         """
         data = await self._send("GET", f"/v1/orders/?subscription_id={subscription_id}&limit=10")
@@ -121,8 +135,7 @@ class PolarClient:
         for order in orders:
             if order.get("status") not in ("paid", "partially_refunded"):
                 continue
-            total = int(order.get("total_amount") or 0)
-            if total > 0 and total - int(order.get("refunded_amount") or 0) > 0:
+            if order_net(order) > 0 and order_refundable(order) > 0:
                 return dict(order)
         return None
 
