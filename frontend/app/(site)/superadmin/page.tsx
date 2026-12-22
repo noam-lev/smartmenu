@@ -1,5 +1,6 @@
 "use client";
 
+import FeatureFlagsCard from "@/components/superadmin/FeatureFlagsCard";
 import PlanLimitsCard from "@/components/superadmin/PlanLimitsCard";
 import { useSuperadminLang } from "@/context/SuperadminLangContext";
 
@@ -12,6 +13,7 @@ export default function SuperadminDashboardPage() {
         <p className="mt-1 max-w-2xl text-sm leading-relaxed text-zinc-600">{t("dash.subtitle")}</p>
       </header>
       <div className="space-y-6">
+        <FeatureFlagsCard />
         <PlanLimitsCard />
       </div>
     </main>

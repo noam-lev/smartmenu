@@ -116,6 +116,13 @@ class MenuSummary(BaseModel):
     translations: dict[str, Any] | None = None
 
 
+class OrderingInfo(BaseModel):
+    """What diners may do right now; absent on owner reads."""
+
+    channels: list[str] = Field(default_factory=list)  # "table" | "general" | "named"
+    waiter_call: bool = False
+
+
 class MenuPayload(BaseModel):
     restaurant: RestaurantResponse
     menu: MenuResponse
@@ -128,6 +135,7 @@ class MenuPayload(BaseModel):
     # What the QR code opens right now (the chip that stands for the main menu).
     scheduled_menu: MenuSummary | None = None
     served_now: bool = True
+    ordering: OrderingInfo | None = None
 
 
 class CategoryCreateRequest(BaseModel):

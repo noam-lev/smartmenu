@@ -450,6 +450,20 @@
         "title": "DraftPatch",
         "type": "object"
       },
+      "FeatureFlagsBody": {
+        "additionalProperties": false,
+        "properties": {
+          "free_gets_pro_ordering": {
+            "title": "Free Gets Pro Ordering",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "free_gets_pro_ordering"
+        ],
+        "title": "FeatureFlagsBody",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -935,6 +949,16 @@
         "properties": {
           "menu": {
             "$ref": "#/components/schemas/MenuResponse"
+          },
+          "ordering": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OrderingInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "parallel_menus": {
             "items": {
@@ -1519,6 +1543,25 @@
           "restaurant_slug"
         ],
         "title": "OnboardingPayload",
+        "type": "object"
+      },
+      "OrderingInfo": {
+        "description": "What diners may do right now; absent on owner reads.",
+        "properties": {
+          "channels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Channels",
+            "type": "array"
+          },
+          "waiter_call": {
+            "default": false,
+            "title": "Waiter Call",
+            "type": "boolean"
+          }
+        },
+        "title": "OrderingInfo",
         "type": "object"
       },
       "ParseRequest": {
@@ -5921,6 +5964,120 @@
         "summary": "Patch Upsell Rule",
         "tags": [
           "owner"
+        ]
+      }
+    },
+    "/api/superadmin/feature-flags": {
+      "get": {
+        "operationId": "get_feature_flags_api_superadmin_feature_flags_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "title": "Response Get Feature Flags Api Superadmin Feature Flags Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Feature Flags",
+        "tags": [
+          "superadmin"
+        ]
+      },
+      "put": {
+        "operationId": "put_feature_flags_api_superadmin_feature_flags_put",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeatureFlagsBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "title": "Response Put Feature Flags Api Superadmin Feature Flags Put",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Feature Flags",
+        "tags": [
+          "superadmin"
         ]
       }
     },

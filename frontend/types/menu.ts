@@ -1,3 +1,4 @@
+import type { OrderingInfo } from "../lib/ordering";
 import type { LocaleCode } from "../lib/locales";
 
 export type Locale = LocaleCode;
@@ -149,6 +150,8 @@ export type SlimMenuPayload = {
   scheduled_menu?: MenuSummary | null;
   /** False when `menu` was opened by direct link outside its hours. */
   served_now?: boolean;
+  /** What diners may order; absent on owner reads. */
+  ordering?: OrderingInfo | null;
 };
 
 /** @deprecated Use FatMenuPayload or SlimMenuPayload explicitly. */
