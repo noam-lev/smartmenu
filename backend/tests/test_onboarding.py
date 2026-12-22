@@ -534,3 +534,14 @@ def test_published_draft_cannot_be_deleted(client) -> None:
     assert client.post(f"/api/onboarding/drafts/{draft_id}/publish", headers=auth(STRANGER)).status_code == 200
     r = client.delete(f"/api/onboarding/drafts/{draft_id}", headers=auth(STRANGER))
     assert r.status_code == 409 and r.json()["detail"]["reason"] == "draft_locked"
+
+
+@pytest.mark.parametrize("env,root", [("dev", "smartmenu-dev"), ("production", "smartmenu-prod")])
+def test_draft_uploads_go_to_the_environment_folder(client, fake_db, monkeypatch, env, root) -> None:
+    monkeypatch.setenv("ENVIRONMENT", env)
+    draft_id = _draft(client).json()["id"]
+    pages = _upload(client, draft_id).json()["image_urls"]
+    assert pages and all(u.startswith(f"https://img/{root}/drafts/{draft_id}/") for u in pages)
+    media = client.post(f"/api/onboarding/drafts/{draft_id}/media",
+                        files={"file": ("d.png", b"x", "image/png")}, headers=auth(STRANGER))
+    assert media.json()["url"].startswith(f"https://img/{root}/drafts/{draft_id}/media/")

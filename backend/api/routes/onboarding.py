@@ -48,7 +48,7 @@ from db.stores.onboarding import (
 from models.schemas import SourceCategory, SourceItem, SourceMenu
 from services.ai_service import parse_menu_source, translate_source_menu
 from services.translation_quota import TranslationLimitError, account_kind, reserve_translation_units
-from services.image_service import upload_image
+from services.image_service import draft_folder, upload_image
 from services.pdf_service import PdfConversionError, pdf_to_jpeg_pages
 from services.signup_email import notify_signup
 
@@ -535,7 +535,7 @@ async def upload_draft_images(
         else:
             pages.append((data, upload.content_type or "image/jpeg"))
 
-    folder = f"smartmenu/drafts/{draft_id}"
+    folder = draft_folder(draft_id)
     try:
         urls = [
             await asyncio.to_thread(upload_image, data, folder=folder, content_type=ctype)
@@ -574,7 +574,7 @@ async def upload_draft_media(
         raise _err(429, "media_limit", "You reached today's image upload limit.")
     try:
         url = await asyncio.to_thread(
-            upload_image, data, folder=f"smartmenu/drafts/{draft_id}/media", content_type=content_type
+            upload_image, data, folder=f"{draft_folder(draft_id)}/media", content_type=content_type
         )
     except Exception as exc:
         logger.exception("Draft media upload failed for %s", draft_id)
