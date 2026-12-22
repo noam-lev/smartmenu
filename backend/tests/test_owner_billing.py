@@ -180,3 +180,114 @@ def test_prices_owner_only(client, fake_db, priced):
 
 def test_prices_unavailable_without_billing(client, fake_db):
     assert client.get("/api/owner/alpha/billing/prices", headers=auth(OWNER_A)).status_code == 503
+
+
+# --- in-app plan change ---------------------------------------------------------------------
+
+def _change_handler(pending: bool = False, currency: str = "usd", prices: tuple[str, ...] = ("usd",)):
+    def handler(request: httpx.Request) -> httpx.Response:
+        SEEN.append(request)
+        path = request.url.path
+        if path.startswith("/v1/products/"):
+            return httpx.Response(200, json={"prices": [{"price_amount": 1000, "price_currency": c} for c in prices]})
+        if request.method == "GET" and path == "/v1/subscriptions/sub-1":
+            body = {"currency": currency, "current_period_end": "2027-01-01T00:00:00Z", "pending_update": None}
+            if pending:
+                body["pending_update"] = {"product_id": "prod-st-m", "applies_at": "2027-01-01T00:00:00Z"}
+            return httpx.Response(200, json=body)
+        if request.method == "PATCH":
+            return httpx.Response(200, json={})
+        return httpx.Response(404)
+
+    return handler
+
+
+def _paid(fake_db, tier="pro", interval="month", **extra):
+    fake_db.add(
+        "subscriptions", id="s1", restaurant_id="rest-A", plan_tier=tier, status="active", billing_interval=interval,
+        payment_provider="polar", external_subscription_id="sub-1", external_customer_id="cus-1", **extra,
+    )
+
+
+def _change(client, plan, interval="month"):
+    return client.post(
+        "/api/owner/alpha/billing/change-plan", json={"plan": plan, "interval": interval}, headers=auth(OWNER_A)
+    )
+
+
+def _use(monkeypatch, handler):
+    monkeypatch.setattr(
+        owner_billing, "PolarClient", lambda s: PolarClient(s, transport=httpx.MockTransport(handler))
+    )
+
+
+def _patches():
+    return [json.loads(r.content) for r in SEEN if r.method == "PATCH"]
+
+
+def test_downgrade_is_scheduled_for_next_period(client, fake_db, polar, monkeypatch):
+    _use(monkeypatch, _change_handler())
+    _paid(fake_db)
+    r = _change(client, "starter")
+    assert r.status_code == 200, r.text
+    assert r.json()["result"] == "scheduled"
+    assert _patches() == [{"product_id": "prod-st-m", "proration_behavior": "next_period"}]
+
+
+def test_upgrade_charges_now_and_clears_pending_downgrade(client, fake_db, polar, monkeypatch):
+    _use(monkeypatch, _change_handler(pending=True))
+    _paid(fake_db, tier="starter")
+    assert _change(client, "pro").json() == {"result": "upgraded"}
+    assert _patches() == [{"pending_update": None}, {"product_id": "prod-pro-m", "proration_behavior": "invoice"}]
+
+
+def test_monthly_to_yearly_same_tier_is_an_upgrade(client, fake_db, polar, monkeypatch):
+    _use(monkeypatch, _change_handler())
+    _paid(fake_db)
+    assert _change(client, "pro", "year").json()["result"] == "upgraded"
+
+
+def test_same_plan_is_400(client, fake_db, polar, monkeypatch):
+    _use(monkeypatch, _change_handler())
+    _paid(fake_db)
+    assert _change(client, "pro").status_code == 400
+    assert _patches() == []
+
+
+def test_change_needs_active_polar_subscription(client, fake_db, polar, monkeypatch):
+    _use(monkeypatch, _change_handler())
+    assert _change(client, "pro").status_code == 409
+    fake_db.add("subscriptions", id="s1", restaurant_id="rest-A", plan_tier="pro", status="active")
+    assert _change(client, "starter").status_code == 409
+    assert _patches() == []
+
+
+def test_change_refused_while_cancelling_or_past_due(client, fake_db, polar, monkeypatch):
+    _use(monkeypatch, _change_handler())
+    _paid(fake_db, cancel_at_period_end=True)
+    assert _change(client, "starter").status_code == 409
+    assert _patches() == []
+
+
+def test_change_refused_when_target_has_no_price_in_billing_currency(client, fake_db, polar, monkeypatch):
+    _use(monkeypatch, _change_handler(currency="ils", prices=("usd",)))
+    _paid(fake_db)
+    assert _change(client, "starter").status_code == 409
+    assert _patches() == []
+
+
+def test_non_owner_cannot_change_plan(client, fake_db, polar, monkeypatch):
+    _use(monkeypatch, _change_handler())
+    _paid(fake_db)
+    r = client.post(
+        "/api/owner/alpha/billing/change-plan", json={"plan": "starter", "interval": "month"}, headers=auth(OWNER_B)
+    )
+    assert r.status_code == 403
+    assert _patches() == []
+
+
+def test_billing_summary_reports_pending_downgrade(client, fake_db, polar, monkeypatch):
+    _use(monkeypatch, _change_handler(pending=True))
+    _paid(fake_db)
+    data = client.get("/api/owner/alpha/billing", headers=auth(OWNER_A)).json()
+    assert data["pending_change"] == {"plan": "starter", "interval": "month", "applies_at": "2027-01-01T00:00:00Z"}

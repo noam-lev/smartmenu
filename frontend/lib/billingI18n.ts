@@ -24,6 +24,19 @@ type Messages = {
   priceAtCheckout: string;
   perMonth: string;
   perYear: string;
+  changePlanTitle: string;
+  currentBadge: string;
+  upgrade: string;
+  downgrade: string;
+  confirmUpgrade: string;
+  confirmDowngrade: string;
+  confirmYes: string;
+  confirmNo: string;
+  changing: string;
+  upgraded: string;
+  scheduled: string;
+  pendingChange: string;
+  changeFailed: string;
   plan: Record<BillingPlan, { name: string; blurb: string }>;
   state: Record<BillingState, string>;
 };
@@ -52,6 +65,20 @@ const en: Messages = {
   priceAtCheckout: "Price shown at checkout",
   perMonth: "/ month",
   perYear: "/ year",
+  changePlanTitle: "Change plan",
+  currentBadge: "Current plan",
+  upgrade: "Upgrade",
+  downgrade: "Downgrade",
+  confirmUpgrade: "Switch to {{plan}} ({{interval}}) now? You are charged the prorated difference immediately.",
+  confirmDowngrade:
+    "Switch to {{plan}} ({{interval}})? You keep your current plan until {{date}}. After that, existing items stay, but you cannot add more than the new plan allows.",
+  confirmYes: "Confirm",
+  confirmNo: "Cancel",
+  changing: "Updating…",
+  upgraded: "Done. Your new plan is being activated.",
+  scheduled: "Done. The change takes effect on {{date}}.",
+  pendingChange: "Scheduled: {{plan}} ({{interval}}) starts on {{date}}.",
+  changeFailed: "Could not change the plan. Please try again or use Manage subscription.",
   plan: {
     starter: { name: "Starter", blurb: "One menu, 2 languages, AI menu scanning." },
     pro: { name: "Classic", blurb: "Unlimited languages, AI translation and up to 10 menus." },
@@ -92,6 +119,20 @@ const he: Messages = {
   priceAtCheckout: "המחיר מוצג בדף התשלום",
   perMonth: "/ חודש",
   perYear: "/ שנה",
+  changePlanTitle: "שינוי מסלול",
+  currentBadge: "המסלול הנוכחי",
+  upgrade: "שדרוג",
+  downgrade: "הורדת מסלול",
+  confirmUpgrade: "לעבור עכשיו ל{{plan}} ({{interval}})? תחויבו מיד בהפרש היחסי.",
+  confirmDowngrade:
+    "לעבור ל{{plan}} ({{interval}})? המסלול הנוכחי נשאר עד {{date}}. אחר כך הפריטים הקיימים נשארים, אבל אי אפשר להוסיף מעבר למה שהמסלול החדש מאפשר.",
+  confirmYes: "אישור",
+  confirmNo: "ביטול",
+  changing: "מעדכן…",
+  upgraded: "בוצע. המסלול החדש מופעל כעת.",
+  scheduled: "בוצע. השינוי ייכנס לתוקף ב־{{date}}.",
+  pendingChange: "מתוכנן: {{plan}} ({{interval}}) יתחיל ב־{{date}}.",
+  changeFailed: "לא הצלחנו לשנות מסלול. נסו שוב או השתמשו בניהול המנוי.",
   plan: {
     starter: { name: "סטארטר", blurb: "תפריט אחד, 2 שפות, סריקת תפריט ב־AI." },
     pro: { name: "קלאסיק", blurb: "שפות ללא הגבלה, תרגום ב־AI ועד 10 תפריטים." },
