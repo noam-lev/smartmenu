@@ -208,3 +208,20 @@ def test_revoked_paid_restaurant_enters_normal_grace_ladder(client, fake_db, pol
     row = _row(fake_db)
     assert (row["plan_tier"], row["status"], row["lifecycle_notice"]) == ("free", "grace", None)
     assert row["current_period_end"]
+
+
+def test_first_failed_payment_emails_owner_once(client, fake_db, polar, monkeypatch):
+    sent: list[str] = []
+
+    async def fake_notify(_client, restaurant_id):
+        sent.append(restaurant_id)
+
+    monkeypatch.setattr("api.routes.webhooks.notify_payment_failed", fake_notify)
+    _post(client, "subscription.active", _sub())
+    _post(client, "subscription.past_due", _sub(status="past_due", modified_at="2026-12-21T10:00:00Z"), "evt-2")
+    _post(client, "subscription.past_due", _sub(status="past_due", modified_at="2026-12-21T11:00:00Z"), "evt-3")
+    assert sent == ["rest-A"]
+    # Recovering and failing again is a new failure.
+    _post(client, "subscription.active", _sub(modified_at="2026-12-21T12:00:00Z"), "evt-4")
+    _post(client, "subscription.past_due", _sub(status="past_due", modified_at="2026-12-21T13:00:00Z"), "evt-5")
+    assert sent == ["rest-A", "rest-A"]

@@ -32,6 +32,17 @@ class LifecycleStore(Store):
         by_id = {r["id"]: r for r in rests}
         return [{**s, "restaurant": by_id[s["restaurant_id"]]} for s in subs if s["restaurant_id"] in by_id]
 
+    async def restaurant_summary(self, restaurant_id: str) -> dict[str, Any] | None:
+        """name, slug and settings of one restaurant, or None."""
+        return await self._run(self._restaurant_summary_sync, restaurant_id)
+
+    def _restaurant_summary_sync(self, restaurant_id: str) -> dict[str, Any] | None:
+        rows = (
+            self._client.table("restaurants").select("id,name,slug,settings").eq("id", restaurant_id).limit(1).execute().data
+            or []
+        )
+        return dict(rows[0]) if rows else None
+
     async def owner_ids(self, restaurant_id: str) -> list[str]:
         return await self._run(self._owner_ids_sync, restaurant_id)
 
