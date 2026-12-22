@@ -16,6 +16,8 @@ export type BillingSummary = {
   past_due: boolean;
   managed_by_provider: boolean;
   billing_enabled: boolean;
+  /** A downgrade already scheduled for the start of the next period. */
+  pending_change?: { plan: BillingPlan; interval: BillingInterval; applies_at: string } | null;
 };
 
 export class BillingError extends Error {
@@ -56,6 +58,28 @@ export async function startCheckout(slug: string, plan: BillingPlan, interval: B
     body: JSON.stringify({ plan, interval }),
   });
   return data.url;
+}
+
+export type PlanChangeResult = { result: "upgraded" | "scheduled"; applies_at?: string | null };
+
+/** Upgrade (charged now, prorated) or downgrade (starts next period) an active paid subscription. */
+export async function changePlan(slug: string, plan: BillingPlan, interval: BillingInterval): Promise<PlanChangeResult> {
+  return request<PlanChangeResult>(billingUrl(slug, "/change-plan"), {
+    method: "POST",
+    headers: await getOwnerAuthHeaders(true),
+    body: JSON.stringify({ plan, interval }),
+  });
+}
+
+/** Which way a switch goes: tier first, then yearly above monthly (mirrors the backend). */
+export function planDirection(
+  current: { plan: string | null; interval: BillingInterval | null },
+  target: { plan: BillingPlan; interval: BillingInterval },
+): "current" | "upgrade" | "downgrade" {
+  const rank = (plan: string | null, interval: BillingInterval | null) =>
+    BILLING_PLANS.indexOf(plan as BillingPlan) * 2 + (interval === "year" ? 1 : 0);
+  const delta = rank(target.plan, target.interval) - rank(current.plan, current.interval);
+  return delta === 0 ? "current" : delta > 0 ? "upgrade" : "downgrade";
 }
 
 export async function openPortal(slug: string): Promise<string> {

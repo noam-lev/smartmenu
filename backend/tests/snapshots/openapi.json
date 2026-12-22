@@ -3369,6 +3369,77 @@
         ]
       }
     },
+    "/api/owner/{restaurant_slug}/billing/change-plan": {
+      "post": {
+        "description": "Upgrade (charged now, prorated) or downgrade (starts next period) a paid Polar subscription.\n\nOur subscription row is NOT edited here: Polar's `subscription.updated` webhook is the single writer,\nso the plan only changes once Polar confirms it (immediately for upgrades, at renewal for downgrades).\nRestaurants still on the trial or on a manual plan have no Polar subscription: they use checkout.",
+        "operationId": "change_plan_api_owner__restaurant_slug__billing_change_plan_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "restaurant_slug",
+            "required": true,
+            "schema": {
+              "title": "Restaurant Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckoutPayload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Change Plan Api Owner  Restaurant Slug  Billing Change Plan Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change Plan",
+        "tags": [
+          "owner-billing"
+        ]
+      }
+    },
     "/api/owner/{restaurant_slug}/billing/checkout": {
       "post": {
         "operationId": "start_checkout_api_owner__restaurant_slug__billing_checkout_post",

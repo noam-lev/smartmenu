@@ -424,7 +424,12 @@ export async function cancelPolarSubscription(slug: string, immediate: boolean):
 export type RefundPreview = {
   currency: string | null;
   paid_total: number;
+  /** Paid before tax; Polar refunds in net cents and adds the matching tax itself. */
+  paid_net: number;
+  tax_amount: number;
   already_refunded: number;
+  /** Net cents still refundable on the order. */
+  refundable: number;
   period_start: string | null;
   period_end: string | null;
   /** Cents for the unused part of the paid period. */

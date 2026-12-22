@@ -133,6 +133,7 @@ export function TenantAdminPage({
   const [isOwnerDrawerOpen, setIsOwnerDrawerOpen] = useState(false);
   const [menuNameDrafts, setMenuNameDrafts] = useState<Partial<Record<Locale, string>>>({});
   const [isMenuNameSaving, setIsMenuNameSaving] = useState(false);
+  const [isExitingEdit, setIsExitingEdit] = useState(false);
   const [isMenuNameEditorOpen, setIsMenuNameEditorOpen] = useState(false);
   const menuNameBaselineRef = useRef<Partial<Record<Locale, string>>>({});
   const menuNameInputRef = useRef<HTMLInputElement>(null);
@@ -206,13 +207,14 @@ export function TenantAdminPage({
     menuNameInputRef.current?.select();
   }, [isMenuNameEditorOpen]);
 
-  const handleMenuNameSave = async () => {
+  /** Resolves true when there is nothing left unsaved (saved, or nothing to save). */
+  const handleMenuNameSave = async (): Promise<boolean> => {
     if (!menuPayload || isMenuNameSaving) {
-      return;
+      return false;
     }
     if (!isMenuNameDirty) {
       setIsMenuNameEditorOpen(false);
-      return;
+      return true;
     }
 
     const changes = menuNameChanges;
@@ -266,6 +268,7 @@ export function TenantAdminPage({
         window.history.replaceState(window.history.state, "", url);
       }
       setIsMenuNameEditorOpen(false);
+      return true;
     } catch (error) {
       setMenuPayload(previousPayload);
       resetMenuNameDrafts();
@@ -277,9 +280,27 @@ export function TenantAdminPage({
             : getUiMessage("failedToSaveChanges", locale),
         dismissLabel: getUiMessage("dialogDismiss", locale),
       });
+      return false;
     } finally {
       setIsMenuNameSaving(false);
     }
+  };
+
+  /** Item and category edits save from their own drawers; this only flushes a pending menu-name draft, then leaves edit mode. */
+  const handleSaveAndExit = async () => {
+    if (isExitingEdit || !menuPayload) {
+      return;
+    }
+    setIsExitingEdit(true);
+    const ok = await handleMenuNameSave();
+    if (!ok) {
+      setIsExitingEdit(false);
+      return;
+    }
+    window.location.href = menuPath(
+      restaurantSlug,
+      menuSlugRef.current ?? menuPayload.menu.slug,
+    );
   };
 
   const refreshMenuForDrawer = useCallback(async () => {
@@ -1107,6 +1128,14 @@ export function TenantAdminPage({
               </div>
             </div>
             <div className="flex shrink-0 items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void handleSaveAndExit()}
+                disabled={!menuPayload || isExitingEdit || isMenuNameSaving || isDrawerOpen || isCategoryDrawerOpen}
+                className="rounded-full bg-zinc-900 px-3 py-1.5 text-xs font-semibold text-white shadow-sm disabled:opacity-50"
+              >
+                {getUiMessage("saveChanges", locale)}
+              </button>
               <LanguageMenu
                 locale={locale}
                 supportedLocales={supportedLocales}

@@ -22,6 +22,20 @@ class PolarError(Exception):
         self.detail = detail
 
 
+def order_net(order: dict[str, Any]) -> int:
+    """What the order charged before tax. Polar refunds are expressed in this net amount (it adds the tax back)."""
+    value = order.get("net_amount")
+    return int(value if value is not None else order.get("total_amount") or 0)
+
+
+def order_refundable(order: dict[str, Any]) -> int:
+    """Net cents still refundable on the order, as Polar computes it (falls back to net minus refunded)."""
+    value = order.get("refundable_amount")
+    if value is not None:
+        return max(0, int(value))
+    return max(0, order_net(order) - int(order.get("refunded_amount") or 0))
+
+
 class PolarClient:
     def __init__(self, settings: Settings, transport: httpx.AsyncBaseTransport | None = None) -> None:
         if not settings.polar_access_token:
@@ -91,14 +105,37 @@ class PolarClient:
         body = {"revoke": True} if immediate else {"cancel_at_period_end": True}
         await self._send("PATCH", f"/v1/subscriptions/{subscription_id}", body)
 
+    async def change_plan(self, subscription_id: str, *, product_id: str, charge_now: bool) -> dict[str, Any]:
+        """Move a subscription to another product.
+
+        Upgrade: applies now, the prorated difference is invoiced immediately ("invoice").
+        Downgrade: scheduled for the start of the next period ("next_period"), so the customer keeps what
+        they already paid for until then.
+        """
+        behavior = "invoice" if charge_now else "next_period"
+        return await self._send(
+            "PATCH", f"/v1/subscriptions/{subscription_id}", {"product_id": product_id, "proration_behavior": behavior}
+        )
+
+    async def clear_pending_update(self, subscription_id: str) -> None:
+        """Drop a scheduled plan change (e.g. an earlier downgrade the owner just overrode with an upgrade)."""
+        await self._send("PATCH", f"/v1/subscriptions/{subscription_id}", {"pending_update": None})
+
     async def get_subscription(self, subscription_id: str) -> dict[str, Any]:
         return await self._send("GET", f"/v1/subscriptions/{subscription_id}")
 
     async def latest_paid_order(self, subscription_id: str) -> dict[str, Any] | None:
-        """The newest order of this subscription that was actually charged (None when there is none)."""
+        """The newest order of this subscription that charged money and can still be refunded (None when none).
+
+        Amounts are net of tax, as Polar's refund API expects. Plan changes create orders with a zero or negative total (proration credits); those are skipped,
+        otherwise they would hide the real payment and the refundable amount would read as zero.
+        """
         data = await self._send("GET", f"/v1/orders/?subscription_id={subscription_id}&limit=10")
-        for order in data.get("items") or []:
-            if order.get("status") in ("paid", "partially_refunded"):
+        orders = sorted(data.get("items") or [], key=lambda o: str(o.get("created_at") or ""), reverse=True)
+        for order in orders:
+            if order.get("status") not in ("paid", "partially_refunded"):
+                continue
+            if order_net(order) > 0 and order_refundable(order) > 0:
                 return dict(order)
         return None
 

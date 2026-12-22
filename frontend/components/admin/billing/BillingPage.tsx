@@ -14,6 +14,8 @@ import {
   formatPrice,
   getBilling,
   getPrices,
+  changePlan,
+  planDirection,
   pickCurrency,
   openPortal,
   parsePlanChoice,
@@ -51,6 +53,8 @@ export default function BillingPage({ restaurantSlug }: { restaurantSlug: string
   const [busy, setBusy] = useState<string | null>(null);
   const [activating, setActivating] = useState(false);
   const [slowActivation, setSlowActivation] = useState(false);
+  const [confirming, setConfirming] = useState<{ plan: BillingPlan; interval: BillingInterval } | null>(null);
+  const [changeNote, setChangeNote] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     // One quiet retry: right after a payment the plan row is being rewritten by the webhook.
@@ -159,8 +163,30 @@ export default function BillingPage({ restaurantSlug }: { restaurantSlug: string
     }
   };
 
+  const confirmChange = async () => {
+    if (!confirming) return;
+    setBusy("change");
+    setError(null);
+    try {
+      const res = await changePlan(restaurantSlug, confirming.plan, confirming.interval);
+      setConfirming(null);
+      if (res.result === "upgraded") {
+        setChangeNote(t.upgraded);
+        setActivating(true);
+      } else {
+        setChangeNote(t.scheduled.replace("{{date}}", formatBillingDate(res.applies_at ?? null, locale)));
+      }
+      await load();
+    } catch (e) {
+      setError(e instanceof BillingError && e.status >= 400 && e.status < 500 ? e.message : t.changeFailed);
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const state = summary ? billingState(summary) : null;
   const dateText = summary ? formatBillingDate(summary.current_period_end, locale) : "";
+  const canChange = state === "paid" && summary?.billing_enabled;
   const canBuy = state === "trial" || state === "trial_ended" || state === "manual";
 
   return (
@@ -209,6 +235,14 @@ export default function BillingPage({ restaurantSlug }: { restaurantSlug: string
               {dateText && state === "paid_canceling" ? (
                 <p className="mt-1 text-xs text-zinc-500">{t.endsOn.replace("{{date}}", dateText)}</p>
               ) : null}
+              {summary.pending_change ? (
+                <p className="mt-1 text-xs text-amber-700">
+                  {t.pendingChange
+                    .replace("{{plan}}", t.plan[summary.pending_change.plan].name)
+                    .replace("{{interval}}", summary.pending_change.interval === "year" ? t.yearly : t.monthly)
+                    .replace("{{date}}", formatBillingDate(summary.pending_change.applies_at, locale))}
+                </p>
+              ) : null}
               {state === "paid" || state === "paid_canceling" || state === "past_due" ? (
                 <button
                   type="button"
@@ -220,6 +254,101 @@ export default function BillingPage({ restaurantSlug }: { restaurantSlug: string
                 </button>
               ) : null}
             </section>
+
+            {changeNote ? <p className="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800">{changeNote}</p> : null}
+
+            {canChange ? (
+              <section>
+                <h2 className="mb-3 text-sm font-semibold text-zinc-700">{t.changePlanTitle}</h2>
+                <div className="mb-4 inline-flex rounded-xl border border-zinc-200 bg-white p-1 text-sm">
+                  {(["month", "year"] as const).map((i) => (
+                    <button
+                      key={i}
+                      type="button"
+                      aria-pressed={interval === i}
+                      onClick={() => {
+                        setInterval_(i);
+                        setConfirming(null);
+                      }}
+                      className={`rounded-lg px-4 py-1.5 font-semibold ${interval === i ? "bg-zinc-900 text-white" : "text-zinc-600"}`}
+                    >
+                      {i === "month" ? t.monthly : t.yearly}
+                    </button>
+                  ))}
+                </div>
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+                  {BILLING_PLANS.map((plan) => {
+                    const direction = planDirection(
+                      { plan: summary.plan_tier, interval: summary.billing_interval },
+                      { plan, interval },
+                    );
+                    const options = prices?.[plan]?.[interval];
+                    const currency = pickCurrency(options, Intl.DateTimeFormat().resolvedOptions().timeZone);
+                    const isConfirming = confirming?.plan === plan && confirming.interval === interval;
+                    const intervalLabel = interval === "year" ? t.yearly : t.monthly;
+                    return (
+                      <div
+                        key={plan}
+                        className={`flex flex-col rounded-2xl border bg-white p-4 shadow-sm ${direction === "current" ? "border-emerald-500 ring-2 ring-emerald-200" : "border-zinc-200"}`}
+                      >
+                        <h3 className="text-lg font-bold text-zinc-900">{t.plan[plan].name}</h3>
+                        <p className="mt-2 flex-1 text-sm text-zinc-600">{t.plan[plan].blurb}</p>
+                        {options && currency ? (
+                          <p className="mt-3 text-2xl font-bold text-zinc-900">
+                            {formatPrice(options[currency], currency, locale)}
+                            <span className="ms-1 text-sm font-medium text-zinc-500">
+                              {interval === "month" ? t.perMonth : t.perYear}
+                            </span>
+                          </p>
+                        ) : null}
+                        {direction === "current" ? (
+                          <p className="mt-3 text-sm font-semibold text-emerald-700">{t.currentBadge}</p>
+                        ) : isConfirming ? (
+                          <div className="mt-3 space-y-2">
+                            <p className="text-xs text-zinc-700">
+                              {(direction === "upgrade" ? t.confirmUpgrade : t.confirmDowngrade)
+                                .replace("{{plan}}", t.plan[plan].name)
+                                .replace("{{interval}}", intervalLabel)
+                                .replace("{{date}}", dateText)}
+                            </p>
+                            <div className="flex gap-2">
+                              <button
+                                type="button"
+                                disabled={busy !== null}
+                                onClick={() => void confirmChange()}
+                                className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
+                              >
+                                {busy === "change" ? t.changing : t.confirmYes}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busy !== null}
+                                onClick={() => setConfirming(null)}
+                                className="rounded-xl border border-zinc-300 px-4 py-2 text-sm font-semibold text-zinc-700"
+                              >
+                                {t.confirmNo}
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={busy !== null}
+                            onClick={() => {
+                              setChangeNote(null);
+                              setConfirming({ plan, interval });
+                            }}
+                            className={`mt-3 rounded-xl px-4 py-2 text-sm font-semibold disabled:opacity-60 ${direction === "upgrade" ? "bg-emerald-600 text-white" : "border border-zinc-300 text-zinc-700"}`}
+                          >
+                            {direction === "upgrade" ? t.upgrade : t.downgrade}
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            ) : null}
 
             {canBuy && summary.billing_enabled ? (
               <section>
