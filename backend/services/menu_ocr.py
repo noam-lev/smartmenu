@@ -1,0 +1,352 @@
+"""Menu photos -> draft menu, double-checked.
+
+Every page is read twice by the same model. Code compares the two reads; only what they disagree
+on is read a third time. Whatever stays unresolved is flagged on the item, so the owner checks a
+few marked dishes instead of the whole menu. A missing or unreadable price stays empty (0 in the
+draft) and is flagged; it is never guessed.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import os
+import re
+import unicodedata
+from dataclasses import dataclass, field
+from difflib import SequenceMatcher
+from typing import Any, TypeVar
+
+from openai import AsyncOpenAI
+from pydantic import BaseModel, Field
+
+from services.ai_service import _LOCALE_LABELS
+
+logger = logging.getLogger(__name__)
+
+DEFAULT_MODEL = "gpt-6.2-sol"
+# Used when a call to the main model fails (outage, model not enabled for the key, ...).
+DEFAULT_FALLBACK_MODEL = "gpt-4o"
+CALL_TIMEOUT_SECONDS = 120
+SCAN_TIMEOUT_SECONDS = 540
+MAX_CONCURRENT_CALLS = 6
+NAME_MATCH_RATIO = 0.8
+OUTLIER_FACTOR = 5
+
+
+class EmptyScanError(RuntimeError):
+    """The photos were read but no dishes came out of them."""
+
+
+class ScanItem(BaseModel):
+    original_name: str
+    name: str
+    description: str | None = None
+    price: float | None = None
+
+
+class ScanCategory(BaseModel):
+    name: str
+    items: list[ScanItem] = Field(default_factory=list)
+
+
+class ScanPage(BaseModel):
+    categories: list[ScanCategory] = Field(default_factory=list)
+    has_unreadable_parts: bool = False
+
+
+class RecheckItem(BaseModel):
+    id: int
+    found: bool
+    original_name: str | None = None
+    price: float | None = None
+
+
+class Recheck(BaseModel):
+    items: list[RecheckItem] = Field(default_factory=list)
+
+
+_READ_PROMPT = (
+    "You read one photographed page of a restaurant menu and return its sections and dishes.\n"
+    "- A category is a section header, never a dish line. Do not create empty categories.\n"
+    "- `original_name`: the dish name exactly as printed. If the menu prints it in two languages, "
+    "use the first one.\n"
+    "- `name`, `description` and category names: in {language}. Translate if the menu uses another "
+    "language, keeping well-known dish names (Shakshuka, Hummus, Schnitzel) in their original form. "
+    "`description` is null when the menu gives none.\n"
+    "- `price`: the number printed for the dish, without a currency symbol. If no price is printed "
+    "or you cannot read it with certainty, return null. Never guess.\n"
+    "- When one price is printed for a whole group of dishes, give it to each of them.\n"
+    "- When a dish has several prices (sizes), return one item per size with the size in both names.\n"
+    "- Set `has_unreadable_parts` to true when part of the page is too blurry, dark, cut off or "
+    "covered to read.\n"
+    "- Do not invent dishes. A page without dishes returns no categories."
+)
+
+_RECHECK_PROMPT = (
+    "You are given one photographed menu page and a list of dishes to look up on it. For each id, "
+    "look at the page carefully and report `found` (is this dish printed on the page), "
+    "`original_name` (its name exactly as printed) and `price` (the number printed for it, or null "
+    "if there is none or you cannot read it with certainty). Never guess."
+)
+
+
+@dataclass
+class _Item:
+    category: str
+    data: ScanItem
+    other: ScanItem | None = None
+    flags: list[str] = field(default_factory=list)
+
+
+_T = TypeVar("_T", bound=BaseModel)
+
+
+class _Reader:
+    def __init__(self) -> None:
+        api_key = os.getenv("OPENAI_API_KEY")
+        if not api_key:
+            raise RuntimeError("OPENAI_API_KEY is not configured.")
+        self.client = AsyncOpenAI(api_key=api_key, timeout=CALL_TIMEOUT_SECONDS, max_retries=1)
+        self.model = os.getenv("OCR_MODEL", "").strip() or DEFAULT_MODEL
+        self.fallback = os.getenv("OCR_FALLBACK_MODEL", "").strip() or DEFAULT_FALLBACK_MODEL
+        self.slots = asyncio.Semaphore(MAX_CONCURRENT_CALLS)
+
+    async def ask(self, system: str, text: str, image_url: str, schema: type[_T]) -> _T:
+        messages = [
+            {"role": "system", "content": system},
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": text},
+                    {"type": "image_url", "image_url": {"url": image_url, "detail": "high"}},
+                ],
+            },
+        ]
+        async with self.slots:
+            try:
+                return await self._call(self.model, messages, schema)
+            except Exception:
+                if self.fallback == self.model:
+                    raise
+                logger.exception("Menu read with %s failed; using %s", self.model, self.fallback)
+                return await self._call(self.fallback, messages, schema)
+
+    async def _call(self, model: str, messages: list[dict[str, Any]], schema: type[_T]) -> _T:
+        completion = await self.client.beta.chat.completions.parse(
+            model=model, messages=messages, response_format=schema
+        )
+        parsed = completion.choices[0].message.parsed
+        if parsed is None:
+            raise RuntimeError("Failed to parse the menu reading response.")
+        return parsed
+
+
+def _norm(text: str | None) -> str:
+    """For comparing names: no case, niqqud/accents, punctuation or extra spaces."""
+    decomposed = unicodedata.normalize("NFKD", text or "")
+    plain = "".join(c for c in decomposed if not unicodedata.combining(c))
+    return " ".join(re.sub(r"[^\w]+", " ", plain.casefold()).split())
+
+
+def _price(value: float | None) -> float | None:
+    return round(value, 2) if value is not None and value > 0 else None
+
+
+def _flat(page: ScanPage) -> list[_Item]:
+    return [
+        _Item(category=cat.name.strip(), data=item)
+        for cat in page.categories
+        for item in cat.items
+        if item.name.strip() or item.original_name.strip()
+    ]
+
+
+def _pair(first: list[_Item], second: list[_Item]) -> list[_Item]:
+    """Match the two reads dish by dish. Dishes only one read saw are kept and marked."""
+    free = list(second)
+    unmatched: list[_Item] = []
+
+    def take(item: _Item, ratio_needed: float) -> bool:
+        name = _norm(item.data.original_name)
+        best, best_score = None, (0.0, False)
+        for candidate in free:
+            ratio = SequenceMatcher(None, name, _norm(candidate.data.original_name)).ratio()
+            score = (ratio, _price(candidate.data.price) == _price(item.data.price))
+            if ratio >= ratio_needed and score > best_score:
+                best, best_score = candidate, score
+        if best is None:
+            return False
+        free.remove(best)
+        item.other = best.data
+        return True
+
+    for item in first:  # exact names first, so a near-miss cannot steal another dish's partner
+        if not take(item, 1.0):
+            unmatched.append(item)
+    for item in unmatched:
+        take(item, NAME_MATCH_RATIO)
+
+    merged = list(first)
+    for extra in free:
+        same = [i for i, item in enumerate(merged) if _norm(item.category) == _norm(extra.category)]
+        merged.insert(same[-1] + 1 if same else len(merged), extra)
+    return merged
+
+
+def _disputes(item: _Item) -> set[str]:
+    if item.other is None:
+        return {"single_read"}
+    found: set[str] = set()
+    if _price(item.data.price) != _price(item.other.price):
+        found.add("price_unclear")
+    if _norm(item.data.original_name) != _norm(item.other.original_name):
+        found.add("name_unclear")
+    return found
+
+
+def _settle(item: _Item, disputed: set[str], answer: RecheckItem | None) -> None:
+    """Apply the third read: it can side with one of the first two, otherwise the flag stays."""
+    if answer is None or not answer.found:
+        item.flags.extend(sorted(disputed))
+        return
+    price = _price(answer.price)
+    if "single_read" in disputed:
+        if price != _price(item.data.price):
+            item.flags.append("single_read")
+        return
+    assert item.other is not None
+    if "name_unclear" in disputed:
+        seen = _norm(answer.original_name)
+        if seen == _norm(item.other.original_name):
+            item.data = item.other.model_copy(update={"price": item.data.price})
+        elif seen != _norm(item.data.original_name):
+            item.flags.append("name_unclear")
+    if "price_unclear" in disputed:
+        if price is not None and price in (_price(item.data.price), _price(item.other.price)):
+            item.data = item.data.model_copy(update={"price": price})
+        else:
+            item.flags.append("price_unclear")
+
+
+async def _recheck(reader: _Reader, image_url: str, items: list[_Item]) -> None:
+    disputed = [(item, found) for item in items if (found := _disputes(item))]
+    if not disputed:
+        return
+    wanted = [
+        {"id": n, "category": item.category, "dish": item.data.original_name or item.data.name}
+        for n, (item, _) in enumerate(disputed)
+    ]
+    answers: dict[int, RecheckItem] = {}
+    try:
+        result = await reader.ask(
+            _RECHECK_PROMPT, json.dumps(wanted, ensure_ascii=False), image_url, Recheck
+        )
+        answers = {a.id: a for a in result.items}
+    except Exception:
+        logger.exception("Third read failed; %d dishes stay flagged", len(disputed))
+    for n, (item, found) in enumerate(disputed):
+        _settle(item, found, answers.get(n))
+
+
+async def _read_page(reader: _Reader, image_url: str, language: str) -> tuple[list[_Item], bool]:
+    """(dishes of one page, page has unreadable parts). Raises when both reads fail."""
+    system = _READ_PROMPT.replace("{language}", language)
+    reads = await asyncio.gather(
+        *(reader.ask(system, "Read this menu page.", image_url, ScanPage) for _ in range(2)),
+        return_exceptions=True,
+    )
+    good = [r for r in reads if isinstance(r, ScanPage)]
+    if not good:
+        raise RuntimeError("Both reads of a menu page failed.") from reads[0]
+    unclear = any(r.has_unreadable_parts for r in good)
+    if len(good) == 1:
+        items = _flat(good[0])
+        for item in items:
+            item.flags.append("single_read")
+        return items, unclear
+    items = _pair(_flat(good[0]), _flat(good[1]))
+    await _recheck(reader, image_url, items)
+    return items, unclear
+
+
+def _flag_oddities(categories: list[dict[str, Any]]) -> None:
+    """Checks that need no model: empty prices, prices far from their section, two prices for one dish."""
+    by_name: dict[str, list[dict[str, Any]]] = {}
+    for category in categories:
+        prices = sorted(i["base_price"] for i in category["items"] if i["base_price"] > 0)
+        median = prices[len(prices) // 2] if len(prices) >= 3 else None
+        for item in category["items"]:
+            price = item["base_price"]
+            if price <= 0:
+                if "price_unclear" not in item["flags"]:
+                    item["flags"].append("price_missing")
+            elif median and not median / OUTLIER_FACTOR <= price <= median * OUTLIER_FACTOR:
+                item["flags"].append("price_outlier")
+            by_name.setdefault(_norm(item["name"]), []).append(item)
+    for items in by_name.values():
+        if len({i["base_price"] for i in items}) > 1:
+            for item in items:
+                item["flags"].append("duplicate")
+
+
+def _build_menu(pages: list[tuple[int, list[_Item]]]) -> list[dict[str, Any]]:
+    categories: dict[str, dict[str, Any]] = {}
+    for number, items in pages:
+        for found in items:
+            name = found.category
+            category = categories.setdefault(
+                _norm(name), {"name": name, "translations": {}, "items": []}
+            )
+            item = {
+                "name": found.data.name.strip() or found.data.original_name.strip(),
+                "description": (found.data.description or "").strip() or None,
+                "base_price": _price(found.data.price) or 0,
+                "translations": {},
+                "page": number,
+                "flags": list(found.flags),
+            }
+            # The same line photographed twice (overlapping photos) is one dish.
+            if any(
+                i["page"] != number
+                and _norm(i["name"]) == _norm(item["name"])
+                and i["base_price"] == item["base_price"]
+                for i in category["items"]
+            ):
+                continue
+            category["items"].append(item)
+    return [c for c in categories.values() if c["items"]]
+
+
+async def scan_menu(image_urls: list[str], source_locale: str) -> dict[str, Any]:
+    """The draft menu read from `image_urls` (one per page), written in `source_locale`.
+
+    A page that cannot be read at all is listed in `failed_pages` and the others are kept."""
+    if not image_urls:
+        raise ValueError("At least one image is required.")
+    reader = _Reader()
+    language = _LOCALE_LABELS.get(source_locale, "English")
+    async with asyncio.timeout(SCAN_TIMEOUT_SECONDS):
+        results = await asyncio.gather(
+            *(_read_page(reader, url, language) for url in image_urls), return_exceptions=True
+        )
+    pages: list[tuple[int, list[_Item]]] = []
+    failed: list[int] = []
+    unclear: list[int] = []
+    for number, result in enumerate(results, start=1):
+        if isinstance(result, BaseException):
+            logger.error("Menu page %d could not be read", number, exc_info=result)
+            failed.append(number)
+            continue
+        items, has_unreadable = result
+        pages.append((number, items))
+        if has_unreadable:
+            unclear.append(number)
+    if len(failed) == len(image_urls):
+        raise RuntimeError("No menu page could be read.")
+    categories = _build_menu(pages)
+    if not categories:
+        raise EmptyScanError("No dishes found in the menu photos.")
+    _flag_oddities(categories)
+    return {"categories": categories, "failed_pages": failed, "unclear_pages": unclear}

@@ -22,13 +22,13 @@ def stubs(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     state: dict[str, Any] = {"fail": False, "parses": 0}
     monkeypatch.setattr(ob, "upload_image", lambda data, folder, content_type: f"https://img/{folder}/{len(data)}")
 
-    async def fake_parse(urls: list[str], source_locale: str) -> SourceMenu:
+    async def fake_scan(urls: list[str], source_locale: str) -> dict[str, Any]:
         state["parses"] += 1
         if state["fail"]:
             raise RuntimeError("gpt down")
-        return MENU
+        return MENU.model_dump()
 
-    monkeypatch.setattr(ob, "parse_menu_source", fake_parse)
+    monkeypatch.setattr(ob, "scan_menu", fake_scan)
     return state
 
 
@@ -494,9 +494,9 @@ def test_parse_scans_in_the_chosen_language(client, monkeypatch) -> None:
 
     async def fake_parse(urls, source_locale):
         seen.append(source_locale)
-        return MENU
+        return MENU.model_dump()
 
-    monkeypatch.setattr(ob, "parse_menu_source", fake_parse)
+    monkeypatch.setattr(ob, "scan_menu", fake_parse)
     d = _draft(client, default_locale="ru").json()
     _upload(client, d["id"])
     done = _parse_and_wait(client, d["id"])
@@ -545,3 +545,32 @@ def test_draft_uploads_go_to_the_environment_folder(client, fake_db, monkeypatch
     media = client.post(f"/api/onboarding/drafts/{draft_id}/media",
                         files={"file": ("d.png", b"x", "image/png")}, headers=auth(STRANGER))
     assert media.json()["url"].startswith(f"https://img/{root}/drafts/{draft_id}/media/")
+
+
+def test_scan_flags_survive_review_edits(client, monkeypatch) -> None:
+    async def fake_scan(urls, source_locale):
+        menu = MENU.model_dump()
+        menu["categories"][0]["items"][0] |= {"page": 1, "flags": ["price_unclear"]}
+        return {**menu, "failed_pages": [2]}
+
+    monkeypatch.setattr(ob, "scan_menu", fake_scan)
+    d = _draft(client).json()
+    _upload(client, d["id"])
+    menu = _parse_and_wait(client, d["id"])["parsed_menu"]
+    r = client.patch(f"/api/onboarding/drafts/{d['id']}", headers=auth(STRANGER), json={"parsed_menu": menu})
+    assert r.status_code == 200, r.text
+    saved = r.json()["parsed_menu"]
+    assert saved["failed_pages"] == [2]
+    assert saved["categories"][0]["items"][0]["flags"] == ["price_unclear"]
+
+
+def test_scan_with_no_dishes_is_refunded(client, fake_db, monkeypatch) -> None:
+    async def fake_scan(urls, source_locale):
+        raise ob.EmptyScanError("nothing")
+
+    monkeypatch.setattr(ob, "scan_menu", fake_scan)
+    d = _draft(client).json()
+    _upload(client, d["id"])
+    done = _parse_and_wait(client, d["id"])
+    assert done["status"] == "failed" and done["error"] == "parse_empty"
+    assert not [e for e in fake_db.tables.get("usage_events", []) if e["kind"] == "parse"]

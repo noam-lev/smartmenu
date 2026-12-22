@@ -41,7 +41,7 @@ def plan_meets_feature(plan_tier: str, feature_name: str) -> bool:
 # --- self-signup quotas (stage 6) ----------------------------------------------------
 TRIAL_DAYS: Final[int] = 30
 NEW_RESTAURANT_NOINDEX_DAYS: Final[int] = 14
-# Menu scans (GPT-4o) per account: the per-plan number is the "max_scans" limit in PLAN_LIMITS
+# Menu scans per account: the per-plan number is the "max_scans" limit in PLAN_LIMITS
 # (superadmin-editable). On the free tier it is a lifetime total, on paid tiers it is per day.
 PARSES_PER_IP_PER_DAY: Final[int] = 10
 # Cost circuit breaker for the whole platform.
@@ -51,7 +51,7 @@ SLUG_CHECKS_PER_MINUTE: Final[int] = 30
 MAX_PARSE_PAGES: Final[int] = 7
 MEDIA_UPLOADS_PER_DAY: Final[int] = 200
 MAX_UPLOAD_BYTES: Final[int] = 10 * 1024 * 1024
-STALE_PARSE_MINUTES: Final[int] = 5
+STALE_PARSE_MINUTES: Final[int] = 10
 
 # Per-restaurant limits by tier (enforcement beyond onboarding comes with billing).
 PLAN_LIMITS: Final[dict[str, dict[str, int | None]]] = {

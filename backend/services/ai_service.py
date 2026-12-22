@@ -206,49 +206,6 @@ async def fill_missing_language(menu: ParsedMenu, source_locale: str) -> ParsedM
     return parsed
 
 
-_SOURCE_SYSTEM_PROMPT = (
-    _SYSTEM_PROMPT.split("CRITICAL BILINGUAL RULE:")[0]
-    + "LANGUAGE RULE:\n"
-    "- Return every `name` and `description` in {language}. If the menu is written in another "
-    "language, translate it professionally into {language}, keeping well-known dish names in their "
-    "original form (for example Shakshuka, Hummus, Schnitzel, Sabich).\n"
-    "- Leave `description` empty (null) when the menu gives none.\n\n"
-    "PRICE RULE:\n"
-    "- Ensure `base_price` is a clean float with no currency symbol.\n\n"
-    "QUALITY RULE:\n"
-    "- Do not hallucinate items.\n"
-    "- Before finalizing, self-check that category names are section names and not dish names."
-)
-
-
-async def parse_menu_source(image_data_urls: list[str], source_locale: str) -> SourceMenu:
-    """Scan menu photos into a single-language menu written in `source_locale`."""
-    if not image_data_urls:
-        raise ValueError("At least one image is required.")
-    api_key = os.getenv("OPENAI_API_KEY")
-    if not api_key:
-        raise RuntimeError("OPENAI_API_KEY is not configured.")
-    label = _LOCALE_LABELS.get(source_locale, "English")
-    user_text = _MULTI_IMAGE_USER_TEXT if len(image_data_urls) > 1 else _SINGLE_IMAGE_USER_TEXT
-    content: list[dict[str, object]] = [
-        {"type": "text", "text": user_text},
-        *[_image_content_block(url) for url in image_data_urls],
-    ]
-    client = AsyncOpenAI(api_key=api_key)
-    completion = await client.beta.chat.completions.parse(
-        model="gpt-4o",
-        messages=[
-            {"role": "system", "content": _SOURCE_SYSTEM_PROMPT.replace("{language}", label)},
-            {"role": "user", "content": content},
-        ],
-        response_format=SourceMenu,
-    )
-    parsed = completion.choices[0].message.parsed
-    if parsed is None:
-        raise RuntimeError("Failed to parse AI response into SourceMenu.")
-    return parsed
-
-
 _TRANSLATE_MENU_NOTE = (
     "You will receive a restaurant menu as JSON written in {source}. Translate every category name, "
     "item name and item description into {target} with a professional culinary translation. "

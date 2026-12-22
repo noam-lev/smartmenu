@@ -9,7 +9,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import (
     APIRouter,
@@ -46,7 +46,8 @@ from db.stores.onboarding import (
     slug_problem,
 )
 from models.schemas import SourceCategory, SourceItem, SourceMenu
-from services.ai_service import parse_menu_source, translate_source_menu
+from services.ai_service import translate_source_menu
+from services.menu_ocr import EmptyScanError, scan_menu
 from services.translation_quota import TranslationLimitError, account_kind, reserve_translation_units
 from services.image_service import draft_folder, upload_image
 from services.pdf_service import PdfConversionError, pdf_to_jpeg_pages
@@ -105,6 +106,11 @@ def _check_image_url(value: str | None) -> str | None:
     return value
 
 
+ScanFlag = Literal[
+    "price_missing", "price_unclear", "price_outlier", "name_unclear", "single_read", "duplicate"
+]
+
+
 class LocalizedText(BaseModel):
     name: str = Field(default="", max_length=300)
     description: str | None = Field(default=None, max_length=2000)
@@ -116,6 +122,9 @@ class DraftItem(BaseModel):
     base_price: float = Field(default=0, ge=0)
     image_url: str | None = None
     translations: dict[str, LocalizedText] = Field(default_factory=dict)
+    # Set by the scan: which photo the dish came from, and what the owner should check.
+    page: int | None = Field(default=None, ge=1)
+    flags: list[ScanFlag] = Field(default_factory=list)
     _image = field_validator("image_url")(_check_image_url)
 
 
@@ -130,6 +139,8 @@ class DraftMenu(BaseModel):
 
     categories: list[DraftCategory] = Field(default_factory=list)
     banner_image_url: str | None = None
+    failed_pages: list[int] = Field(default_factory=list)
+    unclear_pages: list[int] = Field(default_factory=list)
     _banner = field_validator("banner_image_url")(_check_image_url)
 
 
@@ -621,15 +632,16 @@ async def _run_parse(
 ) -> None:
     try:
         source = target_locale if target_locale in _SUPPORTED_LOCALES else "en"
-        scanned = await parse_menu_source(image_urls, source)
-        menu = _validated_menu({"categories": [c.model_dump() for c in scanned.categories]}, source)
+        menu = _validated_menu(await scan_menu(image_urls, source), source)
         await store.update_draft(
             draft_id, {"status": "parsed", "parsed_menu": menu, "parse_usage_id": None}
         )
-    except Exception:
+    except Exception as exc:
+        # A scan that gave the owner nothing does not count against the quota.
+        error = "parse_empty" if isinstance(exc, EmptyScanError) else "parse_failed"
         logger.exception("Menu parse failed for draft %s", draft_id)
         await store.update_draft(
-            draft_id, {"status": "failed", "error": "parse_failed", "parse_usage_id": None}
+            draft_id, {"status": "failed", "error": error, "parse_usage_id": None}
         )
         if usage_id is not None:
             await store.refund_usage(usage_id)
