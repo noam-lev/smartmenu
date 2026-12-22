@@ -7,10 +7,6 @@ import { resolveWizardLang } from "@/lib/resolveLang";
 export const metadata: Metadata = {
   metadataBase: new URL(getSiteUrl()),
   title: "Create your digital menu | Tafrito",
-  icons: {
-    icon: [{ url: "/icon.svg", type: "image/svg+xml" }],
-    apple: [{ url: "/apple-icon.png", type: "image/png", sizes: "180x180" }],
-  },
   robots: { index: false, follow: false },
 };
 
