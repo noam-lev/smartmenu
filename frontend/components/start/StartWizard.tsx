@@ -92,6 +92,8 @@ export default function StartWizard({ draftId, initialIntent = "signup" }: { dra
   const slug = slugOverride ?? (slugFromName(name) || fallbackSlug);
   const [extraLocale, setExtraLocale] = useState<Locale | "">("");
   const [terms, setTerms] = useState(false);
+  const [termsShake, setTermsShake] = useState(0);
+  const [termsMissing, setTermsMissing] = useState(false);
   // photos
   const [files, setFiles] = useState<File[]>([]);
 
@@ -313,7 +315,7 @@ export default function StartWizard({ draftId, initialIntent = "signup" }: { dra
   };
   const checkable = !draft && slug.length >= 3;
   const slugBad = checkable && slugHint !== null && slugHint !== "ok";
-  const detailsOk = name.trim() && slug.length >= 3 && !slugBad && (draft || terms);
+  const detailsReady = name.trim() && slug.length >= 3 && !slugBad;
 
   const linkOpen = slugEditing || slugBad;
   const qs = `?lang=${lang}`;
@@ -429,15 +431,21 @@ export default function StartWizard({ draftId, initialIntent = "signup" }: { dra
             </div>
             <p className="-mt-2 text-xs text-[#795548]">{t.menuLanguageHelp}</p>
             {!draft && (
-              <label className="flex items-start gap-2 text-xs text-warm-brown">
-                <input type="checkbox" checked={terms} onChange={(e) => setTerms(e.target.checked)} className="mt-0.5" />
-                <span>
-                  {t.termsPrefix}<Link href={`/terms${qs}`} target="_blank" className="underline">{t.terms}</Link>{t.and}<Link href={`/privacy${qs}`} target="_blank" className="underline">{t.privacy}</Link>.
-                </span>
-              </label>
+              <div>
+                <label
+                  key={termsShake}
+                  className={`flex cursor-pointer items-start gap-3 rounded-lg border-2 p-3 text-sm text-warm-brown transition ${termsMissing && !terms ? "tf-shake border-red-500 bg-red-50" : "border-[#D7CCC8] bg-white/60"}`}
+                >
+                  <input type="checkbox" checked={terms} onChange={(e) => { setTerms(e.target.checked); if (e.target.checked) setTermsMissing(false); }} className="mt-0.5 h-6 w-6 shrink-0 cursor-pointer accent-[#2E7D32]" />
+                  <span>
+                    {t.termsPrefix}<Link href={`/terms${qs}`} target="_blank" className="underline">{t.terms}</Link>{t.and}<Link href={`/privacy${qs}`} target="_blank" className="underline">{t.privacy}</Link>.
+                  </span>
+                </label>
+                {termsMissing && !terms && <p role="alert" className="mt-1 text-xs font-semibold text-red-600">{t.termsRequired}</p>}
+              </div>
             )}
             <div className="flex justify-end">
-              <button type="button" onClick={() => void submitDetails()} disabled={busy || !detailsOk} className={primary}>
+              <button type="button" onClick={() => { if (!draft && !terms && detailsReady) { setTermsMissing(true); setTermsShake((k) => k + 1); return; } void submitDetails(); }} disabled={busy || !detailsReady} className={primary}>
                 {busy ? t.saving : t.continue}
               </button>
             </div>

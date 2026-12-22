@@ -55,7 +55,7 @@ export function HeroMagicDemo({ locale, onStart }: { locale: LandingLocale; onSt
           <div className="mb-6 max-[3000px]:mb-2 flex h-20 w-20 max-[3000px]:h-10 max-[3000px]:w-10 items-center justify-center rounded-full bg-[#FFF9C4] text-[#F57F17] shadow-sm transition-transform hover:scale-110">
             <Sparkles className="h-10 w-10 max-[3000px]:h-5 max-[3000px]:w-5" strokeWidth={2} />
           </div>
-          <h3 className="mb-2 text-2xl max-[3000px]:mb-1 max-[3000px]:text-[13px] font-black leading-tight text-[#3E2723]">{t.demoStartPrompt}</h3>
+          <h3 className="mb-2 text-2xl max-[3000px]:mb-1 max-[3000px]:text-[16px] font-black leading-tight text-[#3E2723]">{t.demoStartPrompt}</h3>
           <p className="text-sm max-[3000px]:text-[10px] font-medium text-[#795548]">{t.demoStartHint}</p>
         </button>
       )}
