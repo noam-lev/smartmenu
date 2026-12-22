@@ -129,6 +129,7 @@ def polar_refund(monkeypatch):
                 200,
                 json={"items": [
                     {"id": "ord-0", "status": "pending", "total_amount": 1, "refunded_amount": 0},
+                    {"id": "ord-credit", "status": "paid", "total_amount": -9, "refunded_amount": 0, "currency": "ils"},
                     {"id": "ord-1", "status": "paid", "total_amount": 10000, "refunded_amount": 0, "currency": "ils"},
                 ]},
             )
@@ -202,3 +203,86 @@ def test_cancel_and_refund_is_superadmin_only(client, fake_db, polar_refund):
         "/api/superadmin/restaurants/alpha/subscription/cancel-and-refund", json={"amount": 1000}, headers=auth(OWNER_A)
     )
     assert r.status_code == 403
+
+
+# --- which order is refunded: edge cases -------------------------------------------------------------------------
+
+
+def _pick(items):
+    import asyncio
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"items": items})
+
+    from types import SimpleNamespace
+
+    settings = SimpleNamespace(polar_access_token="tok", polar_server="sandbox")
+    client = PolarClient(settings, transport=httpx.MockTransport(handler))
+    return asyncio.run(client.latest_paid_order("sub-1"))
+
+
+def _o(id, total, refunded=0, status="paid", created="2026-12-22T10:00:00Z", **kw):
+    return {"id": id, "status": status, "total_amount": total, "refunded_amount": refunded, "created_at": created, **kw}
+
+
+def test_picks_the_real_payment_behind_a_negative_proration_credit():
+    assert _pick([_o("credit", -9, created="2026-12-22T11:00:00Z"), _o("pay", 44900)])["id"] == "pay"
+
+
+def test_zero_amount_orders_are_skipped():
+    assert _pick([_o("free", 0, created="2026-12-22T11:00:00Z"), _o("pay", 9900)])["id"] == "pay"
+
+
+def test_fully_refunded_newer_order_falls_back_to_an_older_refundable_one():
+    items = [_o("new", 5000, 5000, "refunded", "2026-12-22T11:00:00Z"), _o("old", 9900, 0)]
+    assert _pick(items)["id"] == "old"
+    # also when the status still says paid but nothing is left to refund
+    assert _pick([_o("new", 5000, 5000, created="2026-12-22T11:00:00Z"), _o("old", 9900)])["id"] == "old"
+
+
+def test_partially_refunded_order_is_still_chosen():
+    order = _pick([_o("pay", 10000, 4000, "partially_refunded")])
+    assert order["id"] == "pay" and order["refunded_amount"] == 4000
+
+
+def test_newest_paid_order_wins_whatever_order_the_api_returns_them_in():
+    older = _o("cycle-1", 9900, created="2026-11-22T10:00:00Z")
+    newer = _o("cycle-2", 9900, created="2026-12-22T10:00:00Z")
+    assert _pick([older, newer])["id"] == "cycle-2"
+    assert _pick([newer, older])["id"] == "cycle-2"
+
+
+def test_pending_failed_and_cancelled_orders_are_ignored():
+    items = [_o("p", 100, status="pending"), _o("f", 100, status="failed"), _o("c", 100, status="canceled")]
+    assert _pick(items) is None
+
+
+def test_no_orders_at_all():
+    assert _pick([]) is None
+
+
+def test_only_credits_means_nothing_to_refund():
+    assert _pick([_o("credit", -9)]) is None
+
+
+def test_unused_time_refund_edge_cases():
+    start = datetime(2026, 12, 1, tzinfo=UTC)
+    end = datetime(2026, 12, 31, tzinfo=UTC)
+    mid = datetime(2026, 12, 16, tzinfo=UTC)
+    assert unused_time_refund(-9, 0, start, end, mid) == 0  # credit orders never refund
+    assert unused_time_refund(10000, 10000, start, end, mid) == 0  # nothing left on the order
+    assert unused_time_refund(10000, 20000, start, end, mid) == 0  # over-refunded: never negative
+    assert unused_time_refund(10000, 0, end, start, mid) == 0  # inverted period
+    assert unused_time_refund(10000, 0, start, start, mid) == 0  # empty period
+    assert unused_time_refund(10001, 0, start, end, mid) == 5000  # rounds down, never over-refunds
+    # yearly plan, about 3 months in: roughly 3/4 is unused
+    ys, ye = datetime(2026, 1, 1, tzinfo=UTC), datetime(2027, 1, 1, tzinfo=UTC)
+    assert 14900 <= unused_time_refund(19900, 0, ys, ye, datetime(2026, 4, 2, tzinfo=UTC)) <= 15000
+    # an upgrade-difference order is prorated against the whole period: conservative, never more than paid
+    assert unused_time_refund(3000, 0, start, end, mid) == 1500
+
+
+def test_refund_preview_uses_the_real_payment_when_a_credit_is_newest(client, fake_db, polar_refund):
+    _polar_row(fake_db)
+    r = client.get("/api/superadmin/restaurants/alpha/subscription/refund-preview", headers=auth(SUPER))
+    assert r.status_code == 200 and r.json()["paid_total"] == 10000
