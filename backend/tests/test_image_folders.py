@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from services import image_service as svc
 
 
@@ -10,9 +12,17 @@ def test_default_prod(monkeypatch):
     assert svc.onboarding_folder() == "smartmenu-prod/onboarding"
 
 
-def test_development_default(monkeypatch):
-    monkeypatch.setenv("ENVIRONMENT", "development")
+@pytest.mark.parametrize("value", ["development", "dev", " DEV ", "Development"])
+def test_development_aliases(monkeypatch, value):
+    monkeypatch.setenv("ENVIRONMENT", value)
     assert svc.folder_root() == "smartmenu-dev"
+
+
+def test_dev_alias_is_not_production(monkeypatch):
+    from core.config import Settings
+
+    monkeypatch.setenv("ENVIRONMENT", "dev")
+    assert not Settings().is_production
 
 
 def test_scope_allows_current_and_legacy_only(monkeypatch):

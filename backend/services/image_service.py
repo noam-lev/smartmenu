@@ -17,9 +17,11 @@ _LEGACY_ROOT = "smartmenu"
 
 def folder_root() -> str:
     """Per-environment Cloudinary root folder: ``smartmenu-dev`` when
-    ENVIRONMENT=development, otherwise ``smartmenu-prod``. Keeps dev and prod
+    ENVIRONMENT is ``dev``/``development``, otherwise ``smartmenu-prod``. Keeps dev and prod
     uploads apart in a shared Cloudinary account."""
-    env = os.getenv("ENVIRONMENT", "production").strip().lower()
+    from core.config import normalize_environment
+
+    env = normalize_environment(os.getenv("ENVIRONMENT"))
     return f"{_LEGACY_ROOT}-{'dev' if env == 'development' else 'prod'}"
 
 
