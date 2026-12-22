@@ -1,3 +1,4 @@
+// DRAFT billing/refund wording (Dec 2026): have a lawyer review sections 5 and 7 before relying on it.
 import { LEGAL as L } from "./config";
 
 export type Section = { h: string; p: string[] };
@@ -24,13 +25,18 @@ export const TERMS_HE: Section[] = [
   { h: "5. תקופת ניסיון, תוכניות ותשלום", p: [
     "מסעדה חדשה מקבלת תקופת ניסיון של 30 יום ללא תשלום. מגבלות השימוש (למשל מספר סריקות) מפורטות באתר ועשויות להשתנות.",
     "בתום הניסיון נדרש מעבר לתוכנית בתשלום. אם לא תעברו, ניתן שבוע חסד שבו הניהול זמין לקריאה בלבד, ולאחריו התפריט יוסר מהאוויר ובהמשך יימחק. נשלח תזכורות לכתובת המייל שבחשבון לפני כל שלב.",
-    "מחירי התוכניות, תנאי החיוב והביטול יפורסמו לפני תחילת החיוב ויחולו מרגע שתאשרו אותם. טרם הופעל חיוב בשירות.",
+    "מחירי התוכניות מוצגים בעמוד החיוב באתר, לפני תחילת החיוב. החיוב הוא מנוי חוזר, חודשי או שנתי לפי בחירתכם, ומתחדש אוטומטית בסוף כל תקופה עד שתבטלו אותו.",
+    "התשלום ובחירת אמצעי התשלום מבוצעים דרך Polar, שפועלת כסוחר הרשום (Merchant of Record) ומוכרת לכם את המנוי, גובה את התשלום, מחשבת ומעבירה מסים (כגון מע״מ או מס מכירות) ומנפיקה קבלות. פרטי כרטיס האשראי נמסרים ל־Polar ואינם נשמרים אצלנו. התשלום כפוף גם לתנאים של Polar. ייתכן שהמחיר הסופי יכלול מס בהתאם למדינתכם.",
+    "ביטול: אפשר לבטל את המנוי בכל עת מעמוד החיוב. הביטול נכנס לתוקף בסוף התקופה ששולמה, והשירות ממשיך לפעול עד אז. לא יהיו חיובים נוספים לאחר מכן.",
+    "החזר כספי: אם ביטלתם בתוך 14 ימים מהחיוב הראשון שלכם, תקבלו החזר מלא על אותו חיוב. לאחר 14 הימים אין החזר על תקופה ששולמה, גם אם לא נעשה בה שימוש מלא. חידוש אוטומטי אינו מקנה זכות להחזר חדש. אין בכך כדי לגרוע מזכויות שאי אפשר להתנות עליהן בדין. לבקשת החזר פנו אלינו בדוא״ל.",
+    "שדרוג והורדת תוכנית: שדרוג חל מיד. בהורדת תוכנית נשארים בתוכנית הנוכחית עד סוף התקופה, ובמעבר לתוכנית קטנה ייתכן שלא יהיה אפשר להוסיף תוכן מעל המכסה החדשה. אם החיוב נכשל, נשלח התראה ונבצע ניסיונות חיוב חוזרים; אם החיוב לא יצליח, המנוי יסתיים והחשבון יעבור לתקופת חסד כמתואר לעיל.",
+    "אנחנו רשאים לשנות מחירים בהודעה מראש של 30 יום לפחות. השינוי יחול על תקופת החיוב הבאה, ואפשר לבטל לפניו.",
   ]},
   { h: "6. קניין רוחני", p: [
     "השירות, התוכנה, העיצוב והסימנים שלנו שייכים לנו או למעניקי הרישיון שלנו. אין בתנאים אלה העברת זכויות מעבר לרישיון שימוש אישי, מוגבל ובלתי ניתן להעברה בהתאם לתנאים.",
   ]},
   { h: "7. שירותי צד שלישי", p: [
-    "השירות נשען על ספקים חיצוניים (אחסון, מסד נתונים, דוא״ל, עיבוד תמונות ובינה מלאכותית). פירוט במדיניות הפרטיות. אנחנו לא אחראים לשירותי צד שלישי שאינם בשליטתנו, ובכלל זה לתקלות אצלם.",
+    "השירות נשען על ספקים חיצוניים (אחסון, מסד נתונים, דוא״ל, עיבוד תמונות, בינה מלאכותית ותשלומים). פירוט במדיניות הפרטיות. אנחנו לא אחראים לשירותי צד שלישי שאינם בשליטתנו, ובכלל זה לתקלות אצלם.",
   ]},
   { h: "8. הסרת אחריות והגבלת אחריות", p: [
     "השירות ניתן כפי שהוא (AS IS) וכפי שהוא זמין, ללא התחייבות לזמינות רציפה או לאי־קיום תקלות.",
@@ -76,13 +82,18 @@ export const TERMS_EN: Section[] = [
   { h: "5. Trial, plans and payment", p: [
     "A new restaurant receives a free 30-day trial. Usage limits (for example the number of scans) are described on the site and may change.",
     "After the trial a paid plan is required. If you do not upgrade, you get a one-week grace period with read-only access, after which the menu is taken offline and later deleted. We send reminders to your account email before each stage.",
-    "Plan prices and billing and cancellation terms will be published before billing begins and apply once you accept them. No billing is active yet.",
+    "Plan prices are shown on the billing page before you are charged. A plan is a recurring subscription, monthly or yearly as you choose, that renews automatically at the end of each period until you cancel.",
+    "Payments are handled by Polar, which acts as the Merchant of Record: it sells you the subscription, collects payment, calculates and remits taxes (such as VAT or sales tax) and issues receipts. Your card details go to Polar and are not stored by us. Polar's terms also apply to the payment. The final price may include tax depending on your country.",
+    "Cancellation: you can cancel at any time from the billing page. Cancellation takes effect at the end of the paid period, and the Service keeps working until then. You are not charged again afterwards.",
+    "Refunds: if you cancel within 14 days of your first charge, you get a full refund of that charge. After those 14 days there is no refund for a period already paid, even if it was not fully used. Automatic renewals do not create a new refund right. This does not limit rights that cannot be waived by law. To request a refund, email us.",
+    "Upgrades and downgrades: an upgrade applies immediately. When you downgrade you stay on your current plan until the end of the period, and on a smaller plan you may be unable to add content beyond the new limits. If a payment fails we notify you and retry the charge; if it still fails, the subscription ends and the account moves to the grace period described above.",
+    "We may change prices with at least 30 days' notice. The change applies from the next billing period, and you may cancel before it.",
   ]},
   { h: "6. Intellectual property", p: [
     "The Service, software, design and marks belong to us or our licensors. These Terms grant only a personal, limited, non-transferable right to use the Service in accordance with them.",
   ]},
   { h: "7. Third-party services", p: [
-    "The Service relies on third-party providers (hosting, database, email, image processing and AI), described in the Privacy Policy. We are not responsible for third-party services outside our control, including their outages.",
+    "The Service relies on third-party providers (hosting, database, email, image processing, AI and payments), described in the Privacy Policy. We are not responsible for third-party services outside our control, including their outages.",
   ]},
   { h: "8. Disclaimer and limitation of liability", p: [
     "The Service is provided \"AS IS\" and \"AS AVAILABLE\", without any promise of uninterrupted or error-free operation.",
