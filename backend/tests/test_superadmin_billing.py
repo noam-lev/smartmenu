@@ -118,13 +118,15 @@ def polar_refund(monkeypatch):
     monkeypatch.setattr(s, "polar_access_token", "tok", raising=False)
     monkeypatch.setattr(s, "polar_server", "sandbox", raising=False)
     start, end = _period(15)
-    state = {"refund_status": 201, "sub_extra": {}}
+    state = {"refund_status": 201, "sub_extra": {}, "orders": None}
 
     def handler(req: httpx.Request) -> httpx.Response:
         SEEN.append(req)
         if req.method == "GET" and req.url.path == "/v1/subscriptions/sub-1":
             return httpx.Response(200, json={"current_period_start": start.isoformat(), "current_period_end": end.isoformat(), **state["sub_extra"]})
         if req.method == "GET" and req.url.path == "/v1/orders/":
+            if state["orders"] is not None:
+                return httpx.Response(200, json={"items": state["orders"]})
             return httpx.Response(
                 200,
                 json={"items": [
@@ -280,6 +282,48 @@ def test_unused_time_refund_edge_cases():
     assert 14900 <= unused_time_refund(19900, 0, ys, ye, datetime(2026, 4, 2, tzinfo=UTC)) <= 15000
     # an upgrade-difference order is prorated against the whole period: conservative, never more than paid
     assert unused_time_refund(3000, 0, start, end, mid) == 1500
+
+
+def test_taxed_order_is_refunded_in_net_cents_never_the_gross_total():
+    # 118.00 charged = 100.00 net + 18.00 VAT. Polar takes the refund in net cents and adds the VAT back itself.
+    order = _o("pay", 11800, net_amount=10000, tax_amount=1800, refundable_amount=10000)
+    assert _pick([order])["id"] == "pay"
+    from services.polar_client import order_net, order_refundable
+
+    assert order_net(order) == 10000 and order_refundable(order) == 10000
+
+
+def test_taxed_order_partially_refunded_uses_polars_refundable_amount():
+    from services.polar_client import order_refundable
+
+    order = _o("pay", 11800, 2360, "partially_refunded", net_amount=10000, tax_amount=1800, refundable_amount=8000)
+    assert order_refundable(order) == 8000  # not 11800 - 2360
+
+
+def test_balance_applied_order_caps_the_refund_at_what_polar_allows():
+    from services.polar_client import order_refundable
+
+    assert order_refundable(_o("pay", 10000, net_amount=10000, refundable_amount=6000)) == 6000
+    assert _pick([_o("pay", 10000, net_amount=10000, refundable_amount=0)]) is None
+
+
+def test_taxed_order_suggestion_is_a_share_of_net_not_gross(client, fake_db, polar_refund):
+    _polar_row(fake_db)
+    polar_refund["orders"] = [_o("ord-t", 11800, net_amount=10000, tax_amount=1800, refundable_amount=10000, currency="ils")]
+    r = client.get("/api/superadmin/restaurants/alpha/subscription/refund-preview", headers=auth(SUPER))
+    d = r.json()
+    assert d["paid_net"] == 10000 and d["tax_amount"] == 1800 and d["refundable"] == 10000
+    assert 4900 <= d["suggested_amount"] <= 5000  # about half of 10000 net, not of 11800
+
+
+def test_refund_above_the_net_refundable_is_rejected_even_if_gross_would_allow_it(client, fake_db, polar_refund):
+    _polar_row(fake_db)
+    polar_refund["orders"] = [_o("ord-t", 11800, net_amount=10000, tax_amount=1800, refundable_amount=10000, currency="ils")]
+    r = client.post(
+        "/api/superadmin/restaurants/alpha/subscription/cancel-and-refund", json={"amount": 11000}, headers=auth(SUPER)
+    )
+    assert r.status_code == 422
+    assert not [q for q in SEEN if q.method != "GET"]
 
 
 def test_refund_preview_uses_the_real_payment_when_a_credit_is_newest(client, fake_db, polar_refund):
