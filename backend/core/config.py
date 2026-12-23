@@ -90,6 +90,9 @@ class Settings:
         self.polar_server = os.getenv("POLAR_SERVER", "production").strip().lower()
         # Where Polar sends owners back after paying / leaving the portal (the web app origin).
         self.polar_redirect_app_url = os.getenv("POLAR_REDIRECT_APP_URL", os.getenv("LEAD_SITE_URL", "https://tafrito.com")).rstrip("/")
+        # Product analytics. Set in production only; unset = no events are sent.
+        self.posthog_key = os.getenv("POSTHOG_KEY", "").strip()
+        self.posthog_host = os.getenv("POSTHOG_HOST", "").strip() or "https://eu.i.posthog.com"
         # Sender for signup emails; must be on a domain verified in Resend.
         self.signup_from_email = os.getenv("SIGNUP_FROM_EMAIL", "Tafrito <no-reply@tafrito.com>")
 

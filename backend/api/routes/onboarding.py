@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
@@ -34,6 +35,7 @@ from core import features as q
 from core.currencies import DEFAULT_CURRENCY, SUPPORTED_CURRENCIES
 from core.draft_menu import coerce_menu, merge_translation, to_spec_categories, used_languages
 from core.features import DEFAULT_PLAN_TIER, effective_limit, max_menus_for_tier, plan_meets_feature
+from core.scan_quality import edit_counts, scan_summary
 from core.locales import SUPPORTED_LOCALES, max_languages_for_tier, restaurant_languages
 from db.stores.accounts import AccountStore
 from db.stores.menus import MenuError, MenuStore
@@ -46,6 +48,7 @@ from db.stores.onboarding import (
     slug_problem,
 )
 from models.schemas import SourceCategory, SourceItem, SourceMenu
+from services import analytics
 from services.ai_service import translate_source_menu
 from services.menu_ocr import EmptyScanError, scan_menu
 from services.translation_quota import TranslationLimitError, account_kind, reserve_translation_units
@@ -271,7 +274,7 @@ def _draft_menu(draft: dict[str, Any]) -> dict[str, Any]:
 
 
 def _public_draft(draft: dict[str, Any]) -> dict[str, Any]:
-    out = {k: v for k, v in draft.items() if k not in ("user_id", "parse_usage_id")}
+    out = {k: v for k, v in draft.items() if k not in ("user_id", "parse_usage_id", "scan_original", "scan_metrics")}
     if draft.get("parsed_menu"):
         out["parsed_menu"] = coerce_menu(draft["parsed_menu"], _source_of(draft))
     return out
@@ -647,7 +650,8 @@ async def start_parse(
         "parse_usage_id": usage_id,
     }
     await store.update_draft(draft_id, fields)
-    task = asyncio.create_task(_run_parse(store, draft_id, list(draft["image_urls"]), usage_id, draft.get("default_locale")))
+    analytics.capture(user_id, "scan_started", {"pages": len(draft["image_urls"])})
+    task = asyncio.create_task(_run_parse(store, draft_id, list(draft["image_urls"]), usage_id, draft.get("default_locale"), user_id))
     _PARSE_TASKS.add(task)
     task.add_done_callback(_PARSE_TASKS.discard)
     return _public_draft({**draft, **fields})
@@ -655,14 +659,18 @@ async def start_parse(
 
 async def _run_parse(
     store: OnboardingStore, draft_id: str, image_urls: list[str], usage_id: Any,
-    target_locale: str | None = None,
+    target_locale: str | None = None, user_id: str = "",
 ) -> None:
+    started = time.monotonic()
     try:
         source = target_locale if target_locale in _SUPPORTED_LOCALES else "en"
         menu = _validated_menu(await scan_menu(image_urls, source), source)
         await store.update_draft(
             draft_id, {"status": "parsed", "parsed_menu": menu, "parse_usage_id": None}
         )
+        metrics = {"pages": len(image_urls), **scan_summary(menu, time.monotonic() - started)}
+        await store.save_scan_snapshot(draft_id, menu, metrics)
+        analytics.capture(user_id, "scan_succeeded", metrics)
     except Exception as exc:
         # A scan that gave the owner nothing does not count against the quota.
         error = "parse_empty" if isinstance(exc, EmptyScanError) else "parse_failed"
@@ -672,6 +680,9 @@ async def _run_parse(
         )
         if usage_id is not None:
             await store.mark_scan_failed(usage_id)
+        analytics.capture(user_id, "scan_failed", {
+            "pages": len(image_urls), "reason": error, "seconds": round(time.monotonic() - started, 1),
+        })
 
 
 @router.post("/drafts/{draft_id}/publish")
@@ -713,9 +724,11 @@ async def publish_draft(
         if item.image_url
     }
     if draft.get("target_restaurant_id"):
-        return await _publish_added_menu(
+        result = await _publish_added_menu(
             draft, menu, item_images, request, user_id, store, accounts, menus
         )
+        await _report_publish(store, user_id, draft_id, "menu_published", result, menu)
+        return result
     spec = {
         "restaurant_name": draft["restaurant_name"],
         "restaurant_slug": draft["slug"],
@@ -749,15 +762,38 @@ async def publish_draft(
     slug = created["restaurant_slug"]
     background.add_task(notify_signup, client, user_id, draft["restaurant_name"], slug,
         (await store.profile_locale(user_id)) or draft["default_locale"])
-    return {
+    result = {
         "restaurant_slug": slug,
         "restaurant_id": created["restaurant_id"],
         "menu_path": f"/restaurants/{slug}/menus/main-menu",
         "admin_path": f"/{slug}/admin",
         "items_imported": created.get("items_imported", 0),
     }
+    await _report_publish(store, user_id, draft_id, "restaurant_published", result, menu)
+    return result
 
 
+
+
+async def _report_publish(
+    store: OnboardingStore,
+    user_id: str,
+    draft_id: str,
+    event: str,
+    result: dict[str, Any],
+    menu: DraftMenu,
+) -> None:
+    """Record how much the owner changed after the scan. Never fails a publish that succeeded."""
+    try:
+        original, metrics = await store.scan_snapshot(draft_id)
+        props: dict[str, Any] = {"restaurant_id": str(result["restaurant_id"]), "scanned": bool(original)}
+        if original:
+            edits = edit_counts(original, menu.model_dump())
+            await store.save_scan_snapshot(draft_id, original, {**metrics, "edits": edits})
+            props.update({f"dishes_{key}": value for key, value in edits.items()})
+        analytics.capture(user_id, event, props)
+    except Exception:
+        logger.warning("Publish of draft %s was not reported", draft_id, exc_info=True)
 
 
 async def _publish_added_menu(
