@@ -49,8 +49,8 @@ const en = {
   photosTitle: "Photograph your menu",
   photosHelp: "Take a photo of each page in good light, or upload one PDF. Up to 7 pages.",
   filesSelected: (n: number) => `${n} file${n === 1 ? "" : "s"} selected.`,
-  scansLeft: (n: number, period: "day" | "month" | "total") =>
-    `${n} scan${n === 1 ? "" : "s"} left ${period === "total" ? "in your trial" : period === "month" ? "this month" : "today"}.`,
+  scansLeft: (n: number, of: number, period: "day" | "month" | "total") =>
+    `${n} of ${of} scans left ${period === "total" ? "in your trial" : period === "month" ? "this month" : "today"}.`,
   typeManually: "I'd rather type it in",
   uploading: "Uploading…",
   scanMenu: "Scan my menu",
@@ -247,7 +247,7 @@ const he: StartText = {
   photosTitle: "צלמו את התפריט",
   photosHelp: "צלמו כל עמוד בתאורה טובה, או העלו PDF אחד. עד 7 עמודים.",
   filesSelected: (n) => `נבחרו ${n} קבצים.`,
-  scansLeft: (n, period) => `נותרו ${n} סריקות ${period === "total" ? "בתקופת הניסיון" : period === "month" ? "לחודש הזה" : "להיום"}.`,
+  scansLeft: (n, of, period) => `נותרו ${n} מתוך ${of} סריקות ${period === "total" ? "בתקופת הניסיון" : period === "month" ? "לחודש הזה" : "להיום"}.`,
   typeManually: "אעדיף להקליד ידנית",
   uploading: "מעלה…",
   scanMenu: "סרקו את התפריט",
