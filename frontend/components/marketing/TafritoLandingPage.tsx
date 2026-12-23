@@ -2,7 +2,6 @@
 
 import { useState, useEffect, useLayoutEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
-import { Miriam_Libre } from "next/font/google";
 import CookieSettingsLink from "../consent/CookieSettingsLink";
 import { Languages, Menu, Palette, Play, SlidersHorizontal, Smartphone, TrendingUp, Zap } from "lucide-react";
 import type { LandingLocale } from "./landingDictionary";
@@ -15,11 +14,6 @@ import { WhatsAppFloatingButton } from "./WhatsAppFloatingButton";
 import { LandingFaq } from "./LandingFaq";
 import { useAuthUser } from "../../hooks/useAuthUser";
 import { createClient } from "../../utils/supabase/client";
-
-const miriamLibre = Miriam_Libre({
-  subsets: ["hebrew", "latin"],
-  weight: ["400", "700"],
-});
 
 /** Hero phone scene — edit these first when tuning the mockup. */
 const HERO_PHONE_SCENE = {
@@ -920,7 +914,7 @@ export function TafritoLandingPage({ initialLocale }: { initialLocale: LandingLo
                   className={`mx-auto w-full max-w-[280px] [perspective:1000px] ${ticket.rotationClass}`}
                 >
                   <div
-                    className={`relative bg-gradient-to-b from-[#FAFAF8] via-[#F6F6F2] to-[#FAFAF8] px-5 py-6 ${miriamLibre.className}`}
+                    className={`relative bg-gradient-to-b from-[#FAFAF8] via-[#F6F6F2] to-[#FAFAF8] px-5 py-6 font-miriam`}
                     style={{
                       clipPath: RECEIPT_SERRATED_CLIP,
                       filter: "drop-shadow(0 4px 12px rgba(62,39,35,0.08))",

@@ -1,6 +1,5 @@
 "use client";
 
-import { Fredoka } from "next/font/google";
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
@@ -13,13 +12,6 @@ import {
 import { CONSENT_STRINGS } from "@/lib/consentI18n";
 import { isLocaleCode, isRtlCode, type LocaleCode } from "@/lib/locales";
 import CookieMascot from "./CookieMascot";
-
-const fredoka = Fredoka({
-  variable: "--font-fredoka",
-  subsets: ["latin", "latin-ext", "hebrew"],
-  weight: ["500", "600", "700"],
-  display: "swap",
-});
 
 // <html lang> is the source of truth: some pages only learn the language after their data loads.
 function subscribeLang(cb: () => void): () => void {
@@ -245,7 +237,7 @@ export default function CookieConsent() {
 
   return (
     <div
-      className={`${fredoka.variable} pointer-events-none fixed inset-x-0 bottom-0 z-[100] flex justify-center px-3 pb-3 pt-8 sm:justify-end sm:px-5 sm:pb-5`}
+      className="pointer-events-none fixed inset-x-0 bottom-0 z-[100] flex justify-center px-3 pb-3 pt-8 sm:justify-end sm:px-5 sm:pb-5"
       dir={rtl ? "rtl" : "ltr"}
       lang={lang}
     >
