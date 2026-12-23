@@ -63,6 +63,8 @@ const en = {
   publishUnchecked: (n: number) => `${n} dish${n === 1 ? "" : "es"} still marked for checking. Publish anyway?`,
   // scanning
   scanTitle: "Scanning your menu",
+  scanNotStarted: "Your photos are uploaded and the scan has not started yet.",
+  scanSlow: "This is taking longer than usual. It will either finish or tell you it failed within 10 minutes.",
   scanMessages: [
     "Reading your menu…",
     "Finding categories and dishes…",
@@ -175,7 +177,7 @@ const en = {
     forbidden_plan: "Several menus are available on the Pro plan and up.",
     menu_limit: "This restaurant reached its number of menus.",
     target_locked: "This draft adds a menu to an existing restaurant.",
-    trial_parse_limit: "You've used the two menu scans included in your trial. You can keep editing your menu by hand.",
+    trial_parse_limit: "You've used all the menu scans included in your trial. You can keep editing your menu by hand.",
     daily_parse_limit: "You reached today's scan limit, please try again tomorrow.",
     monthly_parse_limit: "You've used all the scans your plan includes for the last 30 days. You can keep editing your menu by hand.",
     ip_parse_limit: "Too many scans from this network today, please try again tomorrow.",
@@ -257,6 +259,8 @@ const he: StartText = {
   pagesUnclear: (pages) => `חלק מתמונה ${pages} היה קשה לקריאה. בדקו שלא חסרה מנה.`,
   publishUnchecked: (n) => `מנות שעדיין מסומנות לבדיקה: ${n}. לפרסם בכל זאת?`,
   scanTitle: "סורקים את התפריט",
+  scanNotStarted: "התמונות הועלו והסריקה עוד לא התחילה.",
+  scanSlow: "זה לוקח יותר זמן מהרגיל. תוך 10 דקות לכל היותר הסריקה תסתיים או שנגיד לכם שנכשלה.",
   scanMessages: [
     "קוראים את התפריט…",
     "מוצאים קטגוריות ומנות…",
@@ -362,7 +366,7 @@ const he: StartText = {
     forbidden_plan: "ריבוי תפריטים זמין בתוכנית Pro ומעלה.",
     menu_limit: "המסעדה הגיעה למספר התפריטים המותר.",
     target_locked: "הטיוטה הזו מוסיפה תפריט למסעדה קיימת.",
-    trial_parse_limit: "נוצלו שתי סריקות התפריט של תקופת הניסיון. אפשר להמשיך לערוך את התפריט ידנית.",
+    trial_parse_limit: "נוצלו כל סריקות התפריט של תקופת הניסיון. אפשר להמשיך לערוך את התפריט ידנית.",
     daily_parse_limit: "הגעתם למכסת הסריקות היומית, נסו שוב מחר.",
     monthly_parse_limit: "נוצלו כל הסריקות של המנוי ל-30 הימים האחרונים. אפשר להמשיך לערוך את התפריט ידנית.",
     ip_parse_limit: "יותר מדי סריקות מהרשת הזו היום, נסו שוב מחר.",
