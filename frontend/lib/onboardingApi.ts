@@ -66,6 +66,7 @@ export type Draft = {
   currency: string;
   status: DraftStatus;
   image_urls: string[];
+  parse_started_at?: string | null;
   parsed_menu: DraftMenu | null;
   error: string | null;
   /** Set when the draft adds a menu to an existing restaurant instead of creating one. */
