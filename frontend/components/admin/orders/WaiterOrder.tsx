@@ -10,6 +10,7 @@ import { newUuid, toRequestLines } from "@/lib/ordersApi";
 import { fetchDinerMenu } from "@/lib/menuApi";
 import { resolveVariantPrice } from "@/lib/itemPricing";
 import { useCartStore } from "@/store/cartStore";
+import { addedTax } from "@/lib/tax";
 import { formatCurrency } from "@/utils/currency";
 import { getUiMessage } from "@/utils/i18n";
 import type { Locale, MenuItem, SlimMenuPayload } from "@/types/menu";
@@ -40,6 +41,7 @@ export default function WaiterOrder({ slug, t, locale, tableCount }: Props) {
   const total = useCartStore((s) => s.cartsByRestaurant[scope]?.totalPrice ?? 0);
   const { addOrMergeLine, setLineQuantity, clearCart } = useCartStore.getState();
   const currency = String(menu?.restaurant.settings?.currency ?? menu?.restaurant.currency ?? "ILS");
+  const due = addedTax(total, menu?.restaurant.settings?.tax, currency, "")?.total ?? total;
   const closeSheet = useCallback(() => setSelected(null), []);
 
   function add(selections: SelectedModifier[]) {
@@ -149,7 +151,7 @@ export default function WaiterOrder({ slug, t, locale, tableCount }: Props) {
         {message ? <p role="status" className={`text-sm font-semibold ${message.error ? "text-red-600" : "text-emerald-700"}`}>{message.text}</p> : null}
         <button type="button" disabled={!lines.length || sending} onClick={() => void send()} className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-zinc-900 font-semibold text-white disabled:bg-zinc-300">
           <span>{t.sendKitchen}</span>
-          {lines.length ? <span className="tabular-nums">{formatCurrency(total, currency, locale)}</span> : null}
+          {lines.length ? <span className="tabular-nums">{formatCurrency(due, currency, locale)}</span> : null}
         </button>
       </aside>
 
