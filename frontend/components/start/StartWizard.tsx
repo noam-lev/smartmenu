@@ -506,13 +506,14 @@ export default function StartWizard({ draftId, initialIntent = "signup" }: { dra
 
         {step === 2 && (
           <div className="space-y-4">
-            {parsing || draft?.status === "uploaded" ? (
-              <ChefLoader messages={t.scanMessages} pages={draft?.image_urls.length} startedAt={draft?.parse_started_at} />
+            {/* "uploaded" means a scan is only about to start, or was refused: no loader once idle. */}
+            {parsing || (busy && draft?.status === "uploaded") ? (
+              <ChefLoader slowMessage={t.scanSlow} messages={t.scanMessages} pages={draft?.image_urls.length} startedAt={draft?.parse_started_at} />
             ) : (
               <>
                 <h1 className="text-lg font-semibold text-espresso">{t.scanTitle}</h1>
                 <p className="text-sm text-terracotta">
-                  {draft?.error === "parse_timeout" ? t.scanTimeout : draft?.error === "parse_empty" ? t.scanEmpty : t.scanFailed}
+                  {draft?.status === "uploaded" ? (error ? null : t.scanNotStarted) : draft?.error === "parse_timeout" ? t.scanTimeout : draft?.error === "parse_empty" ? t.scanEmpty : t.scanFailed}
                 </p>
                 <div className="flex flex-wrap justify-between gap-3">
                   <button type="button" onClick={() => void manualMenu()} disabled={busy} className={secondary}>{t.typeManuallyShort}</button>

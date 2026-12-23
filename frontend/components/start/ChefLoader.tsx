@@ -8,12 +8,18 @@ interface ChefLoaderProps {
   pages?: number;
   /** When the server started the scan, so a page reload does not restart the bar. */
   startedAt?: string | null;
+  /** Shown once the scan has clearly overrun the estimate. */
+  slowMessage?: string;
 }
 
 // The server reports no progress, so the bar is an estimate: it moves quickly at first, slows
 // down, and never reaches the end. The finished menu replaces it.
 const CEILING = 95;
 const TICK_MS = 500;
+const SLOW_AFTER_SECONDS = 150;
+// The bar starts in the logo's orange and turns into the brand green as it fills.
+const START_COLOR = "#F5921E";
+const END_COLOR = "#2E7D32";
 
 function estimate(elapsedSeconds: number, pages: number): number {
   const pace = 30 * (1 + 0.15 * (Math.max(pages, 1) - 1));
@@ -71,7 +77,7 @@ function ChefHat() {
 }
 
 /** The waiting screen of a menu scan: a menu being read, a chef walking the progress bar, status lines. */
-export default function ChefLoader({ messages, pages = 1, startedAt }: ChefLoaderProps) {
+export default function ChefLoader({ messages, pages = 1, startedAt, slowMessage }: ChefLoaderProps) {
   const [elapsed, setElapsed] = useState(() => secondsSince(startedAt));
   useEffect(() => {
     const begin = Date.now() - secondsSince(startedAt) * 1000;
@@ -140,9 +146,10 @@ export default function ChefLoader({ messages, pages = 1, startedAt }: ChefLoade
           className="h-3 overflow-hidden rounded-full bg-espresso/10"
         >
           <div
-            className="scan-anim h-full rounded-full bg-fresh-green transition-[width] duration-500 ease-linear"
+            className="scan-anim h-full rounded-full transition-[width,background-color] duration-500 ease-linear"
             style={{
               width: `${percent}%`,
+              backgroundColor: `color-mix(in srgb, ${END_COLOR} ${percent}%, ${START_COLOR})`,
               backgroundImage:
                 "linear-gradient(45deg, rgba(255,255,255,.25) 25%, transparent 25%, transparent 50%, rgba(255,255,255,.25) 50%, rgba(255,255,255,.25) 75%, transparent 75%)",
               backgroundSize: "24px 24px",
@@ -156,6 +163,9 @@ export default function ChefLoader({ messages, pages = 1, startedAt }: ChefLoade
       <p role="status" aria-live="polite" className="min-h-10 text-center text-sm font-medium text-warm-brown">
         {message}
       </p>
+      {slowMessage && elapsed > SLOW_AFTER_SECONDS && (
+        <p className="text-center text-xs text-warm-brown">{slowMessage}</p>
+      )}
     </div>
   );
 }
