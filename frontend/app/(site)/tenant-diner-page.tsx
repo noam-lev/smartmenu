@@ -13,6 +13,7 @@ import MenuItemCard from "../../components/MenuItemCard";
 import MenuSwitcher from "../../components/diner/MenuSwitcher";
 import CallStaffBar from "../../components/diner/CallStaffBar";
 import OrderCheckout from "../../components/diner/OrderCheckout";
+import { addedTax } from "../../lib/tax";
 import OrderStatusBanner from "../../components/diner/OrderStatusBanner";
 import SocialLinksFooter from "../../components/SocialLinksFooter";
 import { parseSocialLinksForDisplay } from "../../lib/socialLinks";
@@ -213,6 +214,7 @@ export function TenantDinerPage({
 
   const upsellRule = isUpsellStep ? activeUpsellRule ?? undefined : undefined;
   const currency = menuPayload?.restaurant?.currency || "USD";
+  const tax = addedTax(totalPrice, menuPayload?.restaurant.settings?.tax, currency, getUiMessage("taxLabel", locale));
   const restaurantName = menuPayload
     ? getLocalizedText(menuPayload.restaurant, "name", locale)
     : "";
@@ -561,6 +563,7 @@ export function TenantDinerPage({
         currency={currency}
         items={cartItems}
         subtotal={totalPrice}
+        tax={tax}
         labels={{
           yourOrder: getUiMessage("yourOrder", locale),
           close: getUiMessage("close", locale),
@@ -569,6 +572,7 @@ export function TenantDinerPage({
           remove: getUiMessage("remove", locale),
           subtotal: getUiMessage("subtotal", locale),
           startOver: getUiMessage("startOver", locale),
+          total: getUiMessage("totalLabel", locale),
         }}
         footer={
           orderChannel ? (
@@ -578,10 +582,9 @@ export function TenantDinerPage({
               channel={orderChannel}
               tableNumber={tableNumber}
               lines={cartLines}
-              subtotal={totalPrice}
               currency={currency}
               locale={locale}
-              tax={menuPayload.restaurant.settings?.tax as { mode?: string; rate?: number; label?: string } | undefined}
+              total={tax?.total ?? totalPrice}
               onPlaced={handlePlaced}
             />
           ) : null
@@ -623,7 +626,7 @@ export function TenantDinerPage({
             {totalItems === 1
               ? getUiMessage("itemSingular", locale)
               : getUiMessage("itemPlural", locale)}) -{" "}
-            {formatCurrency(totalPrice, currency, locale)}
+            {formatCurrency(tax?.total ?? totalPrice, currency, locale)}
           </p>
         </button>
       ) : null}

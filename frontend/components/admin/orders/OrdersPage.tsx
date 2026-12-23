@@ -6,12 +6,13 @@ import { useEffect, useState } from "react";
 import LiveOrders from "./LiveOrders";
 import OrderHistory from "./OrderHistory";
 import OrderSettingsForm from "./OrderSettingsForm";
+import TaxSettingsForm from "./TaxSettingsForm";
 import { useTenantLocale } from "@/context/TenantLocaleContext";
 import { ordersMessages } from "@/lib/ordersI18n";
 import { fetchOrderingSettings, type OrderingSettingsView } from "@/lib/ownerOrdersApi";
 import { tenantHref } from "@/lib/tenantLocale";
 
-type Tab = "live" | "history" | "settings";
+type Tab = "live" | "history" | "tax" | "settings";
 
 export default function OrdersPage({ restaurantSlug }: { restaurantSlug: string }) {
   const { locale, isRtl } = useTenantLocale();
@@ -39,7 +40,7 @@ export default function OrdersPage({ restaurantSlug }: { restaurantSlug: string 
         </a>
         <h1 className="text-2xl font-bold text-zinc-900">{t.title}</h1>
         <div className="my-3 inline-flex rounded-xl border border-zinc-200 bg-white p-1 text-sm">
-          {([["live", t.tabLive], ["history", t.tabHistory], ["settings", t.tabSettings]] as const).map(([key, text]) => (
+          {([["live", t.tabLive], ["history", t.tabHistory], ["tax", t.taxTitle], ["settings", t.tabSettings]] as const).map(([key, text]) => (
             <button key={key} type="button" aria-pressed={tab === key} onClick={() => setTab(key)}
               className={`min-h-[40px] rounded-lg px-4 font-semibold ${tab === key ? "bg-zinc-900 text-white" : "text-zinc-600"}`}>
               {text}
@@ -53,6 +54,8 @@ export default function OrdersPage({ restaurantSlug }: { restaurantSlug: string 
           <LiveOrders slug={restaurantSlug} t={t} locale={locale} rtl={isRtl} />
         ) : tab === "history" ? (
           <OrderHistory slug={restaurantSlug} t={t} locale={locale} rtl={isRtl} />
+        ) : tab === "tax" ? (
+          <TaxSettingsForm slug={restaurantSlug} t={t} locale={locale} view={view} onSaved={setView} />
         ) : (
           <OrderSettingsForm slug={restaurantSlug} t={t} locale={locale} view={view} onSaved={setView} />
         )}
