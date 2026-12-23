@@ -136,4 +136,36 @@ test.describe("diner ordering", () => {
     expect(sent).toMatchObject({ channel: "table", table_number: 4, lines: [{ item_id: "i1", quantity: 1 }] });
     expect(JSON.stringify(sent)).not.toContain("price");
   });
+
+  test("prices are final unless the owner turned tax on, and then the cart shows the total with it", async ({ page }) => {
+    let tax: unknown;
+    await page.route("**/api/diner/menus/**", (route) =>
+      route.fulfill({
+        headers: CORS,
+        json: {
+          ...MENU,
+          restaurant: { ...MENU.restaurant, settings: { ...(tax ? { tax } : {}) } },
+          ordering: { channels: ["table"], waiter_call: false },
+        },
+      }),
+    );
+    const cart = async () => {
+      await page.goto("/restaurants/test-hummus/menus/main-menu?table=4");
+      await page.getByText("Hummus Plate").click();
+      await page.getByRole("button", { name: /Add to order/ }).click();
+      await page.getByRole("button", { name: /View Order/i }).click();
+      return page.getByRole("button", { name: /Send order/ });
+    };
+
+    await expect(await cart()).toHaveText("Send order₪42");
+    await expect(page.getByText("VAT (18%)")).toHaveCount(0);
+
+    tax = { mode: "exclusive", rate: 18, label: "VAT" };
+    await page.evaluate(() => sessionStorage.clear());
+    await page.evaluate(() => {
+      for (const key of Object.keys(localStorage)) if (key !== "tafrito_consent") localStorage.removeItem(key);
+    });
+    await expect(await cart()).toContainText("₪49.56");
+    await expect(page.getByText("VAT (18%)")).toBeVisible();
+  });
 });
