@@ -9,6 +9,7 @@ import { useLockBodyScroll } from "../hooks/useLockBodyScroll";
 import { useSheetDialogA11y } from "../hooks/useSheetDialogA11y";
 import { formatCurrency } from "../utils/currency";
 import { getLocalizedText } from "../utils/i18n";
+import type { AddedTax } from "../lib/tax";
 
 type CartSummarySheetProps = {
   isOpen: boolean;
@@ -16,6 +17,8 @@ type CartSummarySheetProps = {
   currency?: string;
   items: CartLine[];
   subtotal: number;
+  /** Tax the restaurant adds on top; absent when prices are final. */
+  tax?: AddedTax | null;
   labels: {
     yourOrder: string;
     close: string;
@@ -24,6 +27,7 @@ type CartSummarySheetProps = {
     remove: string;
     subtotal: string;
     startOver: string;
+    total: string;
   };
   onClose: () => void;
   onIncrease: (lineId: string) => void;
@@ -40,6 +44,7 @@ export default function CartSummarySheet({
   currency = "USD",
   items,
   subtotal,
+  tax,
   labels,
   onClose,
   onIncrease,
@@ -182,6 +187,18 @@ export default function CartSummarySheet({
                   {formatCurrency(subtotal, currency, locale)}
                 </p>
               </div>
+              {tax ? (
+                <>
+                  <div className="mt-1 flex items-center justify-between text-sm text-zinc-600">
+                    <p>{tax.label} ({tax.rate}%)</p>
+                    <p>{formatCurrency(tax.amount, currency, locale)}</p>
+                  </div>
+                  <div className="mt-1 flex items-center justify-between text-base font-bold text-zinc-900">
+                    <p>{labels.total}</p>
+                    <p>{formatCurrency(tax.total, currency, locale)}</p>
+                  </div>
+                </>
+              ) : null}
               {footer}
               <button
                 type="button"
