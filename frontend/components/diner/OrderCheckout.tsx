@@ -38,15 +38,15 @@ type Props = {
   channel: DinerChannel;
   tableNumber: number | null;
   lines: CartLine[];
-  subtotal: number;
   currency: string;
   locale: Locale;
-  tax?: { mode?: string; rate?: number; label?: string } | null;
+  /** What the diner will pay, including any added tax. */
+  total: number;
   onPlaced: (order: PlacedOrder) => void;
 };
 
 export default function OrderCheckout({
-  slug, menuId, channel, tableNumber, lines, subtotal, currency, locale, tax, onPlaced,
+  slug, menuId, channel, tableNumber, lines, currency, locale, total, onPlaced,
 }: Props) {
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
@@ -59,9 +59,6 @@ export default function OrderCheckout({
   const attempt = useRef<{ content: string; key: string } | null>(null);
 
   const needsCaptcha = channel !== "table" && Boolean(TURNSTILE_SITE_KEY);
-  const taxRate = tax?.rate && (tax.mode === "inclusive" || tax.mode === "exclusive") ? tax.rate : 0;
-  const total = tax?.mode === "exclusive" ? subtotal * (1 + taxRate / 100) : subtotal;
-
   async function send() {
     if (isSending) return;
     if (channel === "named" && !name.trim()) {
@@ -122,14 +119,6 @@ export default function OrderCheckout({
       <input className={inputClass} maxLength={300}
         placeholder={getUiMessage("orderNotes", locale)} aria-label={getUiMessage("orderNotes", locale)}
         value={notes} onChange={(e) => setNotes(e.target.value)} />
-      {taxRate ? (
-        <p className="text-xs text-zinc-500">
-          {getUiTemplate(tax?.mode === "exclusive" ? "taxAdded" : "taxIncluded", locale, {
-            label: tax?.label ?? "",
-            rate: String(taxRate),
-          })}
-        </p>
-      ) : null}
       {needsCaptcha ? <Turnstile action="order" onToken={setCaptcha} resetKey={captchaReset} /> : null}
       {error ? <p role="alert" className="text-sm font-medium text-red-600">{error}</p> : null}
       <button

@@ -11,7 +11,6 @@ import {
   unblockAllSenders,
   type OrderingPreferences,
   type OrderingSettingsView,
-  type TaxPreferences,
 } from "@/lib/ownerOrdersApi";
 import type { Locale } from "@/types/menu";
 
@@ -23,31 +22,10 @@ type Props = {
   onSaved: (view: OrderingSettingsView) => void;
 };
 
-function countryName(code: string, locale: Locale): string {
-  try {
-    return new Intl.DisplayNames([locale], { type: "region" }).of(code) ?? code;
-  } catch {
-    return code;
-  }
-}
-
 export default function OrderSettingsForm({ slug, t, locale, view, onSaved }: Props) {
   const [ordering, setOrdering] = useState<OrderingPreferences>(view.ordering);
-  const [country, setCountry] = useState(view.country);
-  const [taxMode, setTaxMode] = useState<TaxPreferences["mode"]>(view.tax.mode);
-  const [rate, setRate] = useState(view.tax.rate ? String(view.tax.rate) : "");
-  const [label, setLabel] = useState(view.tax.label);
   const [status, setStatus] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
-
-  function chooseCountry(code: string) {
-    setCountry(code);
-    const preset = view.tax_countries.find((c) => c.code === code);
-    if (!preset) return;
-    setTaxMode(preset.mode);
-    setRate(preset.rate === null ? "" : String(preset.rate));
-    setLabel(preset.label);
-  }
 
   async function save() {
     setIsSaving(true);
@@ -55,8 +33,8 @@ export default function OrderSettingsForm({ slug, t, locale, view, onSaved }: Pr
     try {
       const next = await saveOrderingSettings(slug, {
         ordering,
-        country,
-        tax: { mode: taxMode, rate: taxMode === "none" ? 0 : Number(rate) || 0, label: label.trim() },
+        country: view.country,
+        tax: view.tax,
       });
       onSaved(next);
       setStatus(t.saved);
@@ -101,40 +79,6 @@ export default function OrderSettingsForm({ slug, t, locale, view, onSaved }: Pr
           {check(ordering.waiter_call, t.waiterCall, (v) => setOrdering({ ...ordering, waiter_call: v }))}
           {check(ordering.auto_accept, t.autoAccept, (v) => setOrdering({ ...ordering, auto_accept: v }))}
         </div>
-      </section>
-
-      <section className={`${card} space-y-3`}>
-        <h2 className="text-base font-semibold text-zinc-900">{t.taxTitle}</h2>
-        <label className="block text-sm text-zinc-700">
-          {t.country}
-          <select className={input} value={country} onChange={(e) => chooseCountry(e.target.value)}>
-            <option value="">{t.countryNone}</option>
-            {view.tax_countries.map((c) => (
-              <option key={c.code} value={c.code}>{countryName(c.code, locale)}</option>
-            ))}
-          </select>
-        </label>
-        <label className="block text-sm text-zinc-700">
-          {t.taxMode}
-          <select className={input} value={taxMode} onChange={(e) => setTaxMode(e.target.value as TaxPreferences["mode"])}>
-            <option value="none">{t.taxModeNone}</option>
-            <option value="inclusive">{t.taxModeInclusive}</option>
-            <option value="exclusive">{t.taxModeExclusive}</option>
-          </select>
-        </label>
-        {taxMode !== "none" ? (
-          <div className="grid grid-cols-2 gap-3">
-            <label className="block text-sm text-zinc-700">
-              {t.taxRate}
-              <input type="number" min={0} max={100} step="0.01" inputMode="decimal" className={input} value={rate} onChange={(e) => setRate(e.target.value)} />
-            </label>
-            <label className="block text-sm text-zinc-700">
-              {t.taxLabel}
-              <input className={input} maxLength={30} value={label} onChange={(e) => setLabel(e.target.value)} />
-            </label>
-          </div>
-        ) : null}
-        <p className="text-xs text-zinc-500">{t.taxHint}</p>
       </section>
 
       {view.ordering.channels.waiter ? <StaffManager slug={slug} t={t} /> : null}
