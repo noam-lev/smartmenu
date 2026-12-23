@@ -35,6 +35,7 @@ CALL_TIMEOUT_SECONDS = 120
 SCAN_TIMEOUT_SECONDS = 540
 MAX_CONCURRENT_CALLS = 6
 NAME_MATCH_RATIO = 0.8
+SAME_LINE_RATIO = 0.5
 OUTLIER_FACTOR = 5
 
 
@@ -73,6 +74,7 @@ class Recheck(BaseModel):
 _READ_PROMPT = (
     "You read one photographed page of a restaurant menu and return its sections and dishes.\n"
     "- A category is a section header, never a dish line. Do not create empty categories.\n"
+    "- If a section header is covered or unreadable, use an empty name. Never write a placeholder.\n"
     "- `original_name`: the dish name exactly as printed. If the menu prints it in two languages, "
     "use the first one.\n"
     "- `name`, `description` and category names: in {language}. Translate if the menu uses another "
@@ -114,6 +116,8 @@ class _Reader:
         self.client = AsyncOpenAI(api_key=api_key, timeout=CALL_TIMEOUT_SECONDS, max_retries=1)
         self.model = os.getenv("OCR_MODEL", "").strip() or DEFAULT_MODEL
         self.fallback = os.getenv("OCR_FALLBACK_MODEL", "").strip() or DEFAULT_FALLBACK_MODEL
+        # How long the main model thinks ("low" is faster). Unset keeps the model's default.
+        self.effort = os.getenv("OCR_REASONING_EFFORT", "").strip()
         self.slots = asyncio.Semaphore(MAX_CONCURRENT_CALLS)
         self.answered: Counter[str] = Counter()  # successful calls per model
 
@@ -138,8 +142,11 @@ class _Reader:
                 return await self._call(self.fallback, messages, schema)
 
     async def _call(self, model: str, messages: list[dict[str, Any]], schema: type[_T]) -> _T:
+        extra: dict[str, Any] = {}
+        if self.effort and model == self.model:
+            extra["reasoning_effort"] = self.effort
         completion = await self.client.beta.chat.completions.parse(
-            model=model, messages=messages, response_format=schema
+            model=model, messages=messages, response_format=schema, **extra
         )
         parsed = completion.choices[0].message.parsed
         if parsed is None:
@@ -169,34 +176,77 @@ def _flat(page: ScanPage) -> list[_Item]:
 
 
 def _pair(first: list[_Item], second: list[_Item]) -> list[_Item]:
-    """Match the two reads dish by dish. Dishes only one read saw are kept and marked."""
-    free = list(second)
-    unmatched: list[_Item] = []
+    """Match the two reads dish by dish, keeping the order of the page.
 
-    def take(item: _Item, ratio_needed: float) -> bool:
-        name = _norm(item.data.original_name)
+    A dish only one read saw is kept, marked, and placed where that read saw it."""
+    partner: dict[int, int] = {}  # index in `second` -> index in `first`
+    names = [_norm(item.data.original_name) for item in second]
+
+    def similarity(i: int, j: int) -> float:
+        return SequenceMatcher(None, _norm(first[i].data.original_name), names[j]).ratio()
+
+    def take(i: int, ratio_needed: float) -> None:
         best, best_score = None, (0.0, False)
-        for candidate in free:
-            ratio = SequenceMatcher(None, name, _norm(candidate.data.original_name)).ratio()
-            score = (ratio, _price(candidate.data.price) == _price(item.data.price))
-            if ratio >= ratio_needed and score > best_score:
-                best, best_score = candidate, score
-        if best is None:
-            return False
-        free.remove(best)
-        item.other = best.data
-        return True
+        for j, candidate in enumerate(second):
+            if j in partner:
+                continue
+            score = (similarity(i, j), _price(candidate.data.price) == _price(first[i].data.price))
+            if score[0] >= ratio_needed and score > best_score:
+                best, best_score = j, score
+        if best is not None:
+            partner[best] = i
+            first[i].other = second[best].data
 
-    for item in first:  # exact names first, so a near-miss cannot steal another dish's partner
-        if not take(item, 1.0):
-            unmatched.append(item)
-    for item in unmatched:
-        take(item, NAME_MATCH_RATIO)
+    for i in range(len(first)):  # exact names first, so a near-miss cannot steal another's partner
+        take(i, 1.0)
+    for i, item in enumerate(first):
+        if item.other is None:
+            take(i, NAME_MATCH_RATIO)
 
-    merged = list(first)
-    for extra in free:
-        same = [i for i, item in enumerate(merged) if _norm(item.category) == _norm(extra.category)]
-        merged.insert(same[-1] + 1 if same else len(merged), extra)
+    # A name misread badly enough to miss the match above still sits on the same line: after the
+    # same dish, with the same price. Show it once; it stays marked whatever the third read says.
+    def slot_of_second(j: int) -> int:
+        return next((partner[k] for k in range(j - 1, -1, -1) if k in partner), -1)
+
+    slots = {j: slot_of_second(j) for j in range(len(second)) if j not in partner}
+    slot = -1
+    for i, item in enumerate(first):
+        if item.other is not None:
+            slot = i
+            continue
+        price = _price(item.data.price)
+        for j, its_slot in slots.items():
+            if (
+                j not in partner
+                and its_slot == slot
+                and price is not None
+                and _price(second[j].data.price) == price
+                and similarity(i, j) >= SAME_LINE_RATIO
+            ):
+                partner[j] = i
+                item.other = second[j].data
+                item.flags.append("name_unclear")
+                break
+
+    # The reads may name a section differently; a dish seen once joins the first read's name for it.
+    votes: dict[str, Counter[str]] = {}
+    for j, i in partner.items():
+        votes.setdefault(_norm(second[j].category), Counter())[first[i].category] += 1
+    after: dict[int, list[_Item]] = {}  # extra dishes, by the `first` index they follow
+    anchor = -1
+    for j, item in enumerate(second):
+        if j in partner:
+            anchor = partner[j]
+            continue
+        section = votes.get(_norm(item.category))
+        if section:
+            item.category = section.most_common(1)[0][0]
+        after.setdefault(anchor, []).append(item)
+
+    merged = list(after.get(-1, []))
+    for i, item in enumerate(first):
+        merged.append(item)
+        merged.extend(after.get(i, []))
     return merged
 
 
@@ -214,7 +264,7 @@ def _disputes(item: _Item) -> set[str]:
 def _settle(item: _Item, disputed: set[str], answer: RecheckItem | None) -> None:
     """Apply the third read: it can side with one of the first two, otherwise the flag stays."""
     if answer is None or not answer.found:
-        item.flags.extend(sorted(disputed))
+        item.flags.extend(sorted(disputed - set(item.flags)))
         return
     price = _price(answer.price)
     if "single_read" in disputed:
@@ -226,7 +276,7 @@ def _settle(item: _Item, disputed: set[str], answer: RecheckItem | None) -> None
         seen = _norm(answer.original_name)
         if seen == _norm(item.other.original_name):
             item.data = item.other.model_copy(update={"price": item.data.price})
-        elif seen != _norm(item.data.original_name):
+        elif seen != _norm(item.data.original_name) and "name_unclear" not in item.flags:
             item.flags.append("name_unclear")
     if "price_unclear" in disputed:
         if price is not None and price in (_price(item.data.price), _price(item.other.price)):
