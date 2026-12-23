@@ -34,13 +34,15 @@ class _FakeOpenAI:
 
     script: dict[str, list[Any]] = {}
     calls: list[tuple[str, str]] = []
+    efforts: list[tuple[str, str | None]] = []
 
     def __init__(self, **_k: Any) -> None:
         self.beta = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(parse=self._parse)))
 
-    async def _parse(self, *, model: str, messages: list[dict[str, Any]], response_format: type) -> Any:
+    async def _parse(self, *, model: str, messages: list[dict[str, Any]], response_format: type, **extra: Any) -> Any:
         url = messages[1]["content"][1]["image_url"]["url"]
         type(self).calls.append((model, response_format.__name__))
+        type(self).efforts.append((model, extra.get("reasoning_effort")))
         answer = type(self).script[url].pop(0)
         if isinstance(answer, Exception):
             raise answer
@@ -49,7 +51,7 @@ class _FakeOpenAI:
 
 @pytest.fixture
 def gpt(monkeypatch: pytest.MonkeyPatch) -> type[_FakeOpenAI]:
-    _FakeOpenAI.script, _FakeOpenAI.calls = {}, []
+    _FakeOpenAI.script, _FakeOpenAI.calls, _FakeOpenAI.efforts = {}, [], []
     monkeypatch.setenv("OPENAI_API_KEY", "test-key")
     monkeypatch.delenv("OCR_MODEL", raising=False)
     monkeypatch.delenv("OCR_FALLBACK_MODEL", raising=False)
@@ -165,3 +167,44 @@ def test_scan_writes_a_summary_to_the_server_log(gpt, caplog) -> None:
     assert "reads differ on 1 of 1 dishes" in caplog.text
     assert "pages=1 failed=[] unclear=[] dishes=1 flagged=1 flags={'price_unclear': 1}" in caplog.text
     assert "calls={'gpt-6.2-sol': 3}" in caplog.text
+
+
+def sections(*parts: tuple[str, list[tuple[str, float]]]) -> ScanPage:
+    return ScanPage.model_validate(
+        {
+            "categories": [
+                {"name": name, "items": [{"original_name": n, "name": n, "price": p} for n, p in items]}
+                for name, items in parts
+            ]
+        }
+    )
+
+
+def test_a_dish_seen_once_stays_in_its_place_and_section(gpt) -> None:
+    first = sections(("Breakfast", [("Hummus", 25), ("Labneh", 15)]), ("Meat", [("Kebab", 40)]))
+    second = sections(("Breakfasts", [("Hummus", 25), ("Omelette", 20), ("Labneh", 15)]), ("Meat", [("Kebab", 40)]))
+    gpt.script = {"a": [first, second, recheck((False, "", None))]}
+    menu = scan("a")
+    assert [(c["name"], [i["name"] for i in c["items"]]) for c in menu["categories"]] == [
+        ("Breakfast", ["Hummus", "Omelette", "Labneh"]),
+        ("Meat", ["Kebab"]),
+    ]
+
+
+def test_a_badly_misread_name_is_one_marked_line_not_two_dishes(gpt) -> None:
+    first = page(("Hummus", 25), ("Mulukhiyah", 15), ("Soup", 15))
+    second = page(("Hummus", 25), ("Molokhia", 15), ("Soup", 15))
+    gpt.script = {"a": [first, second, recheck((True, "Molokhia", 15))]}
+    assert dishes(scan("a")) == [
+        ("Hummus", 25, []),
+        ("Molokhia", 15, ["name_unclear"]),
+        ("Soup", 15, []),
+    ]
+
+
+def test_reasoning_effort_is_sent_only_to_the_main_model(gpt, monkeypatch) -> None:
+    monkeypatch.setenv("OCR_REASONING_EFFORT", "low")
+    read = page(("Soup", 20))
+    gpt.script = {"a": [RuntimeError("bad"), read, RuntimeError("bad"), read]}
+    scan("a")
+    assert sorted(gpt.efforts) == [("gpt-4o", None), ("gpt-4o", None), ("gpt-6.2-sol", "low"), ("gpt-6.2-sol", "low")]

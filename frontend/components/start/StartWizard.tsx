@@ -507,7 +507,7 @@ export default function StartWizard({ draftId, initialIntent = "signup" }: { dra
         {step === 2 && (
           <div className="space-y-4">
             {parsing || draft?.status === "uploaded" ? (
-              <ChefLoader messages={t.scanMessages} />
+              <ChefLoader messages={t.scanMessages} pages={draft?.image_urls.length} startedAt={draft?.parse_started_at} />
             ) : (
               <>
                 <h1 className="text-lg font-semibold text-espresso">{t.scanTitle}</h1>
