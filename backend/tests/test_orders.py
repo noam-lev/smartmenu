@@ -255,3 +255,18 @@ def test_yesterdays_orders_leave_the_live_screen(client, fake_db):
 ])
 def test_the_working_day_turns_at_four(now, start):
     assert day_start({}, datetime.fromisoformat(now)).isoformat() == start
+
+
+def test_blocking_can_erase_everything_that_phone_sent(client):
+    troll, guest = str(uuid.uuid4()), str(uuid.uuid4())
+    for device, name in ((troll, "Troll"), (troll, "Troll"), (guest, "Dana")):
+        post(client, body(channel="named", name=name, device_id=device))
+    orders = client.get("/api/owner/alpha/orders", headers=owner()).json()["orders"]
+    target = next(o for o in orders if o["guest_label"] == "Troll")
+    url = f"/api/owner/alpha/orders/{target['id']}/block?delete_orders=true"
+    assert client.post(url, headers=owner(OWNER_B)).status_code == 403
+    assert client.post(url, headers=owner()).json() == {"status": "deleted"}
+    left = client.get("/api/owner/alpha/orders", headers=owner()).json()["orders"]
+    assert [o["guest_label"] for o in left] == ["Dana"]
+    res = post(client, body(channel="named", name="Troll", device_id=troll))
+    assert res.json()["detail"]["code"] == "blocked"
