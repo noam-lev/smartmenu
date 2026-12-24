@@ -14,12 +14,13 @@ type Props = {
   t: OrdersMessages;
   locale: Locale;
   busy: boolean;
+  canBlock?: boolean;
   onMove: (status: Exclude<OrderStatusValue, "new">) => void;
   onBlock: () => void;
   onPrint: () => void;
 };
 
-export default function OrderCard({ order, t, locale, busy, onMove, onBlock, onPrint }: Props) {
+export default function OrderCard({ order, t, locale, busy, canBlock = true, onMove, onBlock, onPrint }: Props) {
   const open = order.status === "new" || order.status === "in_progress";
   const created = new Date(order.created_at);
   const language = locale === "he" ? "he-IL" : "en-GB";
@@ -91,7 +92,7 @@ export default function OrderCard({ order, t, locale, busy, onMove, onBlock, onP
             {t.cancel}
           </button>
         ) : null}
-        {order.status === "new" && order.source !== "waiter" ? (
+        {canBlock && order.status === "new" && order.source !== "waiter" ? (
           <button type="button" disabled={busy} onClick={onBlock} className={`${button} text-zinc-500`}>
             {t.block}
           </button>

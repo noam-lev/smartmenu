@@ -33,7 +33,7 @@ export async function middleware(request: NextRequest) {
   if (!isWizardRoute(pathname)) {
     if (isLocaleCode(requestedLang)) {
       requestHeaders.set("x-tf-site-lang", requestedLang);
-    } else if (pathname.startsWith("/restaurants/") || isProtectedAdminRoute(pathname)) {
+    } else if (pathname.startsWith("/restaurants/") || pathname.endsWith("/waiter") || isProtectedAdminRoute(pathname)) {
       const saved = request.cookies.get(DINER_LANG_COOKIE)?.value;
       const guess = isLocaleCode(saved) ? saved : parseAcceptLanguage(request.headers.get("accept-language"))[0];
       if (guess) requestHeaders.set("x-tf-site-lang", guess);

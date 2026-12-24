@@ -129,6 +129,7 @@ async def get_current_user(
 
 
 _READ_ONLY_STATUSES = frozenset({"grace", "expired"})
+STAFF_ROLE = "staff"
 
 
 async def verify_restaurant_access(
@@ -138,6 +139,18 @@ async def verify_restaurant_access(
     accounts: AccountStore = Depends(get_accounts),
 ) -> RestaurantAccessContext:
     return await _verify_access(restaurant_slug, request, user_id, accounts, allow_locked=False)
+
+
+async def verify_staff_access(
+    restaurant_slug: str,
+    request: Request,
+    user_id: str = Depends(get_current_user),
+    accounts: AccountStore = Depends(get_accounts),
+) -> RestaurantAccessContext:
+    """Owners, the superadmin and waiters: the orders screen and staff orders only."""
+    return await _verify_access(
+        restaurant_slug, request, user_id, accounts, allow_locked=False, allow_staff=True
+    )
 
 
 async def verify_billing_access(
@@ -157,6 +170,7 @@ async def _verify_access(
     accounts: AccountStore,
     *,
     allow_locked: bool,
+    allow_staff: bool = False,
 ) -> RestaurantAccessContext:
     restaurant_id = await accounts.restaurant_id_by_slug(restaurant_slug)
     if not restaurant_id:
@@ -188,6 +202,13 @@ async def _verify_access(
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="You do not have access to this restaurant.",
+        )
+
+    # A waiter is a member too, but must never reach the owner's routes.
+    if membership.get("role") == STAFF_ROLE and not allow_staff:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the restaurant owner can do this.",
         )
 
     sub_status, sub_tier = (

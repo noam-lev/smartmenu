@@ -138,11 +138,28 @@ class _Auth:
         return SimpleNamespace(user=SimpleNamespace(id=user_id))
 
 
+class _AuthAdmin:
+    def __init__(self) -> None:
+        self.users: list[SimpleNamespace] = []
+
+    def list_users(self, page: int = 1, per_page: int = 200) -> list[SimpleNamespace]:
+        return self.users[(page - 1) * per_page : page * per_page]
+
+    def create_user(self, attrs: dict[str, Any]) -> SimpleNamespace:
+        user = SimpleNamespace(id=str(uuid.uuid4()), email=attrs["email"])
+        self.users.append(user)
+        return SimpleNamespace(user=user)
+
+    def get_user_by_id(self, user_id: str) -> SimpleNamespace:
+        return SimpleNamespace(user=next((u for u in self.users if u.id == user_id), None))
+
+
 class FakeSupabase:
     def __init__(self) -> None:
         self.tables: dict[str, list[dict[str, Any]]] = {}
         self.tokens: dict[str, str] = {}
         self.auth = _Auth(self)
+        self.auth.admin = _AuthAdmin()  # type: ignore[attr-defined]
         self.rpc_calls: list[tuple[str, Any]] = []
         self._ids = itertools.count(1)
 

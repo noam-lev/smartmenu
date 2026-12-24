@@ -109,3 +109,28 @@ export const saveOrderingSettings = (
   slug: string,
   body: { ordering: OrderingPreferences; tax: TaxPreferences; country: string },
 ) => call<OrderingSettingsView>(slug, "/ordering-settings", { method: "PUT", body: JSON.stringify(body) });
+
+export type StaffMember = { user_id: string; email: string | null };
+
+export type StaffContext = { can_order: boolean; table_count: number | null; role: string };
+
+export const fetchStaff = (slug: string) => call<{ staff: StaffMember[] }>(slug, "/staff").then((r) => r.staff);
+
+export const addStaff = (slug: string, email: string) =>
+  call<unknown>(slug, "/staff", { method: "POST", body: JSON.stringify({ email }) });
+
+export const removeStaff = (slug: string, userId: string) =>
+  call<void>(slug, `/staff/${userId}`, { method: "DELETE" });
+
+export const fetchStaffContext = (slug: string) => call<StaffContext>(slug, "/staff-context");
+
+export const createStaffOrder = (
+  slug: string,
+  body: {
+    lines: import("./ordersApi").OrderRequestLine[];
+    idempotency_key: string;
+    table_number?: number;
+    name?: string;
+    notes?: string;
+  },
+) => call<{ display_number: number; total: number }>(slug, "/staff-orders", { method: "POST", body: JSON.stringify(body) });
