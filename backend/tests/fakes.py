@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import copy
 import itertools
+import uuid
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
@@ -152,6 +153,10 @@ class FakeSupabase:
         """Stored procedures are not modelled except create_restaurant_for_owner (a
         simplified copy; the real one is tested in supabase/tests/rls.sql)."""
         self.rpc_calls.append((name, params))
+        if name == "create_order":
+            return SimpleNamespace(execute=lambda: _Result(self._create_order(**(params or {}))))
+        if name == "set_order_status":
+            return SimpleNamespace(execute=lambda: _Result(self._set_order_status(**(params or {}))))
         if name == "create_restaurant_for_owner":
             return SimpleNamespace(execute=lambda: _Result(self._create_restaurant(**(params or {}))))
         if name == "create_menu":
@@ -163,6 +168,39 @@ class FakeSupabase:
         if name == "set_default_menu":
             return SimpleNamespace(execute=lambda: _Result(self._set_default(**(params or {}))))
         return SimpleNamespace(execute=lambda: _Result(None))
+
+    # Simplified copies of 20260624120000_orders_functions.sql.
+    def _create_order(self, p_restaurant_id: str, p_order: dict[str, Any], p_lines: list[Any]) -> dict[str, Any]:
+        orders = [o for o in self.tables.get("orders", []) if o.get("restaurant_id") == p_restaurant_id]
+        row = next((o for o in orders if o.get("idempotency_key") == p_order["idempotency_key"]), None)
+        duplicate = row is not None
+        if row is None:
+            number = len(orders) + 1
+            now = datetime.now(UTC).isoformat()
+            row = self.add(
+                "orders", id=str(uuid.uuid4()), restaurant_id=p_restaurant_id, display_number=number,
+                public_token=str(uuid.uuid4()), created_at=now, updated_at=now, **copy.deepcopy(p_order),
+            )
+            for line in p_lines:
+                self.add("order_lines", id=self.new_id("order_lines"), order_id=row["id"], **copy.deepcopy(line))
+        return {**{k: row[k] for k in ("id", "display_number", "public_token", "status", "total")},
+                "duplicate": duplicate}
+
+    def _set_order_status(self, p_restaurant_id: str, p_order_id: str, p_status: str, p_actor: str) -> None:
+        row = next(
+            (o for o in self.tables.get("orders", [])
+             if o["id"] == p_order_id and o["restaurant_id"] == p_restaurant_id),
+            None,
+        )
+        if row is None:
+            raise RpcError("order_not_found")
+        allowed = {"new": {"in_progress", "completed", "cancelled"}, "in_progress": {"completed", "cancelled"},
+                   "completed": {"in_progress"}}
+        if row["status"] != p_status:
+            if p_status not in allowed.get(row["status"], set()):
+                raise RpcError("bad_transition")
+            row["status"] = p_status
+            row["updated_at"] = datetime.now(UTC).isoformat()
 
     # Simplified copies of the SQL functions in 20260616120000_multi_menu_functions.sql
     # (the real ones are tested in supabase/tests/rls.sql).

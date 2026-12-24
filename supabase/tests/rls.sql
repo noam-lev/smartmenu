@@ -632,3 +632,51 @@ begin
     select id, 'completed' from orders$q$, 'member insert order_events');
 end $$;
 reset role;
+
+-- order functions ------------------------------------------------------------
+do $$
+declare r jsonb; again jsonb; oid uuid; caught text;
+  rid uuid := '10000000-0000-0000-0000-0000000000f1';
+  o jsonb := '{"source":"table","table_number":"3","subtotal":"10","total":"10","currency":"ILS","idempotency_key":"fn-1"}';
+  l jsonb := '[{"menu_item_id":"40000000-0000-0000-0000-00000000000a","quantity":"1","unit_price":"10","line_total":"10","name_snapshot":"i"}]';
+  mid uuid; cid uuid; iid uuid; other uuid;
+begin
+  insert into restaurants (id, name, slug) values (rid, 'Orders', 'orders-fn');
+  insert into menus (restaurant_id, name) values (rid, 'm') returning id into mid;
+  insert into categories (menu_id, name) values (mid, 'c') returning id into cid;
+  insert into menu_items (restaurant_id, menu_id, category_id, name, base_price)
+    values (rid, mid, cid, 'i', 10) returning id into iid;
+  l := jsonb_set(l, '{0,menu_item_id}', to_jsonb(iid));
+  insert into restaurants (name, slug) values ('Other', 'orders-fn-2');
+  insert into menus (restaurant_id, name) select id, 'm' from restaurants where slug = 'orders-fn-2' returning id into mid;
+  insert into categories (menu_id, name) values (mid, 'c') returning id into cid;
+  insert into menu_items (restaurant_id, menu_id, category_id, name, base_price)
+    select id, mid, cid, 'x', 1 from restaurants where slug = 'orders-fn-2' returning id into other;
+  r := create_order(rid, o, l);
+  again := create_order(rid, o, l);
+  oid := (r->>'id')::uuid;
+  if (r->>'display_number')::int < 1 or (again->>'id')::uuid <> oid or not (again->>'duplicate')::boolean then
+    raise exception 'create_order / idempotency: % %', r, again;
+  end if;
+  if (select count(*) from order_lines where order_id = oid) <> 1 then raise exception 'lines not written'; end if;
+
+  -- another restaurant's dish: refused, nothing left behind
+  begin
+    perform create_order(rid, o || '{"idempotency_key":"fn-2"}', jsonb_set(l, '{0,menu_item_id}', to_jsonb(other)));
+  exception when others then get stacked diagnostics caught = message_text; end;
+  if caught is distinct from 'item_unavailable' or exists (select 1 from orders where idempotency_key = 'fn-2') then
+    raise exception 'foreign item accepted: %', caught;
+  end if;
+
+  perform set_order_status(rid, oid, 'in_progress', null);
+  perform set_order_status(rid, oid, 'completed', null);
+  if (select completed_at from orders where id = oid) is null then raise exception 'completed_at unset'; end if;
+  caught := null;
+  begin perform set_order_status(rid, oid, 'cancelled', null);
+  exception when others then get stacked diagnostics caught = message_text; end;
+  if caught is distinct from 'bad_transition' then raise exception 'expected bad_transition, got %', caught; end if;
+  caught := null;
+  begin perform set_order_status((select id from restaurants where slug = 'orders-fn-2'), oid, 'in_progress', null);
+  exception when others then get stacked diagnostics caught = message_text; end;
+  if caught is distinct from 'order_not_found' then raise exception 'cross-tenant status change: %', caught; end if;
+end $$;

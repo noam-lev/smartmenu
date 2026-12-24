@@ -317,6 +317,29 @@ class MenuReadStore(Store):
             menus=menus,
         )
 
+    async def orderable_menu_ids(self, slug: str, now: datetime | None = None) -> set[str]:
+        """Menus a diner may order from at this moment (what the menu page offers as open)."""
+        selection = await self._run(self._fetch_selection_sync, slug, True)
+        if selection is None:
+            return set()
+        now_utc = now or datetime.now(timezone.utc)
+        infos = selection.infos()
+        if not plan_meets_feature(selection.plan_tier, "multi_menu"):
+            default = default_menu(infos)
+            infos = [m for m in infos if default is not None and m.id == default.id]
+        active = resolve_active_menu(infos, now_utc, selection.timezone)
+        if active is None:
+            return set()
+        return {active.id} | {m.id for m in switchable_menus(infos, now_utc, selection.timezone)}
+
+    async def menu_ids(self, restaurant_id: str) -> set[str]:
+        """Every menu of a restaurant, hidden and off-hours ones included (staff orders)."""
+        def call() -> set[str]:
+            rows = self._client.table("menus").select("id").eq("restaurant_id", restaurant_id).execute().data
+            return {str(r["id"]) for r in rows or []}
+
+        return await self._run(call)
+
     async def diagnose_not_found_reason(self, slug: str) -> str:
         return await self._run(self._diagnose_menu_not_found_reason_sync, slug)
 

@@ -169,3 +169,41 @@ def test_create_restaurant_rpc_and_slug_taken(client) -> None:
     assert sub.data[0]["status"] == "trialing"
     with pytest.raises(SlugTaken):
         asyncio.run(store.create_restaurant(None, spec, enforce_limit=False))
+
+
+# --- orders: real column names, RPC signatures and grants ------------------------------
+
+
+def test_order_round_trip_through_postgrest(client, seeded: Seeded) -> None:
+    from core.order_pricing import RequestedLine
+    from db.stores.menu_read import MenuReadStore
+    from db.stores.modifiers import ModifierStore
+    from db.stores.orders import OrderStore
+    from services.order_service import place_order
+
+    store = OrderStore(client)
+    menus = MenuReadStore(client, ModifierStore(client))
+
+    async def flow() -> None:
+        restaurant = await store.restaurant(seeded.slug)
+        assert restaurant is not None
+        key = str(uuid.uuid4())
+        order = {"source": "table", "table_number": 2, "status": "new", "idempotency_key": key}
+        placed = await place_order(
+            store=store, menus=menus, restaurant=restaurant,
+            lines=[RequestedLine(seeded.item_a, 2), RequestedLine(seeded.item_b, 1)], order=order,
+        )
+        assert float(placed["total"]) == 90 and placed["duplicate"] is False
+        assert (await store.by_idempotency_key(seeded.restaurant_id, key))["id"] == placed["id"]
+        assert await store.count(seeded.restaurant_id, minutes=10, statuses=["new"]) == 1
+        assert (await store.by_public_token(placed["public_token"]))["status"] == "new"
+        await store.set_status(seeded.restaurant_id, placed["id"], "in_progress", None)
+        listed = await store.list_active(seeded.restaurant_id)
+        assert listed[0]["status"] == "in_progress" and len(listed[0]["lines"]) == 2
+        await store.set_status(seeded.restaurant_id, placed["id"], "completed", None)
+        assert len(await store.history(seeded.restaurant_id)) == 1
+        await store.block(seeded.restaurant_id, "hash", "device")
+        assert await store.is_blocked(seeded.restaurant_id, "x", "device")
+        await store.unblock_all(seeded.restaurant_id)
+
+    asyncio.run(flow())
