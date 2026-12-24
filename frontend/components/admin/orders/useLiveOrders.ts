@@ -53,7 +53,11 @@ export function useLiveOrders(slug: string) {
   const refresh = useCallback(async () => {
     try {
       const next = await fetchOrders(slug);
-      const waiting = next.orders.filter((o) => o.status === "new").map((o) => o.id);
+      // New orders and table calls both ring.
+      const waiting = [
+        ...next.orders.filter((o) => o.status === "new").map((o) => o.id),
+        ...(next.calls ?? []).map((c) => c.id),
+      ];
       const audio = soundRef.current ? audioContext() : null;
       if (seen.current && audio && waiting.some((id) => !seen.current!.has(id))) beep(audio);
       seen.current = new Set([...(seen.current ?? []), ...waiting]);

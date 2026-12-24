@@ -27,6 +27,7 @@ from db.stores.menu_read import MenuReadStore
 from db.stores.modifiers import ModifierStore
 from db.stores.orders import OrderStore
 from db.stores.platform_flags import PlatformFlagsStore
+from db.stores.service_calls import ServiceCallStore
 from services import human_pass
 from services.order_service import (
     MAX_WAITING_PER_RESTAURANT,
@@ -45,6 +46,10 @@ owner_router = APIRouter(tags=["owner"])
 
 def get_orders(client: Client = Depends(get_supabase_client)) -> OrderStore:
     return OrderStore(client)
+
+
+def get_service_calls(client: Client = Depends(get_supabase_client)) -> ServiceCallStore:
+    return ServiceCallStore(client)
 
 
 def get_menu_reader(client: Client = Depends(get_supabase_client)) -> MenuReadStore:
@@ -230,6 +235,7 @@ async def list_orders(
     scope: Literal["active", "history"] = "active",
     access: RestaurantAccessContext = Depends(verify_staff_access),
     store: OrderStore = Depends(get_orders),
+    service_calls: ServiceCallStore = Depends(get_service_calls),
 ) -> dict[str, Any]:
     restaurant_id = access["restaurant_id"]
     today = day_start(await store.settings(restaurant_id))
@@ -239,7 +245,13 @@ async def list_orders(
     else:
         orders = await store.list_active(restaurant_id, today)
         busy = sum(1 for o in orders if o["status"] == "new") >= MAX_WAITING_PER_RESTAURANT
+    try:
+        calls = await service_calls.open_calls(restaurant_id) if scope == "active" else []
+    except APIError:  # the service_calls migration has not run yet: orders still work
+        logger.warning("could not read service calls", exc_info=True)
+        calls = []
     return {
+        "calls": calls,
         "orders": orders,
         "busy": busy,  # diners are being turned away until orders are accepted
         "server_time": datetime.now(timezone.utc).isoformat(),

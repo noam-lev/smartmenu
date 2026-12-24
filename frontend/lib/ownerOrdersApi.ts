@@ -35,7 +35,14 @@ export type RestaurantOrder = {
   lines: OrderLine[];
 };
 
-export type OrdersSnapshot = { orders: RestaurantOrder[]; busy: boolean; server_time: string };
+export type ServiceCall = { id: string; table_number: number; kind: "waiter" | "bill"; created_at: string };
+
+export type OrdersSnapshot = {
+  calls?: ServiceCall[];
+  orders: RestaurantOrder[];
+  busy: boolean;
+  server_time: string;
+};
 
 export type OrderingPreferences = {
   channels: { table: boolean; named: boolean; waiter: boolean };
@@ -84,6 +91,9 @@ export const fetchOrders = (slug: string, scope: "active" | "history" = "active"
 
 export const setOrderStatus = (slug: string, id: string, status: Exclude<OrderStatusValue, "new">) =>
   call<unknown>(slug, `/orders/${id}`, { method: "PATCH", body: JSON.stringify({ status }) });
+
+export const markCallHandled = (slug: string, id: string) =>
+  call<void>(slug, `/service-calls/${id}`, { method: "PATCH" });
 
 export const blockOrderSender = (slug: string, id: string, deleteOrders = false) =>
   call<unknown>(slug, `/orders/${id}/block${deleteOrders ? "?delete_orders=true" : ""}`, { method: "POST" });
