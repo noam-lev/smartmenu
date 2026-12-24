@@ -1,4 +1,4 @@
-import { TenantAdminPage } from "../../tenant-admin-page";
+import { TenantAdminPage } from "../../../tenant-admin-page";
 
 type AdminSlugPageProps = {
   params: Promise<{

@@ -189,7 +189,7 @@ def test_compose_points_payable_steps_at_the_billing_page():
 
     for step in ("d23", "d28", "ended"):
         mail = compose(step, "Rosa", "en", "https://tafrito.com", "hi@tafrito.com", "rosa")
-        assert "https://tafrito.com/rosa/admin/billing" in mail.html
+        assert "https://tafrito.com/restaurants/rosa/admin/billing" in mail.html
         assert "mailto:" not in mail.html
     offline = compose("offline", "Rosa", "en", "https://tafrito.com", "hi@tafrito.com", "rosa")
     assert "mailto:hi@tafrito.com" in offline.html

@@ -6,7 +6,7 @@ import { resolveWizardLang } from "./lib/resolveLang";
 import { createServerClientWithRequest } from "./utils/supabase/server";
 
 function isProtectedAdminRoute(pathname: string): boolean {
-  return /^\/[^/]+\/admin(?:\/.*)?$/.test(pathname);
+  return /^\/restaurants\/[^/]+\/admin(?:\/.*)?$/.test(pathname);
 }
 
 function isWizardRoute(pathname: string): boolean {
@@ -33,7 +33,7 @@ export async function middleware(request: NextRequest) {
   if (!isWizardRoute(pathname)) {
     if (isLocaleCode(requestedLang)) {
       requestHeaders.set("x-tf-site-lang", requestedLang);
-    } else if (pathname.startsWith("/restaurants/") || pathname.endsWith("/waiter") || isProtectedAdminRoute(pathname)) {
+    } else if (pathname.startsWith("/restaurants/")) {
       const saved = request.cookies.get(DINER_LANG_COOKIE)?.value;
       const guess = isLocaleCode(saved) ? saved : parseAcceptLanguage(request.headers.get("accept-language"))[0];
       if (guess) requestHeaders.set("x-tf-site-lang", guess);

@@ -1,4 +1,4 @@
-import QrCodesPage from "../../../../../components/admin/qr/QrCodesPage";
+import QrCodesPage from "../../../../../../components/admin/qr/QrCodesPage";
 
 type AdminQrCodesPageProps = {
   params: Promise<{

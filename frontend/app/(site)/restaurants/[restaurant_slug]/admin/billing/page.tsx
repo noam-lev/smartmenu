@@ -1,4 +1,4 @@
-import BillingPage from "../../../../../components/admin/billing/BillingPage";
+import BillingPage from "../../../../../../components/admin/billing/BillingPage";
 
 type Props = { params: Promise<{ restaurant_slug: string }> };
 

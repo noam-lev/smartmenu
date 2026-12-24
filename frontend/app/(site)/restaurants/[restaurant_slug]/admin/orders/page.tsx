@@ -1,4 +1,4 @@
-import OrdersPage from "../../../../../components/admin/orders/OrdersPage";
+import OrdersPage from "../../../../../../components/admin/orders/OrdersPage";
 
 type Props = { params: Promise<{ restaurant_slug: string }> };
 

@@ -1488,7 +1488,7 @@ export default function LegacyAdminRoutePage() {
         <h1 className="text-lg font-bold text-zinc-900">Tenant Admin Route Required</h1>
         <p className="mt-2 text-sm text-zinc-600">
           Use
-          <span className="mx-1 rounded bg-zinc-100 px-1.5 py-0.5 font-mono">/{`{restaurant_slug}`}/admin</span>
+          <span className="mx-1 rounded bg-zinc-100 px-1.5 py-0.5 font-mono">/restaurants/{`{restaurant_slug}`}/admin</span>
           to open a restaurant admin panel.
         </p>
       </div>
