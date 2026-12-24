@@ -3,6 +3,7 @@
 import { useCallback, useState } from "react";
 import { Volume2, VolumeX } from "lucide-react";
 
+import BlockDialog from "./BlockDialog";
 import OrderCard from "./OrderCard";
 import OrderTicket from "./OrderTicket";
 import { useLiveOrders } from "./useLiveOrders";
@@ -17,6 +18,7 @@ export default function LiveOrders({ slug, t, locale, rtl, canBlock = true }: Pr
   const { snapshot, error, stale, sound, soundBlocked, toggleSound, refresh } = useLiveOrders(slug);
   const { confirm } = useDialogs();
   const [movingId, setMovingId] = useState<string | null>(null);
+  const [blocking, setBlocking] = useState<RestaurantOrder | null>(null);
   const [printing, setPrinting] = useState<RestaurantOrder | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const donePrinting = useCallback(() => setPrinting(null), []);
@@ -53,10 +55,7 @@ export default function LiveOrders({ slug, t, locale, rtl, canBlock = true }: Pr
         if (status === "cancelled" && !(await confirm({ title: t.cancel, message: fill(t.cancelConfirm, order.display_number), variant: "danger" }))) return;
         await act(order, () => setOrderStatus(slug, order.id, status));
       }}
-      onBlock={async () => {
-        if (!(await confirm({ title: t.block, message: t.blockConfirm, variant: "danger" }))) return;
-        await act(order, () => blockOrderSender(slug, order.id));
-      }}
+      onBlock={() => setBlocking(order)}
     />
   );
 
@@ -102,6 +101,17 @@ export default function LiveOrders({ slug, t, locale, rtl, canBlock = true }: Pr
           </summary>
           <div className="mt-2 grid gap-3 md:grid-cols-3">{done.map(card)}</div>
         </details>
+      ) : null}
+      {blocking ? (
+        <BlockDialog
+          t={t}
+          onClose={() => setBlocking(null)}
+          onChoose={(deleteOrders) => {
+            const order = blocking;
+            setBlocking(null);
+            void act(order, () => blockOrderSender(slug, order.id, deleteOrders));
+          }}
+        />
       ) : null}
       {printing ? <OrderTicket order={printing} t={t} rtl={rtl} onDone={donePrinting} /> : null}
     </div>

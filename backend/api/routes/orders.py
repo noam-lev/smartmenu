@@ -273,21 +273,30 @@ async def update_order_status(
 @owner_router.post("/{restaurant_slug}/orders/{order_id}/block")
 async def block_order_sender(
     order_id: uuid.UUID,
+    delete_orders: bool = False,
     access: RestaurantAccessContext = Depends(verify_restaurant_access),
     store: OrderStore = Depends(get_orders),
 ) -> dict[str, str]:
-    """Cancel a prank order and stop its sender from ordering here again."""
+    """Cancel a prank order and stop its sender from ordering here again.
+
+    With `delete_orders`, every order that phone ever sent here is erased instead.
+    """
     row = await store.get(access["restaurant_id"], str(order_id))
     if row is None:
         raise _refuse("not_found", "Order not found.", status.HTTP_404_NOT_FOUND)
-    await _move(store, access, str(order_id), "cancelled")
+    if not delete_orders:
+        await _move(store, access, str(order_id), "cancelled")
     # A table order comes from inside the restaurant, where everyone shares one address.
     await store.block(
         access["restaurant_id"],
         None if row.get("source") == "table" else row.get("client_ip_hash"),
         row.get("device_id"),
     )
-    return {"status": "cancelled"}
+    if not delete_orders:
+        return {"status": "cancelled"}
+    # By phone only: several diners may share the restaurant's address.
+    await store.delete_orders(access["restaurant_id"], str(order_id), row.get("device_id"))
+    return {"status": "deleted"}
 
 
 @owner_router.get("/{restaurant_slug}/order-blocks")

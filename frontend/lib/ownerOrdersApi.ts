@@ -85,8 +85,8 @@ export const fetchOrders = (slug: string, scope: "active" | "history" = "active"
 export const setOrderStatus = (slug: string, id: string, status: Exclude<OrderStatusValue, "new">) =>
   call<unknown>(slug, `/orders/${id}`, { method: "PATCH", body: JSON.stringify({ status }) });
 
-export const blockOrderSender = (slug: string, id: string) =>
-  call<unknown>(slug, `/orders/${id}/block`, { method: "POST" });
+export const blockOrderSender = (slug: string, id: string, deleteOrders = false) =>
+  call<unknown>(slug, `/orders/${id}/block${deleteOrders ? "?delete_orders=true" : ""}`, { method: "POST" });
 
 export type OrderBlock = {
   id: string;
