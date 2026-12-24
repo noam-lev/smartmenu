@@ -17,7 +17,14 @@ from api.dependencies import (
 )
 from api.routes.orders import get_orders
 from core.order_pricing import parse_tax_settings
-from core.ordering import MAX_TABLES, parse_ordering_settings, plan_allows_ordering
+from core.ordering import (
+    DEFAULT_REJECT_FROM,
+    MAX_REJECT_FROM,
+    MAX_TABLES,
+    MIN_REJECT_FROM,
+    parse_ordering_settings,
+    plan_allows_ordering,
+)
 from db.stores.accounts import AccountStore
 from db.stores.orders import OrderStore
 from db.stores.platform_flags import PlatformFlagsStore
@@ -35,7 +42,6 @@ class Channels(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     table: bool = False
-    general: bool = False
     named: bool = False
     waiter: bool = False
 
@@ -44,9 +50,11 @@ class OrderingBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     channels: Channels
+    tables: bool | None = None  # omitted: follows the table channel
     waiter_call: bool = False
     auto_accept: bool = False
     table_count: int | None = Field(default=None, ge=1, le=MAX_TABLES)
+    table_reject_from: int = Field(default=DEFAULT_REJECT_FROM, ge=MIN_REJECT_FROM, le=MAX_REJECT_FROM)
 
 
 class TaxBody(BaseModel):
@@ -97,10 +105,12 @@ async def _view(
             plan_tier or "free", sub_status, free_gets_pro=flags["free_gets_pro_ordering"]
         ),
         "ordering": {
-            "channels": {c: getattr(prefs, c) for c in ("table", "general", "named", "waiter")},
+            "channels": {c: getattr(prefs, c) for c in ("table", "named", "waiter")},
+            "tables": prefs.tables,
             "waiter_call": prefs.waiter_call,
             "auto_accept": prefs.auto_accept,
             "table_count": prefs.table_count,
+            "table_reject_from": prefs.table_reject_from,
         },
         "tax": {"mode": tax.mode, "rate": float(tax.rate), "label": tax.label},
         "country": str(settings.get("country") or ""),

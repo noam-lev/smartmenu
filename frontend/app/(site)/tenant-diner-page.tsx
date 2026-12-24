@@ -39,7 +39,7 @@ import {
 } from "../../utils/i18n";
 import { menuPath } from "@/lib/menuPath";
 import { dinerChannel, parseTableNumber } from "@/lib/ordering";
-import { rememberOrder, rememberedOrder, type PlacedOrder } from "@/lib/ordersApi";
+import { rememberOrder, rememberedOrders, type PlacedOrder, forgetOrder } from "@/lib/ordersApi";
 
 type DinerPageProps = {
   restaurantSlug?: string;
@@ -119,14 +119,13 @@ export function TenantDinerPage({
   const orderChannel = dinerChannel(menuPayload?.ordering, tableNumber);
   const canOrder = orderChannel !== null;
 
-  // The order being followed; undefined = not read from this phone's storage yet.
-  const [placedToken, setPlacedToken] = useState<string | null | undefined>(undefined);
-  const trackedOrder =
-    placedToken !== undefined ? placedToken : hasMounted ? rememberedOrder(restaurantSlug) : null;
-  const forgetOrder = useCallback(() => {
-    rememberOrder(restaurantSlug, null);
-    setPlacedToken(null);
-  }, [restaurantSlug]);
+  // The orders being followed; undefined = not read from this phone's storage yet.
+  const [placedTokens, setPlacedTokens] = useState<string[] | undefined>(undefined);
+  const trackedOrders = placedTokens ?? (hasMounted ? rememberedOrders(restaurantSlug) : []);
+  const dismissOrder = useCallback(
+    (token: string) => setPlacedTokens(forgetOrder(restaurantSlug, token)),
+    [restaurantSlug],
+  );
 
   // One cart per menu: a diner who moves to another menu keeps each cart apart.
   const cartScope = menuPayload ? cartKey(restaurantSlug, menuPayload.menu.id) : restaurantSlug;
@@ -363,8 +362,7 @@ export function TenantDinerPage({
   };
 
   const handlePlaced = (order: PlacedOrder) => {
-    rememberOrder(restaurantSlug, order.order_token);
-    setPlacedToken(order.order_token);
+    setPlacedTokens(rememberOrder(restaurantSlug, order.order_token));
     clearCart(cartScope);
     closeCartSheet();
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -477,9 +475,9 @@ export function TenantDinerPage({
           <CallStaffBar slug={restaurantSlug} tableNumber={tableNumber} locale={locale} />
         ) : null}
 
-        {trackedOrder ? (
-          <OrderStatusBanner key={trackedOrder} token={trackedOrder} locale={locale} onClose={forgetOrder} />
-        ) : null}
+        {trackedOrders.map((token) => (
+          <OrderStatusBanner key={token} token={token} locale={locale} onClose={dismissOrder} />
+        ))}
 
         <nav className="sticky top-0 z-20 border-b border-zinc-200 bg-white/95 px-3 py-2 backdrop-blur">
           <div className="flex gap-2 overflow-x-auto pb-1">

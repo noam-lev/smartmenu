@@ -32,6 +32,14 @@ export default function PlanLimitsCard() {
       .catch((e: Error) => setStatus(e.message));
   }, []);
 
+  // "Saved" leaves on its own; errors stay.
+  const saved = t("limits.saved");
+  useEffect(() => {
+    if (status !== saved) return;
+    const id = setTimeout(() => setStatus(null), 4000);
+    return () => clearTimeout(id);
+  }, [status, saved]);
+
   async function save() {
     if (!data) return;
     const body: Record<string, Record<string, number>> = {};
@@ -43,6 +51,7 @@ export default function PlanLimitsCard() {
         }
       }
     }
+    setStatus(null);
     try {
       load(await savePlanLimits(body));
       setStatus(t("limits.saved"));

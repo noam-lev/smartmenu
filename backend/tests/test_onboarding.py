@@ -22,13 +22,13 @@ def stubs(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     state: dict[str, Any] = {"fail": False, "parses": 0}
     monkeypatch.setattr(ob, "upload_image", lambda data, folder, content_type: f"https://img/{folder}/{len(data)}")
 
-    async def fake_parse(urls: list[str], source_locale: str) -> SourceMenu:
+    async def fake_scan(urls: list[str], source_locale: str) -> dict[str, Any]:
         state["parses"] += 1
         if state["fail"]:
             raise RuntimeError("gpt down")
-        return MENU
+        return MENU.model_dump()
 
-    monkeypatch.setattr(ob, "parse_menu_source", fake_parse)
+    monkeypatch.setattr(ob, "scan_menu", fake_scan)
     return state
 
 
@@ -157,6 +157,23 @@ def test_paid_account_uses_its_plan_scans_per_day(client, stubs, fake_db) -> Non
         assert _parse_and_wait(client, draft_id, who=OWNER_A)["status"] == "parsed"
     r = _parse_and_wait(client, draft_id, who=OWNER_A)
     assert r.status_code == 429 and r.json()["detail"]["reason"] == "daily_parse_limit"
+    reset_cache()
+
+
+def test_paid_account_is_also_capped_per_30_days(client, stubs, fake_db) -> None:
+    from db.stores.plan_limits import reset_cache
+
+    reset_cache()
+    fake_db.add("subscriptions", id="sub-A", restaurant_id="rest-A", plan_tier="pro", status="active",
+                created_at="2026-01-01")
+    fake_db.add("platform_settings", key="plan_limits", value={"pro": {"max_scans_month": 1}})
+    st = client.get("/api/onboarding/status", headers=auth(OWNER_A)).json()
+    assert st["parse_limit"] == 1 and st["parse_limit_period"] == "month"
+    draft_id = _draft(client, who=OWNER_A, slug="second-place").json()["id"]
+    _upload(client, draft_id, who=OWNER_A)
+    assert _parse_and_wait(client, draft_id, who=OWNER_A)["status"] == "parsed"
+    r = _parse_and_wait(client, draft_id, who=OWNER_A)
+    assert r.status_code == 429 and r.json()["detail"]["reason"] == "monthly_parse_limit"
     reset_cache()
 
 
@@ -494,9 +511,9 @@ def test_parse_scans_in_the_chosen_language(client, monkeypatch) -> None:
 
     async def fake_parse(urls, source_locale):
         seen.append(source_locale)
-        return MENU
+        return MENU.model_dump()
 
-    monkeypatch.setattr(ob, "parse_menu_source", fake_parse)
+    monkeypatch.setattr(ob, "scan_menu", fake_parse)
     d = _draft(client, default_locale="ru").json()
     _upload(client, d["id"])
     done = _parse_and_wait(client, d["id"])
@@ -534,3 +551,66 @@ def test_published_draft_cannot_be_deleted(client) -> None:
     assert client.post(f"/api/onboarding/drafts/{draft_id}/publish", headers=auth(STRANGER)).status_code == 200
     r = client.delete(f"/api/onboarding/drafts/{draft_id}", headers=auth(STRANGER))
     assert r.status_code == 409 and r.json()["detail"]["reason"] == "draft_locked"
+
+
+@pytest.mark.parametrize("env,root", [("dev", "smartmenu-dev"), ("production", "smartmenu-prod")])
+def test_draft_uploads_go_to_the_environment_folder(client, fake_db, monkeypatch, env, root) -> None:
+    monkeypatch.setenv("ENVIRONMENT", env)
+    draft_id = _draft(client).json()["id"]
+    pages = _upload(client, draft_id).json()["image_urls"]
+    assert pages and all(u.startswith(f"https://img/{root}/drafts/{draft_id}/") for u in pages)
+    media = client.post(f"/api/onboarding/drafts/{draft_id}/media",
+                        files={"file": ("d.png", b"x", "image/png")}, headers=auth(STRANGER))
+    assert media.json()["url"].startswith(f"https://img/{root}/drafts/{draft_id}/media/")
+
+
+def test_scan_flags_survive_review_edits(client, monkeypatch) -> None:
+    async def fake_scan(urls, source_locale):
+        menu = MENU.model_dump()
+        menu["categories"][0]["items"][0] |= {"page": 1, "flags": ["price_unclear"]}
+        return {**menu, "failed_pages": [2]}
+
+    monkeypatch.setattr(ob, "scan_menu", fake_scan)
+    d = _draft(client).json()
+    _upload(client, d["id"])
+    menu = _parse_and_wait(client, d["id"])["parsed_menu"]
+    r = client.patch(f"/api/onboarding/drafts/{d['id']}", headers=auth(STRANGER), json={"parsed_menu": menu})
+    assert r.status_code == 200, r.text
+    saved = r.json()["parsed_menu"]
+    assert saved["failed_pages"] == [2]
+    assert saved["categories"][0]["items"][0]["flags"] == ["price_unclear"]
+
+
+def test_scan_with_no_dishes_is_refunded(client, fake_db, monkeypatch) -> None:
+    async def fake_scan(urls, source_locale):
+        raise ob.EmptyScanError("nothing")
+
+    monkeypatch.setattr(ob, "scan_menu", fake_scan)
+    d = _draft(client).json()
+    _upload(client, d["id"])
+    done = _parse_and_wait(client, d["id"])
+    assert done["status"] == "failed" and done["error"] == "parse_empty"
+    assert not [e for e in fake_db.tables.get("usage_events", []) if e["kind"] == "parse"]
+
+
+@pytest.mark.parametrize(
+    ("cap", "reason"),
+    [("PARSES_PER_IP_PER_DAY", "ip_parse_limit"), ("FAILED_SCANS_PER_ACCOUNT_PER_DAY", "daily_parse_limit")],
+)
+def test_empty_scans_are_free_of_the_plan_but_still_capped(client, fake_db, monkeypatch, cap, reason) -> None:
+    calls = []
+
+    async def fake_scan(urls, source_locale):
+        calls.append(urls)
+        raise ob.EmptyScanError("nothing")
+
+    monkeypatch.setattr(ob, "scan_menu", fake_scan)
+    monkeypatch.setattr(q, cap, 3)
+    draft_id = _draft(client).json()["id"]
+    _upload(client, draft_id)
+    for _ in range(3):  # more than the free plan's two scans
+        assert _parse_and_wait(client, draft_id)["error"] == "parse_empty"
+    r = _parse_and_wait(client, draft_id)
+    assert r.status_code == 429 and r.json()["detail"]["reason"] == reason
+    assert len(calls) == 3
+    assert client.get("/api/onboarding/status", headers=auth(STRANGER)).json()["parses_used"] == 0

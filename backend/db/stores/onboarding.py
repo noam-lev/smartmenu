@@ -350,12 +350,12 @@ class OnboardingStore(Store):
         count = getattr(resp, "count", None)
         return int(count) if count is not None else len(resp.data or [])
 
-    async def refund_usage(self, event_id: Any) -> None:
-        """A failed parse does not count against the quota."""
-        await self._run(self._refund_sync, event_id)
+    async def mark_scan_failed(self, event_id: Any) -> None:
+        """A failed scan leaves the plan quota but stays on record for the abuse caps."""
+        await self._run(self._mark_failed_sync, event_id)
 
-    def _refund_sync(self, event_id: Any) -> None:
-        self._client.table("usage_events").delete().eq("id", event_id).execute()
+    def _mark_failed_sync(self, event_id: Any) -> None:
+        self._client.table("usage_events").update({"kind": "parse_failed"}).eq("id", event_id).execute()
 
     async def paid_tier(self, user_id: str) -> str:
         """Highest tier among the user's owned restaurants with an active paid subscription, else "free"."""

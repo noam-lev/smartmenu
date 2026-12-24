@@ -52,6 +52,7 @@ import SocialLinksEditor from "../SocialLinksEditor";
 
 import OwnerDefaultLanguageSetting from "./OwnerDefaultLanguageSetting";
 import OwnerCurrencySetting from "./OwnerCurrencySetting";
+import OwnerTaxSetting from "./OwnerTaxSetting";
 import OwnerTranslateMissing from "./OwnerTranslateMissing";
 import { getSupportedLocalesFromSettings } from "../../lib/supportedLocales";
 
@@ -61,7 +62,7 @@ import { useLockBodyScroll } from "../../hooks/useLockBodyScroll";
 
 type OwnerDrawerSection = "menus" | "social-links" | "settings";
 
-type SettingsPanel = "default-language" | "currency" | "translate" | null;
+type SettingsPanel = "default-language" | "currency" | "translate" | "tax" | null;
 
 
 
@@ -408,6 +409,10 @@ export default function OwnerDrawer({
 
               />
 
+            ) : settingsPanel === "tax" ? (
+
+              <OwnerTaxSetting locale={locale} restaurantSlug={currentSlug} onSaved={onSettingsSaved} />
+
             ) : settingsPanel === "currency" ? (
 
               <OwnerCurrencySetting
@@ -444,6 +449,17 @@ export default function OwnerDrawer({
 
                   {getUiMessage("ownerSettingsCurrency", locale)}
 
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setSettingsPanel("tax")}
+                  className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-start text-sm font-medium text-zinc-800 hover:bg-zinc-100"
+                >
+                  <span className="flex h-5 w-5 shrink-0 items-center justify-center text-xs font-bold text-zinc-600">
+                    %
+                  </span>
+                  {ordersMessages(locale).taxTitle}
                 </button>
 
                 {onMenuChanged ? (

@@ -9,7 +9,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import (
     APIRouter,
@@ -46,9 +46,10 @@ from db.stores.onboarding import (
     slug_problem,
 )
 from models.schemas import SourceCategory, SourceItem, SourceMenu
-from services.ai_service import parse_menu_source, translate_source_menu
+from services.ai_service import translate_source_menu
+from services.menu_ocr import EmptyScanError, scan_menu
 from services.translation_quota import TranslationLimitError, account_kind, reserve_translation_units
-from services.image_service import upload_image
+from services.image_service import draft_folder, upload_image
 from services.pdf_service import PdfConversionError, pdf_to_jpeg_pages
 from services.signup_email import notify_signup
 
@@ -105,6 +106,11 @@ def _check_image_url(value: str | None) -> str | None:
     return value
 
 
+ScanFlag = Literal[
+    "price_missing", "price_unclear", "price_outlier", "name_unclear", "single_read", "duplicate"
+]
+
+
 class LocalizedText(BaseModel):
     name: str = Field(default="", max_length=300)
     description: str | None = Field(default=None, max_length=2000)
@@ -116,6 +122,9 @@ class DraftItem(BaseModel):
     base_price: float = Field(default=0, ge=0)
     image_url: str | None = None
     translations: dict[str, LocalizedText] = Field(default_factory=dict)
+    # Set by the scan: which photo the dish came from, and what the owner should check.
+    page: int | None = Field(default=None, ge=1)
+    flags: list[ScanFlag] = Field(default_factory=list)
     _image = field_validator("image_url")(_check_image_url)
 
 
@@ -130,6 +139,8 @@ class DraftMenu(BaseModel):
 
     categories: list[DraftCategory] = Field(default_factory=list)
     banner_image_url: str | None = None
+    failed_pages: list[int] = Field(default_factory=list)
+    unclear_pages: list[int] = Field(default_factory=list)
     _banner = field_validator("banner_image_url")(_check_image_url)
 
 
@@ -186,34 +197,59 @@ async def _expire_stale_parse(store: OnboardingStore, draft: dict[str, Any]) -> 
     if _now() - started < timedelta(minutes=q.STALE_PARSE_MINUTES):
         return draft
     if draft.get("parse_usage_id"):
-        await store.refund_usage(draft["parse_usage_id"])
+        await store.mark_scan_failed(draft["parse_usage_id"])
     fields = {"status": "failed", "error": "parse_timeout", "parse_usage_id": None}
     await store.update_draft(draft["id"], fields)
     return {**draft, **fields}
 
 
-async def _scan_limit(
+async def _scan_caps(
     store: OnboardingStore, client: Client, user_id: str
-) -> tuple[int, str]:
-    """(scans allowed, "total" | "day") for this account: the limit of its highest paid plan."""
+) -> list[tuple[int, str]]:
+    """The (scans allowed, period) caps of this account's highest paid plan. The free tier has
+    one lifetime cap; paid tiers have a 30-day cap and a daily one."""
     tier = await store.paid_tier(user_id)
     limits = await PlanLimitsStore(client).overrides()
-    return effective_limit(tier, "max_scans", limits), q.scan_period(tier)
+    if q.scan_period(tier) == "total":
+        return [(effective_limit(tier, "max_scans", limits), "total")]
+    return [
+        (effective_limit(tier, "max_scans_month", limits), "month"),
+        (effective_limit(tier, "max_scans", limits), "day"),
+    ]
+
+
+_SCAN_WINDOWS: dict[str, timedelta | None] = {
+    "total": None,
+    "month": timedelta(days=q.SCAN_MONTH_DAYS),
+    "day": timedelta(days=1),
+}
+_SCAN_LIMIT_REASONS = {
+    "total": "trial_parse_limit",
+    "month": "monthly_parse_limit",
+    "day": "daily_parse_limit",
+}
 
 
 async def _parse_quota_problem(
-    store: OnboardingStore, user_id: str, ip: str, allowed: int, period: str
+    store: OnboardingStore, user_id: str, ip: str, caps: list[tuple[int, str]]
 ) -> str | None:
     day = timedelta(days=1)
-    if await store.usage_count("parse", within=day) >= q.GLOBAL_PARSES_PER_DAY:
+    async def attempts(**who: str) -> int:  # charged and failed scans alike
+        return sum(
+            [await store.usage_count(kind, within=day, **who) for kind in ("parse", "parse_failed")]
+        )
+
+    if await attempts() >= q.GLOBAL_PARSES_PER_DAY:
         return "global_parse_limit"
-    if await store.usage_count("parse", ip=ip, within=day) >= q.PARSES_PER_IP_PER_DAY:
+    if await attempts(ip=ip) >= q.PARSES_PER_IP_PER_DAY:
         return "ip_parse_limit"
-    if period == "day":
-        if await store.usage_count("parse", user_id=user_id, within=day) >= allowed:
-            return "daily_parse_limit"
-    elif await store.usage_count("parse", user_id=user_id) >= allowed:
-        return "trial_parse_limit"
+    failed = await store.usage_count("parse_failed", user_id=user_id, within=day)
+    if failed >= q.FAILED_SCANS_PER_ACCOUNT_PER_DAY:
+        return "daily_parse_limit"
+    for allowed, period in caps:
+        used = await store.usage_count("parse", user_id=user_id, within=_SCAN_WINDOWS[period])
+        if used >= allowed:
+            return _SCAN_LIMIT_REASONS[period]
     return None
 
 
@@ -274,10 +310,12 @@ async def onboarding_status(
     store: OnboardingStore = Depends(get_onboarding_store),
 ) -> dict[str, Any]:
     owned, max_restaurants = await store.owned_restaurant_count(user_id)
-    allowed, period = await _scan_limit(store, client, user_id)
-    used = await store.usage_count(
-        "parse", user_id=user_id, within=timedelta(days=1) if period == "day" else None
-    )
+    # Report the cap with the fewest scans left (the longer period wins a tie).
+    usage = []
+    for allowed, period in await _scan_caps(store, client, user_id):
+        used = await store.usage_count("parse", user_id=user_id, within=_SCAN_WINDOWS[period])
+        usage.append((allowed, period, used))
+    allowed, period, used = min(usage, key=lambda u: u[0] - u[2])
     return {
         "restaurants_owned": owned,
         "max_restaurants": max_restaurants,
@@ -535,7 +573,7 @@ async def upload_draft_images(
         else:
             pages.append((data, upload.content_type or "image/jpeg"))
 
-    folder = f"smartmenu/drafts/{draft_id}"
+    folder = draft_folder(draft_id)
     try:
         urls = [
             await asyncio.to_thread(upload_image, data, folder=folder, content_type=ctype)
@@ -574,7 +612,7 @@ async def upload_draft_media(
         raise _err(429, "media_limit", "You reached today's image upload limit.")
     try:
         url = await asyncio.to_thread(
-            upload_image, data, folder=f"smartmenu/drafts/{draft_id}/media", content_type=content_type
+            upload_image, data, folder=f"{draft_folder(draft_id)}/media", content_type=content_type
         )
     except Exception as exc:
         logger.exception("Draft media upload failed for %s", draft_id)
@@ -596,8 +634,8 @@ async def start_parse(
     if draft["status"] not in ("uploaded", "parsed", "failed") or not draft.get("image_urls"):
         raise _err(409, "not_ready", "Upload the menu photos first.")
     ip = _client_ip(request)
-    allowed, period = await _scan_limit(store, client, user_id)
-    problem = await _parse_quota_problem(store, user_id, ip, allowed, period)
+    caps = await _scan_caps(store, client, user_id)
+    problem = await _parse_quota_problem(store, user_id, ip, caps)
     if problem:
         raise _err(429, problem, "You reached the menu-scan limit.")
 
@@ -621,18 +659,19 @@ async def _run_parse(
 ) -> None:
     try:
         source = target_locale if target_locale in _SUPPORTED_LOCALES else "en"
-        scanned = await parse_menu_source(image_urls, source)
-        menu = _validated_menu({"categories": [c.model_dump() for c in scanned.categories]}, source)
+        menu = _validated_menu(await scan_menu(image_urls, source), source)
         await store.update_draft(
             draft_id, {"status": "parsed", "parsed_menu": menu, "parse_usage_id": None}
         )
-    except Exception:
+    except Exception as exc:
+        # A scan that gave the owner nothing does not count against the quota.
+        error = "parse_empty" if isinstance(exc, EmptyScanError) else "parse_failed"
         logger.exception("Menu parse failed for draft %s", draft_id)
         await store.update_draft(
-            draft_id, {"status": "failed", "error": "parse_failed", "parse_usage_id": None}
+            draft_id, {"status": "failed", "error": error, "parse_usage_id": None}
         )
         if usage_id is not None:
-            await store.refund_usage(usage_id)
+            await store.mark_scan_failed(usage_id)
 
 
 @router.post("/drafts/{draft_id}/publish")

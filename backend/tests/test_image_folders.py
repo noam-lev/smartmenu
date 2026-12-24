@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import re
+from pathlib import Path
+
 import pytest
 
 from services import image_service as svc
@@ -10,6 +13,7 @@ def test_default_prod(monkeypatch):
     assert svc.folder_root() == "smartmenu-prod"
     assert svc.restaurant_folder("Yossis") == "smartmenu-prod/yossis"
     assert svc.onboarding_folder() == "smartmenu-prod/onboarding"
+    assert svc.draft_folder("d1") == "smartmenu-prod/drafts/d1"
 
 
 @pytest.mark.parametrize("value", ["development", "dev", " DEV ", "Development"])
@@ -33,3 +37,9 @@ def test_scope_allows_current_and_legacy_only(monkeypatch):
     assert not svc.url_in_restaurant_scope(base + "smartmenu-dev/alpha/a.jpg", "alpha")
     assert not svc.url_in_restaurant_scope(base + "smartmenu-prod/bravo/a.jpg", "alpha")
     assert not svc.url_in_restaurant_scope(base + "xsmartmenu/alpha/a.jpg", "alpha")
+
+
+def test_no_route_hardcodes_the_legacy_folder():
+    routes = Path(__file__).resolve().parents[1] / "api" / "routes"
+    offenders = [p.name for p in routes.rglob("*.py") if re.search(r"""["']smartmenu/""", p.read_text())]
+    assert offenders == []
