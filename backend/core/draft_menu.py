@@ -71,10 +71,17 @@ def coerce_menu(raw: dict[str, Any] | None, source: str) -> dict[str, Any]:
                     "base_price": item.get("base_price") or 0,
                     "image_url": item.get("image_url"),
                     "translations": translations,
+                    "page": item.get("page"),
+                    "flags": item.get("flags") or [],
                 }
             )
         categories.append({"name": name, "translations": cat_translations, "items": items})
-    return {"categories": categories, "banner_image_url": raw.get("banner_image_url")}
+    return {
+        "categories": categories,
+        "banner_image_url": raw.get("banner_image_url"),
+        "failed_pages": raw.get("failed_pages") or [],
+        "unclear_pages": raw.get("unclear_pages") or [],
+    }
 
 
 def _clean_translations(raw: Any, source: str, *, with_description: bool) -> dict[str, dict[str, str]]:

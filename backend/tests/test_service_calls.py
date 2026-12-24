@@ -13,7 +13,7 @@ URL = "/api/diner/service-calls/alpha"
 def _setup(fake_db: FakeSupabase):
     platform_flags.reset_cache()
     restaurant = next(r for r in fake_db.tables["restaurants"] if r["id"] == "rest-A")
-    restaurant["settings"] = {"ordering": {"waiter_call": True, "table_count": 5}}
+    restaurant["settings"] = {"ordering": {"waiter_call": True, "tables": True, "table_count": 5}}
     fake_db.add("subscriptions", id="s", restaurant_id="rest-A", plan_tier="pro", status="active")
     yield
     platform_flags.reset_cache()

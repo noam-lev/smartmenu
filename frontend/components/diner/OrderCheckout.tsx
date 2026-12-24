@@ -7,6 +7,8 @@ import type { CartLine } from "@/lib/cart";
 import type { DinerChannel } from "@/lib/ordering";
 import {
   deviceId,
+  humanPass,
+  keepHumanPass,
   newUuid,
   OrderRequestError,
   placeOrder,
@@ -58,7 +60,9 @@ export default function OrderCheckout({
   // The same attempt keeps its key, so a retry after a lost reply cannot order twice.
   const attempt = useRef<{ content: string; key: string } | null>(null);
 
-  const needsCaptcha = channel !== "table" && Boolean(TURNSTILE_SITE_KEY);
+  // Checked once a day per browser; the server's pass stands in for it afterwards.
+  const [pass, setPass] = useState(() => humanPass(slug));
+  const needsCaptcha = channel !== "table" && Boolean(TURNSTILE_SITE_KEY) && !pass;
   async function send() {
     if (isSending) return;
     if (channel === "named" && !name.trim()) {
@@ -84,13 +88,19 @@ export default function OrderCheckout({
         idempotency_key: attempt.current.key,
         device_id: deviceId(),
         ...(captcha ? { turnstile_token: captcha } : {}),
+        ...(pass ? { human_pass: pass } : {}),
       });
       attempt.current = null;
+      if (placed.human_pass) keepHumanPass(slug, placed.human_pass);
       onPlaced(placed);
     } catch (e) {
       const code = e instanceof OrderRequestError ? e.code : "failed";
       setError(getUiMessage(ERROR_KEYS[code] ?? "orderErrorGeneric", locale));
       setCaptchaReset((n) => n + 1);
+      if (code === "verification_failed") {
+        keepHumanPass(slug, null);
+        setPass(null);
+      }
     } finally {
       setIsSending(false);
     }
@@ -99,8 +109,9 @@ export default function OrderCheckout({
   const inputClass =
     "w-full rounded-xl border border-zinc-200 px-3 py-2 text-base text-zinc-900 outline-none focus:border-zinc-900";
 
+  // No wrapper box: the send button has to stick to the bottom of the cart's scroll area.
   return (
-    <div className="mt-3 space-y-2">
+    <div className="contents [&>*]:mt-2">
       {channel === "table" && tableNumber ? (
         <p className="text-sm font-semibold text-zinc-900">
           {getUiTemplate("tableLabel", locale, { n: String(tableNumber) })}
@@ -119,8 +130,9 @@ export default function OrderCheckout({
       <input className={inputClass} maxLength={300}
         placeholder={getUiMessage("orderNotes", locale)} aria-label={getUiMessage("orderNotes", locale)}
         value={notes} onChange={(e) => setNotes(e.target.value)} />
-      {needsCaptcha ? <Turnstile action="order" onToken={setCaptcha} resetKey={captchaReset} /> : null}
+      {needsCaptcha ? <Turnstile action="order" appearance="interaction-only" onToken={setCaptcha} resetKey={captchaReset} /> : null}
       {error ? <p role="alert" className="text-sm font-medium text-red-600">{error}</p> : null}
+      <div className="sticky bottom-0 bg-white pt-1">
       <button
         type="button"
         onClick={() => void send()}
@@ -130,7 +142,8 @@ export default function OrderCheckout({
         <span>{getUiMessage(isSending ? "sendingOrder" : "sendOrder", locale)}</span>
         <span className="tabular-nums opacity-90">{formatCurrency(total, currency, locale)}</span>
       </button>
-      <p className="text-center text-xs text-zinc-500">{getUiMessage("payAtPlace", locale)}</p>
+      <p className="mt-1 text-center text-xs text-zinc-500">{getUiMessage("payAtPlace", locale)}</p>
+      </div>
     </div>
   );
 }
