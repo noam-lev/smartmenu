@@ -19,6 +19,10 @@ FEATURE_FLAGS: Final[dict[str, str]] = {
     "advanced_analytics": "enterprise",
     # Several menus: Pro and up (decision 16 originally said enterprise only; changed 2026-12-20).
     "multi_menu": "pro",
+    # Diner cart, orders screen and waiter call (free trials too, see platform flags).
+    "ordering": "pro",
+    # Diners paying online (not built yet).
+    "online_payment": "enterprise",
 }
 
 

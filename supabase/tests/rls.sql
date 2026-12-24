@@ -605,3 +605,30 @@ begin
 end $$;
 select 'multi-menu tests passed' as result;
 select 'self-signup tests passed' as result;
+
+-- orders foundation: an ordered dish can be deleted; the line keeps its snapshot ---------
+reset role;
+do $$
+declare oid uuid; lid uuid; iid uuid;
+begin
+  insert into menu_items (restaurant_id, menu_id, category_id, name, base_price)
+    values ('10000000-0000-0000-0000-00000000000b', '20000000-0000-0000-0000-00000000000b',
+            '30000000-0000-0000-0000-00000000000b', 'ordered dish', 5) returning id into iid;
+  select id into oid from orders where idempotency_key = 'k-b';
+  insert into order_lines (order_id, menu_item_id, quantity, unit_price, line_total, name_snapshot)
+    values (oid, iid, 1, 5, 5, 'ordered dish') returning id into lid;
+  delete from menu_items where id = iid;
+  if not exists (select 1 from order_lines where id = lid and menu_item_id is null and name_snapshot = 'ordered dish')
+    then raise exception 'order line should survive deleting its dish'; end if;
+  insert into order_events (order_id, to_status) values (oid, 'new');
+end $$;
+
+set role authenticated;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a1', false);
+do $$
+begin
+  if pg_temp.visible('order_events') <> 0 then raise exception 'member of A sees events of B'; end if;
+  perform pg_temp.expect_blocked($q$insert into order_events (order_id, to_status)
+    select id, 'completed' from orders$q$, 'member insert order_events');
+end $$;
+reset role;

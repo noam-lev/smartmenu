@@ -38,6 +38,8 @@ type ItemBottomSheetProps = {
   locale: Locale;
   currency?: string;
   upsellRule?: UpsellRule;
+  /** False = view-only menu: show the dish and its options, with no add buttons. */
+  canOrder?: boolean;
   labels: {
     quantity: string;
     addToOrder: string;
@@ -219,6 +221,7 @@ export default function ItemBottomSheet({
   locale,
   currency = "USD",
   upsellRule,
+  canOrder = true,
   labels,
   onClose,
   onQuantityChange,
@@ -356,42 +359,46 @@ export default function ItemBottomSheet({
               />
             </div>
 
-            <div className="shrink-0 border-t border-zinc-100 bg-white px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3">
-              <div className="flex items-center justify-between">
-                <p className="text-sm font-medium text-zinc-600">{labels.quantity}</p>
-                <div className="flex items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() => onQuantityChange(Math.max(1, quantity - 1))}
-                    className="flex h-9 w-9 items-center justify-center rounded-full bg-zinc-100 text-lg font-medium text-zinc-900 active:scale-[0.96]"
-                  >
-                    −
-                  </button>
-                  <span className="min-w-6 text-center text-base font-semibold tabular-nums text-zinc-900">
-                    {quantity}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => onQuantityChange(quantity + 1)}
-                    className="flex h-9 w-9 items-center justify-center rounded-full bg-zinc-100 text-lg font-medium text-zinc-900 active:scale-[0.96]"
-                  >
-                    +
-                  </button>
+            {canOrder ? (
+              <div className="shrink-0 border-t border-zinc-100 bg-white px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3">
+                <div className="flex items-center justify-between">
+                  <p className="text-sm font-medium text-zinc-600">{labels.quantity}</p>
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => onQuantityChange(Math.max(1, quantity - 1))}
+                      className="flex h-9 w-9 items-center justify-center rounded-full bg-zinc-100 text-lg font-medium text-zinc-900 active:scale-[0.96]"
+                    >
+                      −
+                    </button>
+                    <span className="min-w-6 text-center text-base font-semibold tabular-nums text-zinc-900">
+                      {quantity}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onQuantityChange(quantity + 1)}
+                      className="flex h-9 w-9 items-center justify-center rounded-full bg-zinc-100 text-lg font-medium text-zinc-900 active:scale-[0.96]"
+                    >
+                      +
+                    </button>
+                  </div>
                 </div>
-              </div>
 
-              <button
-                type="button"
-                onClick={handlePrimaryClick}
-                disabled={!canAdd}
-                className="mt-3 flex w-full items-center justify-center gap-2 rounded-2xl bg-zinc-900 px-4 py-3.5 text-base font-semibold text-white shadow-lg shadow-zinc-900/10 transition active:scale-[0.995] disabled:cursor-not-allowed disabled:bg-zinc-300 disabled:shadow-none"
-              >
-                <span>{labels.addToOrder}</span>
-                <span className="tabular-nums opacity-90">
-                  {formatCurrency(orderTotal, currency, locale)}
-                </span>
-              </button>
-            </div>
+                <button
+                  type="button"
+                  onClick={handlePrimaryClick}
+                  disabled={!canAdd}
+                  className="mt-3 flex w-full items-center justify-center gap-2 rounded-2xl bg-zinc-900 px-4 py-3.5 text-base font-semibold text-white shadow-lg shadow-zinc-900/10 transition active:scale-[0.995] disabled:cursor-not-allowed disabled:bg-zinc-300 disabled:shadow-none"
+                >
+                  <span>{labels.addToOrder}</span>
+                  <span className="tabular-nums opacity-90">
+                    {formatCurrency(orderTotal, currency, locale)}
+                  </span>
+                </button>
+              </div>
+            ) : (
+              <div className="shrink-0 pb-[max(1rem,env(safe-area-inset-bottom))]" />
+            )}
           </>
         ) : (
           <div className="px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))]">

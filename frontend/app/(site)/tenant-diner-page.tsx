@@ -33,6 +33,7 @@ import {
   isRtlLocale,
 } from "../../utils/i18n";
 import { menuPath } from "@/lib/menuPath";
+import { dinerChannel, parseTableNumber } from "@/lib/ordering";
 
 type DinerPageProps = {
   restaurantSlug?: string;
@@ -103,6 +104,15 @@ export function TenantDinerPage({
     () => false,
   );
 
+  const tableNumber = useSyncExternalStore(
+    () => () => {},
+    () => parseTableNumber(window.location.search),
+    () => null,
+  );
+  // Null = view-only menu: no add buttons and no cart.
+  const orderChannel = dinerChannel(menuPayload?.ordering, tableNumber);
+  const canOrder = orderChannel !== null;
+
   // One cart per menu: a diner who moves to another menu keeps each cart apart.
   const cartScope = menuPayload ? cartKey(restaurantSlug, menuPayload.menu.id) : restaurantSlug;
   const { addOrMergeLine, addSelection, cartBucket, setLineQuantity, removeLine, clearCart, syncCartLifecycle } =
@@ -144,11 +154,11 @@ export function TenantDinerPage({
   );
   const hasSocialFooter = socialLinks.length > 0;
   const mainBottomPaddingClass =
-    hasSocialFooter && totalItems > 0
+    hasSocialFooter && canOrder && totalItems > 0
       ? "pb-40"
       : hasSocialFooter
         ? "pb-20"
-        : totalItems > 0
+        : canOrder && totalItems > 0
           ? "pb-24"
           : "pb-4";
   const cartBottomClass = hasSocialFooter
@@ -508,13 +518,14 @@ export function TenantDinerPage({
         }}
         onClose={closeSheet}
         onQuantityChange={setQuantity}
+        canOrder={canOrder}
         onPrimaryAdd={handlePrimaryAdd}
         onUpsellDecision={handleUpsellDecision}
       />
 
       <CartSummarySheet
         key={`cart-sheet-${cartSheetSession}`}
-        isOpen={isCartSheetOpen}
+        isOpen={canOrder && isCartSheetOpen}
         locale={locale}
         currency={currency}
         items={cartItems}
@@ -549,7 +560,7 @@ export function TenantDinerPage({
 
       {hasSocialFooter ? <SocialLinksFooter locale={locale} links={socialLinks} /> : null}
 
-      {hasMounted && totalItems > 0 ? (
+      {hasMounted && canOrder && totalItems > 0 ? (
         <button
           type="button"
           onClick={openCartSheet}

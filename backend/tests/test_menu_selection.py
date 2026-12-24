@@ -151,3 +151,22 @@ def test_current_and_the_default_address_follow_the_schedule() -> None:
         assert p.menu.id == "breakfast" and p.served_now
     # an explicit link to another menu still wins
     assert get(store, "breakfast", now=AFTERNOON).menu.id == "breakfast"
+
+
+def test_diner_payload_says_what_may_be_ordered() -> None:
+    store, _ = make_store(MENUS, plan="pro")
+    settings = {"ordering": {"channels": {"table": True, "named": True}, "waiter_call": True}}
+    store._fetch_selection_sync = lambda slug, diner: _Selection(  # type: ignore[method-assign]
+        "r1", None, "pro", tuple(MENUS), "active", settings
+    )
+    payload = get(store)
+    assert payload is not None and payload.ordering is not None
+    assert payload.ordering.channels == ["table", "named"] and payload.ordering.waiter_call
+
+
+def test_starter_never_offers_ordering_and_owner_reads_omit_it() -> None:
+    store, _ = make_store(MENUS, plan="starter")
+    payload = get(store)
+    assert payload is not None and payload.ordering is not None and payload.ordering.channels == []
+    owner = get(store, "main", scheduled=False)
+    assert owner is not None and owner.ordering is None
