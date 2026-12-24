@@ -8,7 +8,7 @@ from PIL import Image
 
 from db.stores import platform_flags
 from services.printing.epson import raster
-from services.printing.ticket import render_ticket
+from services.printing.ticket import render_ticket, ticket_rows
 from tests.conftest import OWNER_A, OWNER_B, auth
 from tests.fakes import FakeSupabase
 
@@ -82,3 +82,17 @@ def test_printers_are_private(client) -> None:
     assert client.post(path.replace("/star/", "/epson/"), data={}).status_code == 404
     listed = client.get("/api/owner/alpha/printers", headers=auth(OWNER_A)).json()
     assert {k["kind"] for k in listed["kinds"]} == {"star", "epson"}
+
+
+def test_ticket_says_where_marks_removals_boxes_notes_and_counts_items() -> None:
+    order = {
+        **ORDER, "table_number": None, "source": "named", "guest_label": "דנה",
+        "lines": [{"quantity": 2, "name_snapshot": "חומוס", "variant_name": None,
+                   "modifier_snapshot": [{"name": "ללא בצל"}, {"name": "טחינה"}], "notes": "אלרגיה"}],
+    }
+    rows = ticket_rows(order, locale="he", timezone="Asia/Jerusalem")
+    texts = [row.text for row in rows]
+    assert texts[:2] == ["לאיסוף", "דנה"]
+    assert "- ללא בצל" in texts and "+ טחינה" in texts
+    assert [row.text for row in rows if row.boxed][0] == "אלרגיה"
+    assert texts[-1] == "סה״כ פריטים: 2"
