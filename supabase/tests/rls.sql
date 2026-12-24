@@ -693,3 +693,19 @@ begin
   update service_calls set status = 'handled' where restaurant_id = rid;
   insert into service_calls (restaurant_id, table_number, kind) values (rid, 1, 'waiter');
 end $$;
+
+-- printing: accepting an order queues one job per enabled printer, once
+do $$
+declare rid uuid; oid uuid;
+begin
+  insert into restaurants (slug, name) values ('print-1', 'Print') returning id into rid;
+  insert into print_targets (restaurant_id, kind, token_hash) values (rid, 'star', 'h1');
+  insert into print_targets (restaurant_id, kind, token_hash, enabled) values (rid, 'star', 'h2', false);
+  insert into orders (restaurant_id, status, subtotal, currency, source, idempotency_key)
+    values (rid, 'new', 1, 'ILS', 'table', 'print-k') returning id into oid;
+  if exists (select 1 from print_jobs where order_id = oid) then raise exception 'printed before acceptance'; end if;
+  update orders set status = 'in_progress' where id = oid;
+  update orders set status = 'completed', completed_at = now() where id = oid;
+  update orders set status = 'in_progress', completed_at = null where id = oid;
+  if (select count(*) from print_jobs where order_id = oid) <> 1 then raise exception 'expected one print job'; end if;
+end $$;
