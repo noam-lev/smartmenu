@@ -21,10 +21,13 @@ type Props = {
 
 export default function OrderCard({ order, t, locale, busy, onMove, onBlock, onPrint }: Props) {
   const open = order.status === "new" || order.status === "in_progress";
-  const time = new Date(order.created_at).toLocaleTimeString(locale === "he" ? "he-IL" : "en-GB", {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  const created = new Date(order.created_at);
+  const language = locale === "he" ? "he-IL" : "en-GB";
+  const clock = created.toLocaleTimeString(language, { hour: "2-digit", minute: "2-digit" });
+  // An order left over from another day must not look like it just arrived.
+  const time = created.toDateString() === new Date().toDateString()
+    ? clock
+    : `${created.toLocaleDateString(language, { day: "numeric", month: "numeric" })} ${clock}`;
   const button = "min-h-[44px] rounded-xl px-3 text-sm font-semibold disabled:opacity-50";
 
   return (

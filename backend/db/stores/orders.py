@@ -287,6 +287,48 @@ class OrderStore(Store):
 
         return await self._run(call)
 
+    async def blocks(self, restaurant_id: str) -> list[dict[str, Any]]:
+        """Blocked senders, newest first, each with the latest order that identifies it."""
+
+        def call() -> list[dict[str, Any]]:
+            rows = (
+                self._client.table("blocked_order_clients")
+                .select("id,device_id,created_at")
+                .eq("restaurant_id", restaurant_id)
+                .order("created_at", desc=True)
+                .limit(100)
+                .execute()
+                .data
+                or []
+            )
+            result = []
+            for row in rows:
+                orders = []
+                if row.get("device_id"):
+                    orders = (
+                        self._client.table("orders")
+                        .select("display_number,guest_label,customer_phone,table_number")
+                        .eq("restaurant_id", restaurant_id)
+                        .eq("device_id", row["device_id"])
+                        .order("created_at", desc=True)
+                        .limit(1)
+                        .execute()
+                        .data
+                        or []
+                    )
+                result.append({"id": row["id"], "created_at": row.get("created_at"),
+                               "order": orders[0] if orders else None})
+            return result
+
+        return await self._run(call)
+
+    async def unblock(self, restaurant_id: str, block_id: str) -> None:
+        def call() -> None:
+            (self._client.table("blocked_order_clients").delete()
+             .eq("restaurant_id", restaurant_id).eq("id", block_id).execute())
+
+        await self._run(call)
+
     async def unblock_all(self, restaurant_id: str) -> None:
         def call() -> None:
             self._client.table("blocked_order_clients").delete().eq("restaurant_id", restaurant_id).execute()

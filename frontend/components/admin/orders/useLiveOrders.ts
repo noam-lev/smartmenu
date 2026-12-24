@@ -6,6 +6,24 @@ import { fetchOrders, OwnerApiError, type OrdersSnapshot } from "@/lib/ownerOrde
 
 const POLL_MS = 4000;
 const STALE_MS = 15000;
+const SOUND_KEY = "tafrito-orders-sound";
+
+// One context for the whole visit: switching tabs must not silence the screen again.
+let sharedAudio: AudioContext | null = null;
+
+function audioContext(): AudioContext | null {
+  if (typeof AudioContext === "undefined") return null;
+  return (sharedAudio ??= new AudioContext());
+}
+
+/** On unless this device turned it off. */
+function soundWanted(): boolean {
+  try {
+    return localStorage.getItem(SOUND_KEY) !== "off";
+  } catch {
+    return true;
+  }
+}
 
 /** Short two-tone beep; the context must have been created by a user gesture. */
 function beep(audio: AudioContext) {
@@ -25,8 +43,10 @@ export function useLiveOrders(slug: string) {
   const [snapshot, setSnapshot] = useState<OrdersSnapshot | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [stale, setStale] = useState(false);
-  const [sound, setSound] = useState(false);
-  const audio = useRef<AudioContext | null>(null);
+  const [sound, setSound] = useState(soundWanted);
+  // Browsers play nothing until the page was touched once.
+  const [soundBlocked, setSoundBlocked] = useState(false);
+  const soundRef = useRef(sound);
   const seen = useRef<Set<string> | null>(null);
   const lastOk = useRef(0);
 
@@ -34,7 +54,8 @@ export function useLiveOrders(slug: string) {
     try {
       const next = await fetchOrders(slug);
       const waiting = next.orders.filter((o) => o.status === "new").map((o) => o.id);
-      if (seen.current && audio.current && waiting.some((id) => !seen.current!.has(id))) beep(audio.current);
+      const audio = soundRef.current ? audioContext() : null;
+      if (seen.current && audio && waiting.some((id) => !seen.current!.has(id))) beep(audio);
       seen.current = new Set([...(seen.current ?? []), ...waiting]);
       lastOk.current = Date.now();
       setSnapshot(next);
@@ -78,12 +99,39 @@ export function useLiveOrders(slug: string) {
     };
   }, []);
 
-  const enableSound = useCallback(() => {
-    audio.current ??= new AudioContext();
-    void audio.current.resume();
-    beep(audio.current);
-    setSound(true);
-  }, []);
+  useEffect(() => {
+    soundRef.current = sound;
+    const audio = sound ? audioContext() : null;
+    if (!audio) return;
+    const check = () => setSoundBlocked(audio.state !== "running");
+    const unlock = () => void audio.resume().then(check).catch(() => {});
+    audio.addEventListener("statechange", check);
+    window.addEventListener("pointerdown", unlock);
+    window.addEventListener("keydown", unlock);
+    unlock();
+    const timer = window.setTimeout(check, 300);
+    return () => {
+      window.clearTimeout(timer);
+      audio.removeEventListener("statechange", check);
+      window.removeEventListener("pointerdown", unlock);
+      window.removeEventListener("keydown", unlock);
+    };
+  }, [sound]);
 
-  return { snapshot, error, stale, sound, enableSound, refresh };
+  const toggleSound = useCallback(() => {
+    const audio = audioContext();
+    // While the browser still blocks it, the button's job is to unblock, not to mute.
+    const next = soundBlocked ? true : !soundRef.current;
+    soundRef.current = next;
+    setSound(next);
+    try {
+      localStorage.setItem(SOUND_KEY, next ? "on" : "off");
+    } catch {
+      // private mode: the choice lasts until the page is closed
+    }
+    if (next && audio) void audio.resume().then(() => beep(audio)).catch(() => {});
+    if (next) setSoundBlocked(false);
+  }, [soundBlocked]);
+
+  return { snapshot, error, stale, sound, soundBlocked: sound && soundBlocked, toggleSound, refresh };
 }

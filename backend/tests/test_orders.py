@@ -10,6 +10,7 @@ import pytest
 
 from core.order_pricing import Catalog, OrderError, RequestedLine, TaxSettings, apply_tax, price_lines
 from db.stores import platform_flags
+from core.ordering import DEFAULT_REJECT_FROM, parse_ordering_settings
 from db.stores.menu_read import MenuReadStore
 from services import order_service
 
@@ -118,10 +119,21 @@ def test_channel_must_be_switched_on(client, fake_db):
 
 
 def test_one_table_cannot_flood(client):
-    for _ in range(order_service.MAX_WAITING_PER_TABLE):
+    for _ in range(DEFAULT_REJECT_FROM - 1):
         assert post(client, body()).status_code == 201
     res = post(client, body())
     assert res.status_code == 429 and res.json()["detail"]["code"] == "table_busy"
+
+
+def test_owner_chooses_when_a_table_is_turned_away(client, fake_db):
+    fake_db.tables["restaurants"][0]["settings"]["ordering"] = {**ORDERING, "table_reject_from": 2}
+    assert post(client, body()).status_code == 201
+    assert post(client, body()).json()["detail"]["code"] == "table_busy"
+
+
+def test_waiter_call_needs_tables():
+    prefs = parse_ordering_settings({"ordering": {"channels": {"named": True}, "waiter_call": True}})
+    assert prefs.waiter_call is False
 
 
 def test_one_device_cannot_flood(client, monkeypatch):
@@ -159,6 +171,10 @@ def test_blocking_a_sender(client):
     assert client.post(f"/api/owner/alpha/orders/{order_id}/block", headers=owner()).status_code == 200
     res = post(client, body(channel="named", name="Troll", device_id=device))
     assert res.status_code == 429 and res.json()["detail"]["code"] == "blocked"
+    blocks = client.get("/api/owner/alpha/order-blocks", headers=owner()).json()["blocks"]
+    assert [b["order"]["guest_label"] for b in blocks] == ["Troll"]
+    url = f"/api/owner/alpha/order-blocks/{blocks[0]['id']}"
+    assert client.delete(url, headers=owner(OWNER_B)).status_code == 403
     assert client.delete("/api/owner/alpha/order-blocks", headers=owner()).status_code == 204
     assert post(client, body(channel="named", name="Troll", device_id=device)).status_code == 201
 

@@ -76,7 +76,7 @@ export default function CartSummarySheet({
         aria-modal="true"
         aria-labelledby="cart-summary-sheet-title"
         tabIndex={-1}
-        className="absolute inset-x-0 bottom-0 mx-auto flex h-[min(74vh,42rem)] w-full max-w-md overscroll-contain flex-col rounded-t-3xl bg-white p-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] shadow-2xl will-change-transform outline-none"
+        className={`absolute inset-x-0 bottom-0 mx-auto flex ${footer ? "h-[min(90dvh,46rem)]" : "h-[min(74vh,42rem)]"} w-full max-w-md overscroll-contain flex-col rounded-t-3xl bg-white p-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] shadow-2xl will-change-transform outline-none`}
         style={{
           transform: `translateY(${sheetOffsetY}px)`,
           transition: sheetDragging
@@ -116,7 +116,8 @@ export default function CartSummarySheet({
           </div>
         ) : (
           <>
-            <div className="flex-1 space-y-3 overflow-y-auto overscroll-contain pr-1">
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1">
+            <div className="space-y-3">
               {items.map((line) => (
                 <div
                   key={line.lineId}
@@ -179,7 +180,6 @@ export default function CartSummarySheet({
                 </div>
               ))}
             </div>
-
             <div className="mt-4 border-t border-zinc-200 pt-3">
               <div className="flex items-center justify-between">
                 <p className="text-sm text-zinc-600">{labels.subtotal}</p>
@@ -199,14 +199,15 @@ export default function CartSummarySheet({
                   </div>
                 </>
               ) : null}
-              {footer}
               <button
                 type="button"
                 onClick={onStartOver}
-                className="mt-3 w-full py-1 text-center text-sm font-medium text-zinc-500 underline underline-offset-2"
+                className="mt-2 w-full py-1 text-center text-sm font-medium text-zinc-500 underline underline-offset-2"
               >
                 {labels.startOver}
               </button>
+              {footer}
+            </div>
             </div>
           </>
         )}

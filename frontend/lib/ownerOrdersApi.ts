@@ -42,6 +42,7 @@ export type OrderingPreferences = {
   waiter_call: boolean;
   auto_accept: boolean;
   table_count: number | null;
+  table_reject_from: number;
 };
 
 export type TaxPreferences = { mode: "none" | "inclusive" | "exclusive"; rate: number; label: string };
@@ -84,6 +85,17 @@ export const setOrderStatus = (slug: string, id: string, status: Exclude<OrderSt
 
 export const blockOrderSender = (slug: string, id: string) =>
   call<unknown>(slug, `/orders/${id}/block`, { method: "POST" });
+
+export type OrderBlock = {
+  id: string;
+  created_at: string;
+  order: Pick<RestaurantOrder, "display_number" | "guest_label" | "customer_phone" | "table_number"> | null;
+};
+
+export const fetchBlocks = (slug: string) => call<{ blocks: OrderBlock[] }>(slug, "/order-blocks");
+
+export const unblockSender = (slug: string, id: string) =>
+  call<void>(slug, `/order-blocks/${id}`, { method: "DELETE" });
 
 export const unblockAllSenders = (slug: string) =>
   call<void>(slug, "/order-blocks", { method: "DELETE" });

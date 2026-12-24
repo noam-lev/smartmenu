@@ -99,8 +99,9 @@ export default function OrderCheckout({
   const inputClass =
     "w-full rounded-xl border border-zinc-200 px-3 py-2 text-base text-zinc-900 outline-none focus:border-zinc-900";
 
+  // No wrapper box: the send button has to stick to the bottom of the cart's scroll area.
   return (
-    <div className="mt-3 space-y-2">
+    <div className="contents [&>*]:mt-2">
       {channel === "table" && tableNumber ? (
         <p className="text-sm font-semibold text-zinc-900">
           {getUiTemplate("tableLabel", locale, { n: String(tableNumber) })}
@@ -121,6 +122,7 @@ export default function OrderCheckout({
         value={notes} onChange={(e) => setNotes(e.target.value)} />
       {needsCaptcha ? <Turnstile action="order" onToken={setCaptcha} resetKey={captchaReset} /> : null}
       {error ? <p role="alert" className="text-sm font-medium text-red-600">{error}</p> : null}
+      <div className="sticky bottom-0 bg-white pt-1">
       <button
         type="button"
         onClick={() => void send()}
@@ -130,7 +132,8 @@ export default function OrderCheckout({
         <span>{getUiMessage(isSending ? "sendingOrder" : "sendOrder", locale)}</span>
         <span className="tabular-nums opacity-90">{formatCurrency(total, currency, locale)}</span>
       </button>
-      <p className="text-center text-xs text-zinc-500">{getUiMessage("payAtPlace", locale)}</p>
+      <p className="mt-1 text-center text-xs text-zinc-500">{getUiMessage("payAtPlace", locale)}</p>
+      </div>
     </div>
   );
 }

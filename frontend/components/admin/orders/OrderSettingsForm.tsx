@@ -2,10 +2,10 @@
 
 import { useState } from "react";
 
+import BlockedSenders from "./BlockedSenders";
 import type { OrdersMessages } from "@/lib/ordersI18n";
 import {
   saveOrderingSettings,
-  unblockAllSenders,
   type OrderingPreferences,
   type OrderingSettingsView,
 } from "@/lib/ownerOrdersApi";
@@ -29,7 +29,8 @@ export default function OrderSettingsForm({ slug, t, locale, view, onSaved }: Pr
     setStatus(null);
     try {
       const next = await saveOrderingSettings(slug, {
-        ordering,
+        // An emptied field means the default; the server accepts 2 to 20.
+        ordering: { ...ordering, table_reject_from: Math.min(20, Math.max(2, ordering.table_reject_from || 4)) },
         country: view.country,
         tax: view.tax,
       });
@@ -73,22 +74,29 @@ export default function OrderSettingsForm({ slug, t, locale, view, onSaved }: Pr
           />
         </label>
         <div className="mt-2">
-          {check(ordering.waiter_call, t.waiterCall, (v) => setOrdering({ ...ordering, waiter_call: v }))}
+          {ordering.channels.table
+            ? check(ordering.waiter_call, t.waiterCall, (v) => setOrdering({ ...ordering, waiter_call: v }))
+            : null}
           {check(ordering.auto_accept, t.autoAccept, (v) => setOrdering({ ...ordering, auto_accept: v }))}
         </div>
+        {ordering.channels.table ? (
+          <label className="mt-3 block text-sm text-zinc-700">
+            {t.rejectFrom}
+            <input
+              type="number" min={2} max={20} inputMode="numeric" className={input}
+              value={ordering.table_reject_from || ""}
+              onChange={(e) => setOrdering({ ...ordering, table_reject_from: Number(e.target.value) })}
+            />
+            <span className="text-xs text-zinc-500">{t.rejectFromHint}</span>
+          </label>
+        ) : null}
       </section>
 
       <button type="button" disabled={isSaving} onClick={() => void save()} className="min-h-[48px] w-full rounded-2xl bg-zinc-900 text-base font-semibold text-white disabled:bg-zinc-300">
         {t.save}
       </button>
       {status ? <p role="status" className="text-center text-sm text-zinc-600">{status}</p> : null}
-      <button
-        type="button"
-        className="w-full text-sm text-zinc-500 underline"
-        onClick={() => void unblockAllSenders(slug).then(() => setStatus(t.unblocked)).catch((e: Error) => setStatus(e.message))}
-      >
-        {t.unblock}
-      </button>
+      <BlockedSenders slug={slug} t={t} locale={locale} />
     </div>
   );
 }

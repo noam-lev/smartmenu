@@ -19,7 +19,7 @@ from api.dependencies import (
     verify_restaurant_access,
 )
 from core.order_pricing import OrderError, RequestedLine
-from core.ordering import ordering_capabilities
+from core.ordering import ordering_capabilities, parse_ordering_settings
 from db.stores.accounts import AccountStore
 from db.stores.menu_read import MenuReadStore
 from db.stores.modifiers import ModifierStore
@@ -158,7 +158,8 @@ async def create_diner_order(
     device_id = str(body.device_id)
     try:
         await check_limits(
-            store, restaurant_id, ip_hash=ip_hash, device_id=device_id, table_number=table_number
+            store, restaurant_id, ip_hash=ip_hash, device_id=device_id, table_number=table_number,
+            table_reject_from=parse_ordering_settings(restaurant.get("settings") or {}).table_reject_from,
         )
         # Without a table there is nothing physical behind the order, so prove a person sent it.
         if body.channel != "table" and not await verify_turnstile(body.turnstile_token, ip, action="order"):
@@ -274,6 +275,23 @@ async def block_order_sender(
         row.get("device_id"),
     )
     return {"status": "cancelled"}
+
+
+@owner_router.get("/{restaurant_slug}/order-blocks")
+async def list_blocks(
+    access: RestaurantAccessContext = Depends(verify_restaurant_access),
+    store: OrderStore = Depends(get_orders),
+) -> dict[str, Any]:
+    return {"blocks": await store.blocks(access["restaurant_id"])}
+
+
+@owner_router.delete("/{restaurant_slug}/order-blocks/{block_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def unblock_one(
+    block_id: uuid.UUID,
+    access: RestaurantAccessContext = Depends(verify_restaurant_access),
+    store: OrderStore = Depends(get_orders),
+) -> None:
+    await store.unblock(access["restaurant_id"], str(block_id))
 
 
 @owner_router.delete("/{restaurant_slug}/order-blocks", status_code=status.HTTP_204_NO_CONTENT)
