@@ -16,6 +16,7 @@ export function preferencesForStyle(style: OrderingStyle, tableCount: number | n
     tables: hasTables,
     waiter_call: hasTables,
     auto_accept: false,
+    table_reject_from: 4,
     table_count: hasTables ? tableCount : null,
   };
 }
