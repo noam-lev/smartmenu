@@ -30,7 +30,7 @@ export const PRIVACY_HE: Section[] = [
   { h: "6. כמה זמן שומרים", p: [
     "חשבון ומסעדה פעילים: כל עוד הם פעילים. טיוטות הרשמה שלא פורסמו: עד 30 יום.",
     "בסיום ניסיון ללא תשלום: שבוע חסד, אחריו הסרה מהאוויר ומחיקה רכה, ומחיקה סופית כעבור 90 יום.",
-    "הזמנות נשמרות כל עוד המסעדה פעילה. מסעדה או סועד יכולים לבקש מאיתנו למחוק אותן.",
+    "הזמנות: שם, טלפון, הערות, מזהה המכשיר וטביעת כתובת ה־IP נמחקים אחרי 30 יום. אחרי 90 יום ההזמנה עצמה נמחקת, ונשאר רק סיכום יומי למסעדה (מספר הזמנות, סכומים וכמויות לפי מנה) בלי פרטים מזהים.",
     "יומני אבטחה ונתוני מכסות: תקופה קצרה הנדרשת למטרות אלה. מידע שנדרש לפי דין (למשל חשבוניות) יישמר כנדרש.",
   ]},
   { h: "7. הזכויות שלכם", p: [
@@ -81,7 +81,7 @@ export const PRIVACY_EN: Section[] = [
   { h: "6. Retention", p: [
     "Active accounts and restaurants: while they remain active. Unpublished signup drafts: up to 30 days.",
     "Unpaid trial end: a one-week grace period, then the menu goes offline and is soft-deleted, with permanent deletion after 90 days.",
-    "Orders are kept while the restaurant is active. A restaurant or a diner may ask us to delete them.",
+    "Orders: the name, phone number, notes, device identifier and IP address hash are erased after 30 days. After 90 days the order itself is deleted and only a daily summary per restaurant remains (number of orders, amounts and quantities per dish), with nothing that identifies a diner.",
     "Security logs and quota data: a short period needed for those purposes. Data we must keep by law (such as invoices) is kept as required.",
   ]},
   { h: "7. Your rights", p: [
