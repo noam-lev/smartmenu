@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 
 import { useSuperadminLang } from "@/context/SuperadminLangContext";
+import { useFadingStatus } from "@/hooks/useFadingStatus";
 import { fetchTaxCountries, saveTaxCountries } from "@/lib/superadminApi";
 import type { TaxCountry } from "@/lib/ownerOrdersApi";
 
@@ -13,6 +14,7 @@ export default function TaxCountriesCard() {
   const { t } = useSuperadminLang();
   const [rows, setRows] = useState<Row[]>([]);
   const [status, setStatus] = useState<string | null>(null);
+  useFadingStatus(status, t("limits.saved"), setStatus);
   const toRows = (list: TaxCountry[]) => list.map((c) => ({ ...c, rate: c.rate === null ? "" : String(c.rate) }));
 
   useEffect(() => {
@@ -22,6 +24,7 @@ export default function TaxCountriesCard() {
   }, []);
 
   async function save() {
+    setStatus(null);
     try {
       const saved = await saveTaxCountries(
         rows.filter((r) => r.code).map((r) => ({ ...r, rate: r.rate ? Number(r.rate) : null })),
