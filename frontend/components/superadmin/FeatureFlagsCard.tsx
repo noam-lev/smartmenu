@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 
 import { useSuperadminLang } from "@/context/SuperadminLangContext";
+import { useFadingStatus } from "@/hooks/useFadingStatus";
 import { fetchFeatureFlags, saveFeatureFlags, type FeatureFlags } from "@/lib/superadminApi";
 
 /** Platform-wide switches. */
@@ -10,6 +11,7 @@ export default function FeatureFlagsCard() {
   const { t } = useSuperadminLang();
   const [flags, setFlags] = useState<FeatureFlags | null>(null);
   const [status, setStatus] = useState<string | null>(null);
+  useFadingStatus(status, t("limits.saved"), setStatus);
   const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
@@ -20,6 +22,7 @@ export default function FeatureFlagsCard() {
 
   async function toggle(next: FeatureFlags) {
     setIsSaving(true);
+    setStatus(null);
     try {
       setFlags(await saveFeatureFlags(next));
       setStatus(t("limits.saved"));

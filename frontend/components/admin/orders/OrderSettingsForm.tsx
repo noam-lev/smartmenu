@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 
+import { useFadingStatus } from "@/hooks/useFadingStatus";
 import BlockedSenders from "./BlockedSenders";
 import PrinterManager from "./PrinterManager";
 import StaffManager from "./StaffManager";
@@ -24,6 +25,7 @@ type Props = {
 export default function OrderSettingsForm({ slug, t, locale, view, onSaved }: Props) {
   const [ordering, setOrdering] = useState<OrderingPreferences>(view.ordering);
   const [status, setStatus] = useState<string | null>(null);
+  useFadingStatus(status, t.saved, setStatus);
   const [isSaving, setIsSaving] = useState(false);
 
   async function save() {

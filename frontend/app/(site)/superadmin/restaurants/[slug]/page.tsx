@@ -347,13 +347,15 @@ function OverviewSection({
 
 function MembersSection({
   slug,
-  members: initialMembers,
+  members,
+  setMembers,
 }: {
   slug: string;
   members: RestaurantMember[];
+  // The page owns the list, so it survives switching tabs.
+  setMembers: React.Dispatch<React.SetStateAction<RestaurantMember[]>>;
 }) {
   const { t } = useSuperadminLang();
-  const [members, setMembers] = useState(initialMembers);
   const [addOpen, setAddOpen] = useState(false);
   const [addEmail, setAddEmail] = useState("");
   const [addRole, setAddRole] = useState("owner");
@@ -522,10 +524,12 @@ function MembersSection({
 function SubscriptionSection({
   slug,
   subscription: initial,
+  onSaved,
   onChanged,
 }: {
   slug: string;
   subscription: RestaurantSubscription;
+  onSaved: (next: RestaurantSubscription) => void;
   onChanged?: () => void;
 }) {
   const { t } = useSuperadminLang();
@@ -562,6 +566,8 @@ function SubscriptionSection({
     setFeedback(null);
     try {
       await updateSubscription(slug, tier, subStatus);
+      // Tabs unmount when you leave them, so the page has to hold what was saved.
+      onSaved({ ...initial, plan_tier: tier, status: subStatus });
       setFeedback({ type: "success", msg: t("det.subUpdated") });
     } catch (err) {
       setFeedback({
@@ -936,12 +942,13 @@ export default function SuperadminRestaurantDetailPage() {
         />
       )}
       {activeTab === "members" && (
-        <MembersSection slug={restaurant.slug} members={members} />
+        <MembersSection slug={restaurant.slug} members={members} setMembers={setMembers} />
       )}
       {activeTab === "subscription" && (
         <SubscriptionSection
           slug={restaurant.slug}
           subscription={subscription}
+          onSaved={setSubscription}
           onChanged={() => void load()}
         />
       )}
