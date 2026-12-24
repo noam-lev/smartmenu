@@ -348,6 +348,15 @@ class OrderStore(Store):
 
         await self._run(call)
 
+    async def delete_orders(self, restaurant_id: str, order_id: str, device_id: str | None) -> None:
+        """Erase the order, and every other one from the same phone. Lines and events cascade."""
+
+        def call() -> None:
+            query = self._client.table("orders").delete().eq("restaurant_id", restaurant_id)
+            (query.eq("device_id", device_id) if device_id else query.eq("id", order_id)).execute()
+
+        await self._run(call)
+
     async def block(self, restaurant_id: str, ip_hash: str | None, device_id: str | None) -> None:
         def call() -> None:
             self._client.table("blocked_order_clients").insert(
