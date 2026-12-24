@@ -2,6 +2,7 @@ import "../app/fonts/fonts.css";
 import "../app/globals.css";
 import ConsentAnalytics from "./consent/ConsentAnalytics";
 import CookieConsent from "./consent/CookieConsent";
+import PostHogAnalytics from "./consent/PostHogAnalytics";
 
 /** The <html>/<body> shell shared by every root layout; only `lang` and `dir` differ. */
 export function RootShell({
@@ -18,6 +19,7 @@ export function RootShell({
       <body className="min-h-[100dvh] flex flex-col font-sans tracking-tight leading-snug">
         {children}
         <ConsentAnalytics />
+        <PostHogAnalytics />
         <CookieConsent />
       </body>
     </html>

@@ -3,6 +3,7 @@ and usage counters for quotas. Tables are service-role only (RLS on, no policies
 
 from __future__ import annotations
 
+import logging
 import re
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -13,6 +14,8 @@ from core.features import tier_level
 from core.locales import restaurant_languages
 from db.mappers import _first
 from db.stores.base import Store
+
+logger = logging.getLogger(__name__)
 
 SLUG_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 SLUG_MIN, SLUG_MAX = 3, 40
@@ -312,6 +315,34 @@ class OnboardingStore(Store):
         self._client.table("onboarding_drafts").update(
             {**fields, "updated_at": _now().isoformat()}
         ).eq("id", draft_id).execute()
+
+    # -- scan quality (analytics) ----------------------------------------------------
+    # Best effort, and apart from DRAFT_FIELDS: a database that has not run the scan_quality
+    # migration yet must not fail a scan or a publish, and the client never sees these columns.
+
+    async def save_scan_snapshot(self, draft_id: str, original: dict[str, Any], metrics: dict[str, Any]) -> None:
+        try:
+            await self.update_draft(draft_id, {"scan_original": original, "scan_metrics": metrics})
+        except Exception:
+            logger.warning("Scan snapshot of draft %s was not saved", draft_id, exc_info=True)
+
+    async def scan_snapshot(self, draft_id: str) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+        try:
+            return await self._run(self._scan_snapshot_sync, draft_id)
+        except Exception:
+            logger.warning("Scan snapshot of draft %s could not be read", draft_id, exc_info=True)
+            return None, {}
+
+    def _scan_snapshot_sync(self, draft_id: str) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+        resp = (
+            self._client.table("onboarding_drafts")
+            .select("scan_original,scan_metrics")
+            .eq("id", draft_id)
+            .limit(1)
+            .execute()
+        )
+        row = _first(resp.data or []) or {}
+        return row.get("scan_original"), dict(row.get("scan_metrics") or {})
 
     # -- usage / quotas --------------------------------------------------------------
 
