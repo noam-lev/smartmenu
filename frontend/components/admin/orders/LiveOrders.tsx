@@ -14,7 +14,7 @@ import type { Locale } from "@/types/menu";
 type Props = { slug: string; t: OrdersMessages; locale: Locale; rtl: boolean };
 
 export default function LiveOrders({ slug, t, locale, rtl }: Props) {
-  const { snapshot, error, stale, sound, enableSound, refresh } = useLiveOrders(slug);
+  const { snapshot, error, stale, sound, soundBlocked, toggleSound, refresh } = useLiveOrders(slug);
   const { confirm } = useDialogs();
   const [movingId, setMovingId] = useState<string | null>(null);
   const [printing, setPrinting] = useState<RestaurantOrder | null>(null);
@@ -36,11 +36,28 @@ export default function LiveOrders({ slug, t, locale, rtl }: Props) {
   const columns = [
     { title: t.columnNew, orders: snapshot?.orders.filter((o) => o.status === "new") ?? [] },
     { title: t.columnInProgress, orders: snapshot?.orders.filter((o) => o.status === "in_progress") ?? [] },
-    {
-      title: t.columnDone,
-      orders: (snapshot?.orders.filter((o) => o.status === "completed" || o.status === "cancelled") ?? []).reverse(),
-    },
   ];
+  // Finished orders stay out of the way until someone asks for them.
+  const done = (snapshot?.orders.filter((o) => o.status === "completed" || o.status === "cancelled") ?? []).reverse();
+
+  const card = (order: RestaurantOrder) => (
+    <OrderCard
+      key={order.id}
+      order={order}
+      t={t}
+      locale={locale}
+      busy={movingId === order.id}
+      onPrint={() => setPrinting(order)}
+      onMove={async (status) => {
+        if (status === "cancelled" && !(await confirm({ title: t.cancel, message: fill(t.cancelConfirm, order.display_number), variant: "danger" }))) return;
+        await act(order, () => setOrderStatus(slug, order.id, status));
+      }}
+      onBlock={async () => {
+        if (!(await confirm({ title: t.block, message: t.blockConfirm, variant: "danger" }))) return;
+        await act(order, () => blockOrderSender(slug, order.id));
+      }}
+    />
+  );
 
   return (
     <div>
@@ -48,21 +65,23 @@ export default function LiveOrders({ slug, t, locale, rtl }: Props) {
         <p className={`flex items-center gap-2 text-sm ${stale ? "font-semibold text-red-600" : "text-zinc-500"}`} role="status">
           <span className={`h-2.5 w-2.5 rounded-full ${stale ? "bg-red-600" : "bg-emerald-500"}`} />
           {stale ? t.disconnected : t.connected}
+          <span className="text-zinc-400">· {t.dayHint}</span>
         </p>
         <button
           type="button"
-          onClick={enableSound}
+          onClick={toggleSound}
+          aria-pressed={sound}
           className={`inline-flex min-h-[44px] items-center gap-2 rounded-xl border px-3 text-sm font-semibold ${
-            sound ? "border-zinc-200 text-zinc-600" : "border-amber-400 bg-amber-50 text-amber-900"
+            sound && !soundBlocked ? "border-zinc-200 text-zinc-600" : "border-amber-400 bg-amber-50 text-amber-900"
           }`}
         >
-          {sound ? <Volume2 className="h-4 w-4" aria-hidden /> : <VolumeX className="h-4 w-4" aria-hidden />}
-          {sound ? t.soundOn : t.soundOff}
+          {sound && !soundBlocked ? <Volume2 className="h-4 w-4" aria-hidden /> : <VolumeX className="h-4 w-4" aria-hidden />}
+          {soundBlocked ? t.soundBlocked : sound ? t.soundOn : t.soundOff}
         </button>
       </div>
       {snapshot?.busy ? <p className="mb-3 rounded-xl bg-red-50 p-3 text-sm font-semibold text-red-800">{t.busy}</p> : null}
       {actionError || error ? <p role="alert" className="mb-3 text-sm text-red-600">{actionError ?? error}</p> : null}
-      <div className="grid gap-4 md:grid-cols-3">
+      <div className="grid gap-4 md:grid-cols-2">
         {columns.map((column, index) => (
           <section key={column.title} aria-label={column.title}>
             <h2 className="mb-2 text-sm font-bold text-zinc-700">
@@ -70,28 +89,19 @@ export default function LiveOrders({ slug, t, locale, rtl }: Props) {
             </h2>
             <div className="space-y-3">
               {column.orders.length === 0 && index === 0 ? <p className="text-sm text-zinc-400">{t.none}</p> : null}
-              {column.orders.map((order) => (
-                <OrderCard
-                  key={order.id}
-                  order={order}
-                  t={t}
-                  locale={locale}
-                  busy={movingId === order.id}
-                  onPrint={() => setPrinting(order)}
-                  onMove={async (status) => {
-                    if (status === "cancelled" && !(await confirm({ title: t.cancel, message: fill(t.cancelConfirm, order.display_number), variant: "danger" }))) return;
-                    await act(order, () => setOrderStatus(slug, order.id, status));
-                  }}
-                  onBlock={async () => {
-                    if (!(await confirm({ title: t.block, message: t.blockConfirm, variant: "danger" }))) return;
-                    await act(order, () => blockOrderSender(slug, order.id));
-                  }}
-                />
-              ))}
+              {column.orders.map(card)}
             </div>
           </section>
         ))}
       </div>
+      {done.length ? (
+        <details className="mt-6">
+          <summary className="min-h-[44px] cursor-pointer text-sm font-bold text-zinc-700">
+            {t.columnDone} <span className="text-zinc-400">({done.length})</span>
+          </summary>
+          <div className="mt-2 grid gap-3 md:grid-cols-3">{done.map(card)}</div>
+        </details>
+      ) : null}
       {printing ? <OrderTicket order={printing} t={t} rtl={rtl} onDone={donePrinting} /> : null}
     </div>
   );

@@ -20,7 +20,7 @@ export default function OrderStatusBanner({
 }: {
   token: string;
   locale: Locale;
-  onClose: () => void;
+  onClose: (token: string) => void;
 }) {
   const [order, setOrder] = useState<OrderStatusInfo | null>(null);
   const done = order?.status === "completed" || order?.status === "cancelled";
@@ -33,7 +33,7 @@ export default function OrderStatusBanner({
       if (document.visibilityState === "visible") {
         const result = await fetchOrderStatus(token);
         if (stopped) return;
-        if (result === "gone") return onClose();
+        if (result === "gone") return onClose(token);
         if (result) {
           setOrder(result);
           if (result.status === "completed" || result.status === "cancelled") return;
@@ -69,7 +69,7 @@ export default function OrderStatusBanner({
         <p className="text-sm">{getUiMessage(STATUS_KEYS[order.status], locale)}</p>
       </div>
       {done ? (
-        <button type="button" onClick={onClose} className="shrink-0 text-sm font-semibold underline">
+        <button type="button" onClick={() => onClose(token)} className="shrink-0 text-sm font-semibold underline">
           {getUiMessage("orderDismiss", locale)}
         </button>
       ) : null}
