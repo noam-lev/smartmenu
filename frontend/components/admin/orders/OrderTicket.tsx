@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 
 import { fill, type OrdersMessages } from "@/lib/ordersI18n";
+import { itemCount, modifierLine } from "@/lib/ticket";
 import type { RestaurantOrder } from "@/lib/ownerOrdersApi";
 import "./orders-print.css";
 
@@ -42,28 +43,36 @@ export default function OrderTicket({
     };
   }, [order.id, onDone]);
 
+  const at = new Date(order.created_at);
+  const locale = rtl ? "he-IL" : "en-GB";
+  const time = `${at.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" })} · ${at.toLocaleDateString(locale, { day: "2-digit", month: "2-digit" })}`;
+
   return createPortal(
     <div ref={ref} className="order-ticket" dir={rtl ? "rtl" : "ltr"}>
-      <p style={{ fontSize: 26, fontWeight: 700 }}>#{order.display_number}</p>
-      <p style={{ fontSize: 18, fontWeight: 700 }}>{orderOrigin(order, t)}</p>
-      <p>{new Date(order.created_at).toLocaleString(rtl ? "he-IL" : "en-GB")}</p>
+      <p className="order-ticket-where">
+        {order.table_number ? fill(t.table, order.table_number) : order.source === "named" ? t.pickup : order.source === "waiter" ? t.waiter : t.general}
+      </p>
+      {order.guest_label ? <p className="order-ticket-name">{order.guest_label}</p> : null}
+      <p className="order-ticket-meta">
+        <span>#{order.display_number}</span>
+        <span>{time}</span>
+      </p>
       <hr />
       {order.lines.map((line) => (
-        <div key={line.id} style={{ margin: "6px 0" }}>
-          <p style={{ fontSize: 16, fontWeight: 700 }}>
+        <div key={line.id} className="order-ticket-line">
+          <p className="order-ticket-item">
             {line.quantity} × {line.name_snapshot}
             {line.variant_name ? ` (${line.variant_name})` : ""}
           </p>
-          {line.modifier_snapshot?.map((m, i) => <p key={i}>+ {m.name}</p>)}
-          {line.notes ? <p>* {line.notes}</p> : null}
+          {line.modifier_snapshot?.map((m, i) => (
+            <p key={i} className="order-ticket-extra">{modifierLine(m.name ?? "")}</p>
+          ))}
+          {line.notes ? <p className="order-ticket-note">{line.notes}</p> : null}
         </div>
       ))}
-      {order.notes ? (
-        <>
-          <hr />
-          <p style={{ fontWeight: 700 }}>{t.notes}: {order.notes}</p>
-        </>
-      ) : null}
+      {order.notes ? <p className="order-ticket-note">{t.notes}: {order.notes}</p> : null}
+      <hr />
+      <p className="order-ticket-count">{fill(t.itemCount, itemCount(order.lines))}</p>
     </div>,
     document.body,
   );
