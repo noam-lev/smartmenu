@@ -1141,18 +1141,6 @@ export function TenantAdminPage({
                 supportedLocales={supportedLocales}
                 onLocaleChange={setLocale}
               />
-              <button
-                type="button"
-                onClick={() => {
-                  const supabase = createSupabaseBrowserClient();
-                  void supabase.auth.signOut().then(() => {
-                    window.location.href = menuPath(restaurantSlug, menuPayload?.menu.slug);
-                  });
-                }}
-                className="rounded-full border border-zinc-300 px-3 py-1.5 text-xs font-semibold text-zinc-700 shadow-sm"
-              >
-                {getUiMessage("logout", locale)}
-              </button>
             </div>
           </div>
         </header>
