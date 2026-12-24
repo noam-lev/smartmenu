@@ -8,6 +8,7 @@ import {
   type PlanLimitsResponse,
 } from "@/lib/superadminApi";
 import { useSuperadminLang } from "@/context/SuperadminLangContext";
+import { useFadingStatus } from "@/hooks/useFadingStatus";
 
 /** Edit the item/category/scan/translate limits per plan. Empty field = code default. */
 export default function PlanLimitsCard() {
@@ -32,13 +33,7 @@ export default function PlanLimitsCard() {
       .catch((e: Error) => setStatus(e.message));
   }, []);
 
-  // "Saved" leaves on its own; errors stay.
-  const saved = t("limits.saved");
-  useEffect(() => {
-    if (status !== saved) return;
-    const id = setTimeout(() => setStatus(null), 4000);
-    return () => clearTimeout(id);
-  }, [status, saved]);
+  useFadingStatus(status, t("limits.saved"), setStatus);
 
   async function save() {
     if (!data) return;
