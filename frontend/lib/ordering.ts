@@ -1,6 +1,6 @@
 /** What a diner may order, from the menu payload's `ordering` block. */
 
-export type DinerChannel = "table" | "general" | "named";
+export type DinerChannel = "table" | "named";
 
 export type OrderingInfo = {
   channels: DinerChannel[];
@@ -22,8 +22,7 @@ export function dinerChannel(
 ): DinerChannel | null {
   const channels = ordering?.channels ?? [];
   if (tableNumber !== null && channels.includes("table")) return "table";
-  // Without a table: a name identifies the diner better than an anonymous order.
+  // Without a table the diner must say who they are.
   if (channels.includes("named")) return "named";
-  if (channels.includes("general")) return "general";
   return null;
 }
