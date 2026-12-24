@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 
+import { useFadingStatus } from "@/hooks/useFadingStatus";
 import type { OrdersMessages } from "@/lib/ordersI18n";
 import { saveOrderingSettings, type OrderingSettingsView } from "@/lib/ownerOrdersApi";
 import type { Locale } from "@/types/menu";
@@ -29,6 +30,7 @@ export default function TaxSettingsForm({ slug, t, locale, view, onSaved }: Prop
   const [rate, setRate] = useState(view.tax.rate ? String(view.tax.rate) : "");
   const [label, setLabel] = useState(view.tax.label);
   const [status, setStatus] = useState<string | null>(null);
+  useFadingStatus(status, t.saved, setStatus);
   const [isSaving, setIsSaving] = useState(false);
 
   // The country only fills in a suggested rate; it never turns tax on.
