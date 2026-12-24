@@ -28,7 +28,7 @@ def test_owner_saves_and_reads_settings_without_touching_other_keys(client, fake
     assert res.status_code == 200, res.text
     assert restaurant["settings"]["currency"] == "ILS" and restaurant["settings"]["country"] == "IL"
     view = client.get(URL, headers=auth(OWNER_A)).json()
-    assert view["ordering"]["channels"] == {"table": True, "general": False, "named": True, "waiter": False}
+    assert view["ordering"]["channels"] == {"table": True, "named": True, "waiter": False}
     assert view["tax"] == {"mode": "inclusive", "rate": 18.0, "label": "VAT"}
     assert {"IL", "US"} <= {c["code"] for c in view["tax_countries"]}
 

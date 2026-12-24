@@ -38,7 +38,9 @@ export type RestaurantOrder = {
 export type OrdersSnapshot = { orders: RestaurantOrder[]; busy: boolean; server_time: string };
 
 export type OrderingPreferences = {
-  channels: { table: boolean; general: boolean; named: boolean; waiter: boolean };
+  channels: { table: boolean; named: boolean; waiter: boolean };
+  /** The restaurant works with tables. */
+  tables: boolean;
   waiter_call: boolean;
   auto_accept: boolean;
   table_count: number | null;

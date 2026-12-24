@@ -65,6 +65,7 @@ export default function LiveOrders({ slug, t, locale, rtl }: Props) {
         <p className={`flex items-center gap-2 text-sm ${stale ? "font-semibold text-red-600" : "text-zinc-500"}`} role="status">
           <span className={`h-2.5 w-2.5 rounded-full ${stale ? "bg-red-600" : "bg-emerald-500"}`} />
           {stale ? t.disconnected : t.connected}
+          <span className="text-zinc-400">· {t.dayHint}</span>
         </p>
         <button
           type="button"

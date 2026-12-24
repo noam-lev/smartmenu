@@ -12,7 +12,7 @@ from typing import Any, Final
 
 from core.features import plan_meets_feature, tier_level
 
-DINER_CHANNELS: Final[tuple[str, ...]] = ("table", "general", "named")
+DINER_CHANNELS: Final[tuple[str, ...]] = ("table", "named")
 CHANNEL_KEYS: Final[tuple[str, ...]] = (*DINER_CHANNELS, "waiter")
 MAX_TABLES: Final[int] = 500
 # Which waiting order of one table is turned away; the owner may change it.
@@ -29,13 +29,13 @@ _TRIAL_OVER: Final[frozenset[str]] = frozenset({"grace", "expired"})
 @dataclass(frozen=True)
 class OrderingSettings:
     table: bool = False
-    general: bool = False
     named: bool = False
     waiter: bool = False
     waiter_call: bool = False
     auto_accept: bool = False
     table_count: int | None = None
     table_reject_from: int = DEFAULT_REJECT_FROM
+    tables: bool = False  # the restaurant works with tables
 
     def diner_channels(self) -> list[str]:
         return [c for c in DINER_CHANNELS if getattr(self, c)]
@@ -49,18 +49,19 @@ def parse_ordering_settings(settings: object) -> OrderingSettings:
     channels = raw.get("channels") if isinstance(raw.get("channels"), dict) else {}
     count = raw.get("table_count")
     valid_count = isinstance(count, int) and not isinstance(count, bool) and 1 <= count <= MAX_TABLES
+    tables = raw.get("tables") if isinstance(raw.get("tables"), bool) else channels.get("table") is True
     reject = raw.get("table_reject_from")
     valid_reject = (
         isinstance(reject, int) and not isinstance(reject, bool)
         and MIN_REJECT_FROM <= reject <= MAX_REJECT_FROM
     )
     return OrderingSettings(
-        table=channels.get("table") is True,
-        general=channels.get("general") is True,
+        tables=tables,
+        table=tables and channels.get("table") is True,
         named=channels.get("named") is True,
         waiter=channels.get("waiter") is True,
         # Calling a waiter only makes sense from a table.
-        waiter_call=raw.get("waiter_call") is True and channels.get("table") is True,
+        waiter_call=raw.get("waiter_call") is True and tables,
         auto_accept=raw.get("auto_accept") is True,
         table_count=count if valid_count else None,
         table_reject_from=reject if valid_reject else DEFAULT_REJECT_FROM,

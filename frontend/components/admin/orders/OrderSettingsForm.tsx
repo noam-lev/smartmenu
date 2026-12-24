@@ -51,35 +51,80 @@ export default function OrderSettingsForm({ slug, t, locale, view, onSaved }: Pr
       {text}
     </label>
   );
-  const channel = (key: keyof OrderingPreferences["channels"], text: string) =>
-    check(ordering.channels[key], text, (v) => setOrdering({ ...ordering, channels: { ...ordering.channels, [key]: v } }));
+  const radio = (name: string, checked: boolean, text: string, hint: string, onSelect: () => void) => (
+    <label className="flex min-h-[44px] items-start gap-3 py-1 text-sm text-zinc-900">
+      <input type="radio" name={name} className="mt-0.5 h-5 w-5 shrink-0" checked={checked} onChange={onSelect} />
+      <span>
+        {text}
+        <span className="block text-xs text-zinc-500">{hint}</span>
+      </span>
+    </label>
+  );
+
+  // The two questions the owner answers; the stored channels follow from them.
+  const tables = ordering.tables;
+  const who = ordering.channels.table || ordering.channels.named ? "diners" : ordering.channels.waiter ? "staff" : "none";
+  const pickup = tables && ordering.channels.named;
+  const apply = (next: { tables?: boolean; who?: typeof who; pickup?: boolean; staff?: boolean }) => {
+    const hasTables = next.tables ?? tables;
+    const by = next.who ?? who;
+    const diners = by === "diners";
+    setOrdering({
+      ...ordering,
+      tables: hasTables,
+      channels: {
+        table: diners && hasTables,
+        named: diners && (!hasTables || (next.pickup ?? pickup)),
+        waiter: by === "staff" || (diners && (next.staff ?? ordering.channels.waiter)),
+      },
+      waiter_call: hasTables && ordering.waiter_call,
+    });
+  };
 
   return (
     <div className="mx-auto max-w-xl space-y-4">
       <section className={card}>
-        <h2 className="text-base font-semibold text-zinc-900">{t.channelsTitle}</h2>
+        <h2 className="text-base font-semibold text-zinc-900">{t.tablesTitle}</h2>
         <div className="mt-2">
-          {channel("table", t.channelTable)}
-          {channel("general", t.channelGeneral)}
-          {channel("named", t.channelNamed)}
-          {channel("waiter", t.channelWaiter)}
+          {radio("tables", tables, t.withTables, t.withTablesHint, () => apply({ tables: true }))}
+          {radio("tables", !tables, t.withoutTables, t.withoutTablesHint, () => apply({ tables: false }))}
         </div>
-        <p className="text-xs text-zinc-500">{t.channelsHint}</p>
-        <label className="mt-3 block text-sm text-zinc-700">
-          {t.tableCount}
-          <input
-            type="number" min={1} max={500} inputMode="numeric" className={input}
-            value={ordering.table_count ?? ""}
-            onChange={(e) => setOrdering({ ...ordering, table_count: e.target.value ? Number(e.target.value) : null })}
-          />
-        </label>
+        {tables ? (
+          <>
+            <label className="mt-2 block text-sm text-zinc-700">
+              {t.tableCount}
+              <input
+                type="number" min={1} max={500} inputMode="numeric" className={input}
+                value={ordering.table_count ?? ""}
+                onChange={(e) => setOrdering({ ...ordering, table_count: e.target.value ? Number(e.target.value) : null })}
+              />
+            </label>
+            <div className="mt-2">
+              {check(ordering.waiter_call, t.waiterCall, (v) => setOrdering({ ...ordering, waiter_call: v }))}
+            </div>
+          </>
+        ) : null}
+      </section>
+
+      <section className={card}>
+        <h2 className="text-base font-semibold text-zinc-900">{t.whoTitle}</h2>
         <div className="mt-2">
-          {ordering.channels.table
-            ? check(ordering.waiter_call, t.waiterCall, (v) => setOrdering({ ...ordering, waiter_call: v }))
-            : null}
-          {check(ordering.auto_accept, t.autoAccept, (v) => setOrdering({ ...ordering, auto_accept: v }))}
+          {radio("who", who === "diners", t.whoDiners, tables ? t.whoDinersTablesHint : t.whoDinersNamedHint, () => apply({ who: "diners" }))}
+          {who === "diners" ? (
+            <div className="ms-8">
+              {tables ? check(pickup, t.alsoPickup, (v) => apply({ pickup: v })) : null}
+              {check(ordering.channels.waiter, t.alsoStaff, (v) => apply({ staff: v }))}
+            </div>
+          ) : null}
+          {radio("who", who === "staff", t.whoStaff, t.whoStaffHint, () => apply({ who: "staff" }))}
+          {radio("who", who === "none", t.whoNone, t.whoNoneHint, () => apply({ who: "none" }))}
         </div>
-        {ordering.channels.table ? (
+        {who !== "none" ? (
+          <div className="mt-2">
+            {check(ordering.auto_accept, t.autoAccept, (v) => setOrdering({ ...ordering, auto_accept: v }))}
+          </div>
+        ) : null}
+        {who === "diners" && tables ? (
           <label className="mt-3 block text-sm text-zinc-700">
             {t.rejectFrom}
             <input

@@ -18,6 +18,7 @@ from api.dependencies import (
     get_supabase_client,
     verify_restaurant_access,
 )
+from core.business_day import day_start
 from core.order_pricing import OrderError, RequestedLine
 from core.ordering import ordering_capabilities, parse_ordering_settings
 from db.stores.accounts import AccountStore
@@ -25,6 +26,7 @@ from db.stores.menu_read import MenuReadStore
 from db.stores.modifiers import ModifierStore
 from db.stores.orders import OrderStore
 from db.stores.platform_flags import PlatformFlagsStore
+from services import human_pass
 from services.order_service import (
     MAX_WAITING_PER_RESTAURANT,
     TooManyOrders,
@@ -32,7 +34,7 @@ from services.order_service import (
     hash_ip,
     place_order,
 )
-from services.turnstile import verify_turnstile
+from services.turnstile import turnstile_enabled, verify_turnstile
 
 logger = logging.getLogger(__name__)
 
@@ -72,7 +74,7 @@ class OrderLineBody(BaseModel):
 class DinerOrderBody(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
-    channel: Literal["table", "general", "named"]
+    channel: Literal["table", "named"]
     lines: list[OrderLineBody] = Field(min_length=1, max_length=30)
     idempotency_key: uuid.UUID
     device_id: uuid.UUID
@@ -82,6 +84,7 @@ class DinerOrderBody(BaseModel):
     phone: str = Field(default="", max_length=30)
     notes: str = Field(default="", max_length=300)
     turnstile_token: str | None = Field(default=None, max_length=4096)
+    human_pass: str | None = Field(default=None, max_length=200)
 
 
 class PlacedOrder(BaseModel):
@@ -89,6 +92,7 @@ class PlacedOrder(BaseModel):
     display_number: int
     status: str
     total: float
+    human_pass: str | None = None  # skips the CAPTCHA for a day
 
 
 class OrderStatus(BaseModel):
@@ -160,10 +164,15 @@ async def create_diner_order(
         await check_limits(
             store, restaurant_id, ip_hash=ip_hash, device_id=device_id, table_number=table_number,
             table_reject_from=parse_ordering_settings(restaurant.get("settings") or {}).table_reject_from,
+            since=day_start(restaurant.get("settings")),
         )
         # Without a table there is nothing physical behind the order, so prove a person sent it.
-        if body.channel != "table" and not await verify_turnstile(body.turnstile_token, ip, action="order"):
-            raise OrderError("verification_failed", "Verification failed, please try again.")
+        new_pass = None
+        if body.channel != "table" and not human_pass.is_valid(body.human_pass, restaurant_id, device_id):
+            if not await verify_turnstile(body.turnstile_token, ip, action="order"):
+                raise OrderError("verification_failed", "Verification failed, please try again.")
+            if turnstile_enabled():
+                new_pass = human_pass.issue(restaurant_id, device_id)
         prefs = (restaurant.get("settings") or {}).get("ordering") or {}
         result = await place_order(
             store=store,
@@ -187,7 +196,9 @@ async def create_diner_order(
         raise _refuse(exc.code, exc.message, status.HTTP_429_TOO_MANY_REQUESTS) from exc
     except OrderError as exc:
         raise _refuse(exc.code, exc.message) from exc
-    return _placed(result)
+    placed = _placed(result)
+    placed.human_pass = new_pass
+    return placed
 
 
 @diner_router.get("/order-status/{order_token}", response_model=OrderStatus)
@@ -220,11 +231,12 @@ async def list_orders(
     store: OrderStore = Depends(get_orders),
 ) -> dict[str, Any]:
     restaurant_id = access["restaurant_id"]
+    today = day_start(await store.settings(restaurant_id))
     if scope == "history":
-        orders = await store.history(restaurant_id)
+        orders = await store.history(restaurant_id, today)
         busy = False
     else:
-        orders = await store.list_active(restaurant_id)
+        orders = await store.list_active(restaurant_id, today)
         busy = sum(1 for o in orders if o["status"] == "new") >= MAX_WAITING_PER_RESTAURANT
     return {
         "orders": orders,

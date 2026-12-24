@@ -42,7 +42,6 @@ class Channels(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     table: bool = False
-    general: bool = False
     named: bool = False
     waiter: bool = False
 
@@ -51,6 +50,7 @@ class OrderingBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     channels: Channels
+    tables: bool | None = None  # omitted: follows the table channel
     waiter_call: bool = False
     auto_accept: bool = False
     table_count: int | None = Field(default=None, ge=1, le=MAX_TABLES)
@@ -105,7 +105,8 @@ async def _view(
             plan_tier or "free", sub_status, free_gets_pro=flags["free_gets_pro_ordering"]
         ),
         "ordering": {
-            "channels": {c: getattr(prefs, c) for c in ("table", "general", "named", "waiter")},
+            "channels": {c: getattr(prefs, c) for c in ("table", "named", "waiter")},
+            "tables": prefs.tables,
             "waiter_call": prefs.waiter_call,
             "auto_accept": prefs.auto_accept,
             "table_count": prefs.table_count,
