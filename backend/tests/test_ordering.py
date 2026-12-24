@@ -7,7 +7,7 @@ from db.stores import platform_flags
 
 from tests.conftest import OWNER_A, SUPER
 
-ALL_ON = {"ordering": {"channels": {"table": True, "general": True, "named": True, "waiter": True},
+ALL_ON = {"ordering": {"channels": {"table": True, "named": True, "waiter": True},
                        "waiter_call": True, "table_count": 12}}
 
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 
 import { fill, type OrdersMessages } from "@/lib/ordersI18n";
@@ -25,17 +25,25 @@ export default function OrderTicket({
   rtl: boolean;
   onDone: () => void;
 }) {
+  const ref = useRef<HTMLDivElement>(null);
+
   useEffect(() => {
+    // A receipt is as long as its content. CSS has no "80mm by auto" page, so measure the ticket.
+    const page = document.createElement("style");
+    const height = Math.ceil(((ref.current?.offsetHeight ?? 0) * 25.4) / 96) + 6;
+    page.textContent = `@page { size: 80mm ${Math.max(height, 90)}mm; margin: 0; }`;
+    document.head.appendChild(page);
     window.addEventListener("afterprint", onDone, { once: true });
     const timer = window.setTimeout(() => window.print(), 50);
     return () => {
       window.clearTimeout(timer);
       window.removeEventListener("afterprint", onDone);
+      page.remove();
     };
   }, [order.id, onDone]);
 
   return createPortal(
-    <div className="order-ticket" dir={rtl ? "rtl" : "ltr"}>
+    <div ref={ref} className="order-ticket" dir={rtl ? "rtl" : "ltr"}>
       <p style={{ fontSize: 26, fontWeight: 700 }}>#{order.display_number}</p>
       <p style={{ fontSize: 18, fontWeight: 700 }}>{orderOrigin(order, t)}</p>
       <p>{new Date(order.created_at).toLocaleString(rtl ? "he-IL" : "en-GB")}</p>

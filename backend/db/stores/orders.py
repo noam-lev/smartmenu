@@ -10,7 +10,6 @@ from db.stores.base import Store
 
 ACTIVE_STATUSES = ("new", "in_progress")
 _DONE_STATUSES = ("completed", "cancelled")
-RECENT_HOURS = 12
 HISTORY_DAYS = 7
 _LINE_COLUMNS = "id,order_id,quantity,unit_price,line_total,name_snapshot,variant_name,modifier_snapshot,notes"
 _ORDER_COLUMNS = (
@@ -213,41 +212,45 @@ class OrderStore(Store):
 
         return await self._run(call)
 
-    async def list_active(self, restaurant_id: str) -> list[dict[str, Any]]:
-        """Open orders plus the ones closed in the last hours, oldest first, with lines."""
-        return await self._run(self._list_active_sync, restaurant_id)
+    async def list_active(self, restaurant_id: str, since: datetime) -> list[dict[str, Any]]:
+        """The orders of the working day that began at `since`, oldest first, with lines."""
+        return await self._run(self._list_active_sync, restaurant_id, since.isoformat())
 
-    def _list_active_sync(self, restaurant_id: str) -> list[dict[str, Any]]:
+    def _list_active_sync(self, restaurant_id: str, since: str) -> list[dict[str, Any]]:
         def query() -> Any:
             return self._client.table("orders").select(_ORDER_COLUMNS).eq("restaurant_id", restaurant_id)
 
-        open_rows = query().in_("status", list(ACTIVE_STATUSES)).limit(200).execute().data or []
+        open_rows = query().in_("status", list(ACTIVE_STATUSES)).gte("created_at", since).limit(200).execute().data or []
         closed = (
             query()
             .in_("status", list(_DONE_STATUSES))
-            .gte("updated_at", _since(hours=RECENT_HOURS))
+            .gte("created_at", since)
             .order("updated_at", desc=True)
-            .limit(50)
+            .limit(100)
             .execute()
             .data
             or []
         )
         return self._with_lines(sorted([*open_rows, *closed], key=lambda o: o["display_number"]))
 
-    async def history(self, restaurant_id: str) -> list[dict[str, Any]]:
+    async def history(self, restaurant_id: str, today: datetime) -> list[dict[str, Any]]:
+        """A week of closed orders, plus ones left unhandled on an earlier day."""
         def call() -> list[dict[str, Any]]:
             rows = (
                 self._client.table("orders")
                 .select(_ORDER_COLUMNS)
                 .eq("restaurant_id", restaurant_id)
-                .in_("status", list(_DONE_STATUSES))
                 .gte("created_at", _since(days=HISTORY_DAYS))
                 .order("created_at", desc=True)
-                .limit(200)
+                .limit(300)
                 .execute()
                 .data
                 or []
             )
+            rows = [
+                r for r in rows
+                if r["status"] in _DONE_STATUSES or datetime.fromisoformat(r["created_at"]) < today
+            ]
             return self._with_lines(rows)
 
         return await self._run(call)
@@ -273,11 +276,11 @@ class OrderStore(Store):
         return int(count) if count is not None else len(resp.data or [])
 
     async def count(
-        self, restaurant_id: str, *, minutes: int | None = None,
+        self, restaurant_id: str, *, minutes: int | None = None, since: datetime | None = None,
         statuses: list[str] | None = None, **filters: Any,
     ) -> int:
-        since = _since(minutes=minutes) if minutes else None
-        return await self._run(self._count, restaurant_id, filters, since, statuses or [])
+        start = since.isoformat() if since else (_since(minutes=minutes) if minutes else None)
+        return await self._run(self._count, restaurant_id, filters, start, statuses or [])
 
     async def is_blocked(self, restaurant_id: str, ip_hash: str, device_id: str) -> bool:
         def call() -> bool:
@@ -296,6 +299,48 @@ class OrderStore(Store):
             )
 
         return await self._run(call)
+
+    async def blocks(self, restaurant_id: str) -> list[dict[str, Any]]:
+        """Blocked senders, newest first, each with the latest order that identifies it."""
+
+        def call() -> list[dict[str, Any]]:
+            rows = (
+                self._client.table("blocked_order_clients")
+                .select("id,device_id,created_at")
+                .eq("restaurant_id", restaurant_id)
+                .order("created_at", desc=True)
+                .limit(100)
+                .execute()
+                .data
+                or []
+            )
+            result = []
+            for row in rows:
+                orders = []
+                if row.get("device_id"):
+                    orders = (
+                        self._client.table("orders")
+                        .select("display_number,guest_label,customer_phone,table_number")
+                        .eq("restaurant_id", restaurant_id)
+                        .eq("device_id", row["device_id"])
+                        .order("created_at", desc=True)
+                        .limit(1)
+                        .execute()
+                        .data
+                        or []
+                    )
+                result.append({"id": row["id"], "created_at": row.get("created_at"),
+                               "order": orders[0] if orders else None})
+            return result
+
+        return await self._run(call)
+
+    async def unblock(self, restaurant_id: str, block_id: str) -> None:
+        def call() -> None:
+            (self._client.table("blocked_order_clients").delete()
+             .eq("restaurant_id", restaurant_id).eq("id", block_id).execute())
+
+        await self._run(call)
 
     async def unblock_all(self, restaurant_id: str) -> None:
         def call() -> None:
