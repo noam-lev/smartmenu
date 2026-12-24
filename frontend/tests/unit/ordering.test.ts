@@ -12,9 +12,9 @@ describe("diner ordering", () => {
     expect(dinerChannel({ channels: ["table"] }, 4)).toBe("table");
   });
 
-  it("prefers a named order without a table", () => {
-    expect(dinerChannel({ channels: ["general", "named"] }, null)).toBe("named");
-    expect(dinerChannel({ channels: ["general"] }, 4)).toBe("general");
+  it("asks for a name without a table", () => {
+    expect(dinerChannel({ channels: ["table", "named"] }, null)).toBe("named");
+    expect(dinerChannel({ channels: ["table", "named"] }, 4)).toBe("table");
   });
 
   it("reads only sane table numbers", () => {

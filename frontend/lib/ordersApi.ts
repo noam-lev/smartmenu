@@ -10,6 +10,8 @@ export type PlacedOrder = {
   display_number: number;
   status: OrderStatusValue;
   total: number;
+  /** Skips the "are you human" check for a day. */
+  human_pass?: string | null;
 };
 
 export type OrderStatusInfo = {
@@ -38,6 +40,7 @@ export type DinerOrderRequest = {
   phone?: string;
   notes?: string;
   turnstile_token?: string;
+  human_pass?: string;
 };
 
 export class OrderRequestError extends Error {
@@ -115,19 +118,56 @@ export function deviceId(): string {
   }
 }
 
-export function rememberOrder(slug: string, token: string | null): void {
+// The diner's own orders from this visit: a new day starts the list over.
+const KEEP_ORDERS_MS = 18 * 60 * 60 * 1000;
+const KEEP_ORDERS = 10;
+
+type Remembered = { token: string; at: number };
+
+function readOrders(slug: string): Remembered[] {
   try {
-    if (token) localStorage.setItem(orderKey(slug), token);
-    else localStorage.removeItem(orderKey(slug));
+    const list = JSON.parse(localStorage.getItem(orderKey(slug)) ?? "[]") as Remembered[];
+    return Array.isArray(list) ? list.filter((o) => Date.now() - o.at < KEEP_ORDERS_MS) : [];
   } catch {
-    // private mode: the status banner just does not survive a reload
+    return [];
   }
 }
 
-export function rememberedOrder(slug: string): string | null {
+function writeOrders(slug: string, list: Remembered[]): string[] {
   try {
-    return localStorage.getItem(orderKey(slug));
+    localStorage.setItem(orderKey(slug), JSON.stringify(list));
+  } catch {
+    // private mode: the status banners just do not survive a reload
+  }
+  return list.map((o) => o.token);
+}
+
+/** Newest first. */
+export const rememberedOrders = (slug: string): string[] => readOrders(slug).map((o) => o.token);
+
+export const rememberOrder = (slug: string, token: string): string[] =>
+  writeOrders(slug, [{ token, at: Date.now() }, ...readOrders(slug).filter((o) => o.token !== token)].slice(0, KEEP_ORDERS));
+
+export const forgetOrder = (slug: string, token: string): string[] =>
+  writeOrders(slug, readOrders(slug).filter((o) => o.token !== token));
+
+const passKey = (slug: string) => `tafrito-human:${slug}`;
+
+/** The pass while it is still valid (it starts with its expiry, in seconds). */
+export function humanPass(slug: string): string | null {
+  try {
+    const pass = localStorage.getItem(passKey(slug));
+    return pass && Number(pass.split(".")[0]) * 1000 > Date.now() ? pass : null;
   } catch {
     return null;
+  }
+}
+
+export function keepHumanPass(slug: string, pass: string | null): void {
+  try {
+    if (pass) localStorage.setItem(passKey(slug), pass);
+    else localStorage.removeItem(passKey(slug));
+  } catch {
+    // private mode: the check simply runs again next time
   }
 }

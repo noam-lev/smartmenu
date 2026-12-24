@@ -36,9 +36,9 @@ def main() -> int:
             print(f"SKIP: missing {key} in environment")
             return 0
 
-    from services.image_service import delete_image, upload_image
+    from services.image_service import delete_image, folder_root, upload_image
 
-    test_folder = "smartmenu/_asset_folder_test"
+    test_folder = f"{folder_root()}/_asset_folder_test"
     url = upload_image(_TINY_PNG, folder=test_folder, content_type="image/png")
     print(f"uploaded: {url}")
 

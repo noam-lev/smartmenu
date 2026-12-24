@@ -360,3 +360,7 @@ body {
     animation: tf-cookie-wobble 3.2s ease-in-out infinite;
   }
 }
+
+@keyframes tf-shake { 0%,100% { transform: translateX(0); } 20%,60% { transform: translateX(-6px); } 40%,80% { transform: translateX(6px); } }
+.tf-shake { animation: tf-shake .4s ease; }
+@media (prefers-reduced-motion: reduce) { .tf-shake { animation: none; } }

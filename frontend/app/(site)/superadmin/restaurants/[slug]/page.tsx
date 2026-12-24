@@ -1,7 +1,7 @@
 "use client";
 
 import { currencyLabel, currencyOptions } from "../../../../../lib/currencies";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import {
@@ -63,6 +63,18 @@ function Alert({
     variant === "error"
       ? "border-red-200 bg-red-50 text-red-700"
       : "border-emerald-200 bg-emerald-50 text-emerald-700";
+
+  // Success messages leave on their own; errors stay until closed.
+  const dismiss = useRef(onDismiss);
+  useEffect(() => {
+    dismiss.current = onDismiss;
+  });
+  useEffect(() => {
+    if (variant !== "success") return;
+    const id = setTimeout(() => dismiss.current?.(), 4000);
+    return () => clearTimeout(id);
+  }, [variant, children]);
+
   return (
     <div className={`relative rounded-xl border px-4 py-3 text-sm ${colors}`}>
       {children}

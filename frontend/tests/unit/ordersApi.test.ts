@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { toRequestLines } from "../../lib/ordersApi";
+import { forgetOrder, rememberedOrders, rememberOrder, toRequestLines } from "../../lib/ordersApi";
 import type { CartLine } from "../../lib/cart";
 import { useCartStore } from "../../store/cartStore";
 
@@ -27,5 +27,20 @@ describe("toRequestLines", () => {
     add({ restaurantSlug: "s", itemId: "item", name: "Fries", quantity: 1, displayUnitPrice: 12 });
     add({ restaurantSlug: "s", itemId: "item", name: "Fries", quantity: 1, displayUnitPrice: 8, upsell: true });
     expect(useCartStore.getState().cartsByRestaurant.s.lines.map((l: CartLine) => l.unitPrice)).toEqual([12, 8]);
+  });
+});
+
+describe("the diner's orders", () => {
+  it("keeps every order until it is dismissed, newest first", () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+    });
+    rememberOrder("s", "a");
+    expect(rememberOrder("s", "b")).toEqual(["b", "a"]);
+    expect(forgetOrder("s", "a")).toEqual(["b"]);
+    expect(rememberedOrders("s")).toEqual(["b"]);
+    vi.unstubAllGlobals();
   });
 });

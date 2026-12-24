@@ -175,6 +175,7 @@ def test_create_restaurant_rpc_and_slug_taken(client) -> None:
 
 
 def test_order_round_trip_through_postgrest(client, seeded: Seeded) -> None:
+    from core.business_day import day_start
     from core.order_pricing import RequestedLine
     from db.stores.menu_read import MenuReadStore
     from db.stores.modifiers import ModifierStore
@@ -198,12 +199,16 @@ def test_order_round_trip_through_postgrest(client, seeded: Seeded) -> None:
         assert await store.count(seeded.restaurant_id, minutes=10, statuses=["new"]) == 1
         assert (await store.by_public_token(placed["public_token"]))["status"] == "new"
         await store.set_status(seeded.restaurant_id, placed["id"], "in_progress", None)
-        listed = await store.list_active(seeded.restaurant_id)
+        today = day_start({})
+        listed = await store.list_active(seeded.restaurant_id, today)
         assert listed[0]["status"] == "in_progress" and len(listed[0]["lines"]) == 2
         await store.set_status(seeded.restaurant_id, placed["id"], "completed", None)
-        assert len(await store.history(seeded.restaurant_id)) == 1
+        assert len(await store.history(seeded.restaurant_id, today)) == 1
         await store.block(seeded.restaurant_id, "hash", "device")
         assert await store.is_blocked(seeded.restaurant_id, "x", "device")
+        (blocked,) = await store.blocks(seeded.restaurant_id)
+        await store.unblock(seeded.restaurant_id, blocked["id"])
+        assert await store.blocks(seeded.restaurant_id) == []
         await store.unblock_all(seeded.restaurant_id)
 
     asyncio.run(flow())
