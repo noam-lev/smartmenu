@@ -10,10 +10,10 @@ export function preferencesForStyle(style: OrderingStyle, tableCount: number | n
   return {
     channels: {
       table: style === "table",
-      general: false,
       named: style === "counter",
       waiter: style === "table" || style === "waiter",
     },
+    tables: hasTables,
     waiter_call: hasTables,
     auto_accept: false,
     table_count: hasTables ? tableCount : null,
