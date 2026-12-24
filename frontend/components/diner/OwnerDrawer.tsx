@@ -21,6 +21,7 @@ import {
   QrCode,
 
   CreditCard,
+  ClipboardList,
   Settings,
 
   Share2,
@@ -30,6 +31,7 @@ import {
   X,
 
 } from "lucide-react";
+import { ordersMessages } from "../../lib/ordersI18n";
 import { billingMessages } from "../../lib/billingI18n";
 
 import type { FatMenuPayload, Locale, MenuCategory, SlimMenuPayload } from "../../types/menu";
@@ -527,6 +529,14 @@ export default function OwnerDrawer({
               {ownsCurrentRestaurant ? (
 <>
 
+                <Link
+                  href={tenantHref(`/${encodeURIComponent(currentSlug)}/admin/orders`, locale)}
+                  onClick={onClose}
+                  className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm font-medium text-zinc-800 hover:bg-zinc-100"
+                >
+                  <ClipboardList className="h-5 w-5 shrink-0 text-zinc-600" strokeWidth={1.75} aria-hidden />
+                  {ordersMessages(locale).nav}
+                </Link>
                 <Link
 
                   href={tenantHref(
