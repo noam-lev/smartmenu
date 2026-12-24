@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any
 
@@ -10,12 +11,14 @@ import pytest
 
 from core.order_pricing import Catalog, OrderError, RequestedLine, TaxSettings, apply_tax, price_lines
 from db.stores import platform_flags
+from core.business_day import day_start
+from core.ordering import DEFAULT_REJECT_FROM, parse_ordering_settings
 from db.stores.menu_read import MenuReadStore
 from services import order_service
 
 from tests.conftest import OWNER_A, OWNER_B
 
-ORDERING = {"channels": {"table": True, "general": True, "named": True}, "table_count": 10}
+ORDERING = {"channels": {"table": True, "named": True}, "table_count": 10}
 
 
 @pytest.fixture(autouse=True)
@@ -114,14 +117,25 @@ def test_plan_is_enforced_on_the_server(client, fake_db, plan, status):
 
 def test_channel_must_be_switched_on(client, fake_db):
     fake_db.tables["restaurants"][0]["settings"]["ordering"] = {"channels": {"table": True}}
-    assert post(client, body(channel="general")).status_code == 403
+    assert post(client, body(channel="named", name="Dana")).status_code == 403
 
 
 def test_one_table_cannot_flood(client):
-    for _ in range(order_service.MAX_WAITING_PER_TABLE):
+    for _ in range(DEFAULT_REJECT_FROM - 1):
         assert post(client, body()).status_code == 201
     res = post(client, body())
     assert res.status_code == 429 and res.json()["detail"]["code"] == "table_busy"
+
+
+def test_owner_chooses_when_a_table_is_turned_away(client, fake_db):
+    fake_db.tables["restaurants"][0]["settings"]["ordering"] = {**ORDERING, "table_reject_from": 2}
+    assert post(client, body()).status_code == 201
+    assert post(client, body()).json()["detail"]["code"] == "table_busy"
+
+
+def test_waiter_call_needs_tables():
+    prefs = parse_ordering_settings({"ordering": {"channels": {"named": True}, "waiter_call": True}})
+    assert prefs.waiter_call is False
 
 
 def test_one_device_cannot_flood(client, monkeypatch):
@@ -159,13 +173,17 @@ def test_blocking_a_sender(client):
     assert client.post(f"/api/owner/alpha/orders/{order_id}/block", headers=owner()).status_code == 200
     res = post(client, body(channel="named", name="Troll", device_id=device))
     assert res.status_code == 429 and res.json()["detail"]["code"] == "blocked"
+    blocks = client.get("/api/owner/alpha/order-blocks", headers=owner()).json()["blocks"]
+    assert [b["order"]["guest_label"] for b in blocks] == ["Troll"]
+    url = f"/api/owner/alpha/order-blocks/{blocks[0]['id']}"
+    assert client.delete(url, headers=owner(OWNER_B)).status_code == 403
     assert client.delete("/api/owner/alpha/order-blocks", headers=owner()).status_code == 204
     assert post(client, body(channel="named", name="Troll", device_id=device)).status_code == 201
 
 
 def test_captcha_is_required_without_a_table(client, monkeypatch):
     monkeypatch.setenv("TURNSTILE_SECRET_KEY", "x")
-    res = post(client, body(channel="general"))
+    res = post(client, body(channel="named", name="Dana"))
     assert res.status_code == 400 and res.json()["detail"]["code"] == "verification_failed"
     assert post(client, body()).status_code == 201
 
@@ -203,3 +221,37 @@ def test_tax_modes():
     assert apply_tax(Decimal("118"), TaxSettings("inclusive", Decimal("18")), "ILS") == (Decimal("18.00"), Decimal("118"))
     assert apply_tax(Decimal("100"), TaxSettings("exclusive", Decimal("7.5")), "USD") == (Decimal("7.50"), Decimal("107.50"))
     assert apply_tax(Decimal("1000"), TaxSettings("exclusive", Decimal("10")), "JPY")[1] == Decimal("1100")
+
+
+def test_one_captcha_covers_the_browser_for_a_day(client, monkeypatch):
+    monkeypatch.setenv("TURNSTILE_SECRET_KEY", "x")
+
+    async def verify(token, ip, action=None):
+        return token == "ok"
+
+    monkeypatch.setattr("api.routes.orders.verify_turnstile", verify)
+    device = str(uuid.uuid4())
+    named = {"channel": "named", "name": "Dana", "device_id": device}
+    first = post(client, body(**named, turnstile_token="ok")).json()["human_pass"]
+    assert post(client, body(**named, human_pass=first)).status_code == 201
+    other = {**named, "device_id": str(uuid.uuid4())}
+    assert post(client, body(**other, human_pass=first)).status_code == 400
+    assert post(client, body(**named, human_pass="1." + "0" * 64)).status_code == 400
+
+
+def test_yesterdays_orders_leave_the_live_screen(client, fake_db):
+    post(client, body())
+    fake_db.tables["orders"][0]["created_at"] = (datetime.now(timezone.utc) - timedelta(days=2)).isoformat()
+    assert client.get("/api/owner/alpha/orders", headers=owner()).json()["orders"] == []
+    history = client.get("/api/owner/alpha/orders?scope=history", headers=owner()).json()["orders"]
+    assert [o["status"] for o in history] == ["new"]
+    for _ in range(DEFAULT_REJECT_FROM - 1):  # and it no longer counts against the table
+        assert post(client, body()).status_code == 201
+
+
+@pytest.mark.parametrize("now,start", [
+    ("2026-12-24T23:30:00+00:00", "2026-12-24T02:00:00+00:00"),  # 01:30 in Israel: still last evening
+    ("2026-12-25T02:30:00+00:00", "2026-12-25T02:00:00+00:00"),
+])
+def test_the_working_day_turns_at_four(now, start):
+    assert day_start({}, datetime.fromisoformat(now)).isoformat() == start

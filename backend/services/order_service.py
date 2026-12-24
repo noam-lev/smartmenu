@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import hashlib
 import logging
+from datetime import datetime
 from typing import Any, Final
 
 from postgrest.exceptions import APIError
 
 from core.currencies import DEFAULT_CURRENCY
+from core.ordering import DEFAULT_REJECT_FROM
 from core.order_pricing import (
     OrderError,
     RequestedLine,
@@ -27,7 +29,6 @@ logger = logging.getLogger(__name__)
 MAX_PER_IP: Final[int] = 30
 MAX_PER_DEVICE: Final[int] = 6
 WINDOW_MINUTES: Final[int] = 10
-MAX_WAITING_PER_TABLE: Final[int] = 3
 MAX_WAITING_PER_RESTAURANT: Final[int] = 30
 MAX_PER_RESTAURANT_PER_DAY: Final[int] = 800
 
@@ -41,7 +42,9 @@ def hash_ip(restaurant_id: str, ip: str) -> str:
 
 
 async def check_limits(
-    store: OrderStore, restaurant_id: str, *, ip_hash: str, device_id: str, table_number: int | None
+    store: OrderStore, restaurant_id: str, *, ip_hash: str, device_id: str, table_number: int | None,
+    table_reject_from: int = DEFAULT_REJECT_FROM,
+    since: datetime | None = None,
 ) -> None:
     """Raise when a diner order would look like spam. Staff orders are not limited."""
     if await store.is_blocked(restaurant_id, ip_hash, device_id):
@@ -52,11 +55,11 @@ async def check_limits(
     ):
         raise TooManyOrders("too_many_orders", "Too many orders in a short time. Please wait a few minutes.")
     if table_number is not None:
-        waiting = await store.count(restaurant_id, statuses=["new"], table_number=table_number)
-        if waiting >= MAX_WAITING_PER_TABLE:
+        waiting = await store.count(restaurant_id, statuses=["new"], table_number=table_number, since=since)
+        if waiting >= table_reject_from - 1:
             raise TooManyOrders("table_busy", "This table already has orders waiting. Please ask the staff.")
     if (
-        await store.count(restaurant_id, statuses=["new"]) >= MAX_WAITING_PER_RESTAURANT
+        await store.count(restaurant_id, statuses=["new"], since=since) >= MAX_WAITING_PER_RESTAURANT
         or await store.count(restaurant_id, minutes=24 * 60) >= MAX_PER_RESTAURANT_PER_DAY
     ):
         raise TooManyOrders("restaurant_busy", "The restaurant is busy right now. Please try again shortly.")

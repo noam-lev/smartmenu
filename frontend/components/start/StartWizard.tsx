@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useAuthUser } from "../../hooks/useAuthUser";
 import { START_TEXT } from "../../lib/startI18n";
 import { setStartLang, useStartLang } from "../../lib/startLang";
-import { compressImagesForUpload } from "../../lib/compressImage";
+import { compressImageForUpload, compressImagesForUpload } from "../../lib/compressImage";
 import BannerPicker from "./BannerPicker";
 import ChefLoader from "./ChefLoader";
 import { isImageFile, isPdfFile } from "../../lib/menuFileUtils";
@@ -92,6 +92,8 @@ export default function StartWizard({ draftId, initialIntent = "signup" }: { dra
   const slug = slugOverride ?? (slugFromName(name) || fallbackSlug);
   const [extraLocale, setExtraLocale] = useState<Locale | "">("");
   const [terms, setTerms] = useState(false);
+  const [termsShake, setTermsShake] = useState(0);
+  const [termsMissing, setTermsMissing] = useState(false);
   // photos
   const [files, setFiles] = useState<File[]>([]);
 
@@ -194,13 +196,17 @@ export default function StartWizard({ draftId, initialIntent = "signup" }: { dra
       window.history.replaceState(null, "", `/start/${d.id}`);
     });
 
+  // Photos add up, so a phone camera (one shot at a time) can collect several pages.
   const pickFiles = (list: FileList | null) => {
-    const next = Array.from(list ?? []);
-    const pdf = next.filter(isPdfFile);
-    const imgs = next.filter(isImageFile);
-    if (pdf.length + imgs.length !== next.length) return setError(t.badFileType);
-    if (pdf.length > 1 || (pdf.length && imgs.length)) return setError(t.mixedFiles);
-    if (imgs.length > MAX_FILES) return setError(t.tooManyImages);
+    const added = Array.from(list ?? []);
+    if (!added.length) return;
+    if (!added.every((f) => isPdfFile(f) || isImageFile(f))) return setError(t.badFileType);
+    const same = (a: File, b: File) => a.name === b.name && a.size === b.size && a.lastModified === b.lastModified;
+    const keep = added.every(isImageFile) && files.every(isImageFile) ? files : [];
+    const next = [...keep, ...added.filter((f) => !keep.some((k) => same(k, f)))];
+    const pdfs = next.filter(isPdfFile).length;
+    if (pdfs > 1 || (pdfs && next.length > pdfs)) return setError(t.mixedFiles);
+    if (next.length > MAX_FILES) return setError(t.tooManyImages);
     setError(null);
     setFiles(next);
   };
@@ -213,6 +219,7 @@ export default function StartWizard({ draftId, initialIntent = "signup" }: { dra
         const ready = files.length === 1 && isPdfFile(files[0]) ? files : await compressImagesForUpload(files);
         d = await uploadDraftImages(draft.id, ready);
         setDraft(d);
+        setFiles([]);
       }
       setDraft(await startParse(d.id));
     });
@@ -227,7 +234,7 @@ export default function StartWizard({ draftId, initialIntent = "signup" }: { dra
 
   const uploadMedia = async (file: File) => {
     if (!draft) throw new Error("no draft");
-    const [ready] = await compressImagesForUpload([file]);
+    const ready = await compressImageForUpload(file);
     try {
       return await uploadDraftMedia(draft.id, ready);
     } catch (e) {
@@ -277,6 +284,8 @@ export default function StartWizard({ draftId, initialIntent = "signup" }: { dra
         text.trim() || Object.values(translations).find((x) => x?.name?.trim())?.name.trim() || "";
       const clean: DraftMenu = {
         banner_image_url: draft.parsed_menu.banner_image_url ?? null,
+        failed_pages: draft.parsed_menu.failed_pages,
+        unclear_pages: draft.parsed_menu.unclear_pages,
         categories: draft.parsed_menu.categories
           .map((c) => ({
             ...c,
@@ -288,6 +297,8 @@ export default function StartWizard({ draftId, initialIntent = "signup" }: { dra
           .filter((c) => c.name && c.items.length),
       };
       if (!clean.categories.length) throw new Error(t.addCategoryFirst);
+      const unchecked = clean.categories.flatMap((c) => c.items).filter((i) => i.flags?.length || !i.base_price).length;
+      if (unchecked && !window.confirm(t.publishUnchecked(unchecked))) return;
       await patchDraft(draft.id, { parsed_menu: clean });
       setPublished(await publishDraft(draft.id));
     });
@@ -313,7 +324,7 @@ export default function StartWizard({ draftId, initialIntent = "signup" }: { dra
   };
   const checkable = !draft && slug.length >= 3;
   const slugBad = checkable && slugHint !== null && slugHint !== "ok";
-  const detailsOk = name.trim() && slug.length >= 3 && !slugBad && (draft || terms);
+  const detailsReady = name.trim() && slug.length >= 3 && !slugBad;
 
   const linkOpen = slugEditing || slugBad;
   const qs = `?lang=${lang}`;
@@ -429,15 +440,21 @@ export default function StartWizard({ draftId, initialIntent = "signup" }: { dra
             </div>
             <p className="-mt-2 text-xs text-[#795548]">{t.menuLanguageHelp}</p>
             {!draft && (
-              <label className="flex items-start gap-2 text-xs text-warm-brown">
-                <input type="checkbox" checked={terms} onChange={(e) => setTerms(e.target.checked)} className="mt-0.5" />
-                <span>
-                  {t.termsPrefix}<Link href={`/terms${qs}`} target="_blank" className="underline">{t.terms}</Link>{t.and}<Link href={`/privacy${qs}`} target="_blank" className="underline">{t.privacy}</Link>.
-                </span>
-              </label>
+              <div>
+                <label
+                  key={termsShake}
+                  className={`flex cursor-pointer items-start gap-3 rounded-lg border-2 p-3 text-sm text-warm-brown transition ${termsMissing && !terms ? "tf-shake border-red-500 bg-red-50" : "border-[#D7CCC8] bg-white/60"}`}
+                >
+                  <input type="checkbox" checked={terms} onChange={(e) => { setTerms(e.target.checked); if (e.target.checked) setTermsMissing(false); }} className="mt-0.5 h-6 w-6 shrink-0 cursor-pointer accent-[#2E7D32]" />
+                  <span>
+                    {t.termsPrefix}<Link href={`/terms${qs}`} target="_blank" className="underline">{t.terms}</Link>{t.and}<Link href={`/privacy${qs}`} target="_blank" className="underline">{t.privacy}</Link>.
+                  </span>
+                </label>
+                {termsMissing && !terms && <p role="alert" className="mt-1 text-xs font-semibold text-red-600">{t.termsRequired}</p>}
+              </div>
             )}
             <div className="flex justify-end">
-              <button type="button" onClick={() => void submitDetails()} disabled={busy || !detailsOk} className={primary}>
+              <button type="button" onClick={() => { if (!draft && !terms && detailsReady) { setTermsMissing(true); setTermsShake((k) => k + 1); return; } void submitDetails(); }} disabled={busy || !detailsReady} className={primary}>
                 {busy ? t.saving : t.continue}
               </button>
             </div>
@@ -452,13 +469,29 @@ export default function StartWizard({ draftId, initialIntent = "signup" }: { dra
             <input
               type="file"
               accept="image/*,application/pdf"
-              capture="environment"
               multiple
-              onChange={(e) => pickFiles(e.target.files)}
+              onChange={(e) => {
+                pickFiles(e.target.files);
+                e.target.value = "";
+              }}
               className="block w-full cursor-pointer rounded-xl border border-[#BCAAA4] bg-ticket/50 px-3 py-2.5 text-sm file:me-3 file:rounded-lg file:border-0 file:bg-fresh-green file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-white"
             />
-            {files.length > 0 && <p className="text-xs text-[#795548]">{t.filesSelected(files.length)}</p>}
-            {status && <p className="text-xs text-[#795548]">{t.scansLeft(Math.max(status.parse_limit - status.parses_used, 0), status.parse_limit_period === "total")}</p>}
+            {files.length > 0 && (
+              <div className="space-y-1">
+                <p className="text-xs text-[#795548]">{t.filesSelected(files.length)}</p>
+                <ul className="space-y-1">
+                  {files.map((f, i) => (
+                    <li key={`${f.name}-${f.size}-${f.lastModified}`} className="flex items-center justify-between gap-2 rounded-lg bg-ticket/50 px-3 py-1.5 text-xs">
+                      <span className="truncate" dir="ltr">{i + 1}. {f.name}</span>
+                      <button type="button" onClick={() => setFiles(files.filter((_, x) => x !== i))} className="shrink-0 font-medium text-terracotta">
+                        {t.removeFile}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {status && <p className="text-xs text-[#795548]">{t.scansLeft(Math.max(status.parse_limit - status.parses_used, 0), status.parse_limit, status.parse_limit_period)}</p>}
             {hasMenu && (
               <button type="button" onClick={() => setView(3)} className={`${secondary} w-full`}>{t.backToMenu} {forwardArrow}</button>
             )}
@@ -473,12 +506,15 @@ export default function StartWizard({ draftId, initialIntent = "signup" }: { dra
 
         {step === 2 && (
           <div className="space-y-4">
-            {parsing || draft?.status === "uploaded" ? (
-              <ChefLoader messages={t.scanMessages} />
+            {/* "uploaded" means a scan is only about to start, or was refused: no loader once idle. */}
+            {parsing || (busy && draft?.status === "uploaded") ? (
+              <ChefLoader slowMessage={t.scanSlow} messages={t.scanMessages} pages={draft?.image_urls.length} startedAt={draft?.parse_started_at} />
             ) : (
               <>
                 <h1 className="text-lg font-semibold text-espresso">{t.scanTitle}</h1>
-                <p className="text-sm text-terracotta">{draft?.error === "parse_timeout" ? t.scanTimeout : t.scanFailed}</p>
+                <p className="text-sm text-terracotta">
+                  {draft?.status === "uploaded" ? (error ? null : t.scanNotStarted) : draft?.error === "parse_timeout" ? t.scanTimeout : draft?.error === "parse_empty" ? t.scanEmpty : t.scanFailed}
+                </p>
                 <div className="flex flex-wrap justify-between gap-3">
                   <button type="button" onClick={() => void manualMenu()} disabled={busy} className={secondary}>{t.typeManuallyShort}</button>
                   <button type="button" onClick={() => void guarded(async () => { if (draft) setDraft(await startParse(draft.id)); })} disabled={busy} className={primary}>
@@ -494,6 +530,26 @@ export default function StartWizard({ draftId, initialIntent = "signup" }: { dra
           <div className="space-y-4">
             <h1 className="text-lg font-semibold text-espresso">{t.reviewTitle}</h1>
             <p className="text-sm text-warm-brown">{t.reviewHelp}</p>
+            {draft.image_urls.length > 0 && (
+              <div>
+                <p className="text-xs font-semibold text-espresso">{t.yourPhotos}</p>
+                <div className="mt-1 flex gap-2 overflow-x-auto">
+                  {draft.image_urls.map((url, i) => (
+                    <a key={url} href={url} target="_blank" rel="noreferrer" className="shrink-0 text-center text-xs text-[#795548]">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={url} alt={t.photoNumber(i + 1)} className="h-24 w-20 rounded-lg border border-ticket-rule object-cover" />
+                      {t.photoNumber(i + 1)}
+                    </a>
+                  ))}
+                </div>
+              </div>
+            )}
+            {Boolean(draft.parsed_menu.failed_pages?.length) && (
+              <p className="rounded-xl bg-amber-50 p-3 text-xs text-amber-900">{t.pagesFailed(draft.parsed_menu.failed_pages!.join(", "))}</p>
+            )}
+            {Boolean(draft.parsed_menu.unclear_pages?.length) && (
+              <p className="rounded-xl bg-amber-50 p-3 text-xs text-amber-900">{t.pagesUnclear(draft.parsed_menu.unclear_pages!.join(", "))}</p>
+            )}
             {!addMode && (
               <BannerPicker
                 t={t}
@@ -510,6 +566,7 @@ export default function StartWizard({ draftId, initialIntent = "signup" }: { dra
               source={draft.default_locale}
               languages={menuLanguages(draft.parsed_menu, draft.default_locale)}
               currencySymbol={currencySymbol(draft.currency, lang)}
+              sourceImages={draft.image_urls}
             />
             <p className="text-xs text-[#795548]" role="status">
               {saveState === "saving" ? t.autosaving : saveState === "saved" ? t.autosaved : saveState === "error" ? t.autosaveFailed : ""}
