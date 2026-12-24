@@ -95,8 +95,8 @@ export const setOrderStatus = (slug: string, id: string, status: Exclude<OrderSt
 export const markCallHandled = (slug: string, id: string) =>
   call<void>(slug, `/service-calls/${id}`, { method: "PATCH" });
 
-export const blockOrderSender = (slug: string, id: string) =>
-  call<unknown>(slug, `/orders/${id}/block`, { method: "POST" });
+export const blockOrderSender = (slug: string, id: string, deleteOrders = false) =>
+  call<unknown>(slug, `/orders/${id}/block${deleteOrders ? "?delete_orders=true" : ""}`, { method: "POST" });
 
 export type OrderBlock = {
   id: string;
