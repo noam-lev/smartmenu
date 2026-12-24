@@ -4,6 +4,7 @@ import { useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, ImagePlus, Plus, Trash2, X } from "lucide-react";
 import { isRtlCode, localeNativeName } from "../lib/locales";
 import type { DraftCategory, DraftItem, DraftMenu } from "../lib/onboardingApi";
+import { clearFlags, itemFlags } from "../lib/scanFlags";
 import type { Locale } from "../types/menu";
 
 type UiLang = "he" | "en";
@@ -26,6 +27,18 @@ const TEXT = {
     uploading: "Uploading…",
     collapse: "Collapse",
     expand: "Expand",
+    toCheck: (n: number) => `${n} dish${n === 1 ? "" : "es"} to check`,
+    next: "Show next",
+    looksRight: "Looks right",
+    openPhoto: (n: number) => `Photo ${n}`,
+    flags: {
+      price_missing: "No price found",
+      price_unclear: "Check the price",
+      price_outlier: "Unusual price for this section",
+      name_unclear: "Check the name",
+      single_read: "Check this dish: it was hard to read",
+      duplicate: "Listed twice with different prices",
+    },
   },
   he: {
     summary: (c: number, i: number) => `${c} קטגוריות, ${i} מנות`,
@@ -44,6 +57,18 @@ const TEXT = {
     uploading: "מעלה…",
     collapse: "כיווץ",
     expand: "הרחבה",
+    toCheck: (n: number) => `מנות לבדיקה: ${n}`,
+    next: "לבאה",
+    looksRight: "תקין",
+    openPhoto: (n: number) => `תמונה ${n}`,
+    flags: {
+      price_missing: "לא נמצא מחיר",
+      price_unclear: "בדקו את המחיר",
+      price_outlier: "מחיר חריג לקטגוריה",
+      name_unclear: "בדקו את השם",
+      single_read: "בדקו את המנה, היא הייתה קשה לקריאה",
+      duplicate: "מופיעה פעמיים במחירים שונים",
+    },
   },
 } as const;
 
@@ -135,6 +160,7 @@ export default function DraftMenuEditor({
   source,
   languages,
   currencySymbol,
+  sourceImages = [],
 }: {
   menu: DraftMenu;
   onChange: (menu: DraftMenu) => void;
@@ -146,6 +172,8 @@ export default function DraftMenuEditor({
   /** Every language to edit, source first. */
   languages: Locale[];
   currencySymbol?: string;
+  /** The scanned menu photos, so a flagged dish can link to the one it came from. */
+  sourceImages?: string[];
 }) {
   const t = TEXT[lang];
   const single = languages.length === 1;
@@ -153,6 +181,19 @@ export default function DraftMenuEditor({
   const [uploading, setUploading] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const totalItems = useMemo(() => menu.categories.reduce((s, c) => s + c.items.length, 0), [menu]);
+
+  const rows = useRef(new Map<string, HTMLDivElement>());
+  const cursor = useRef(-1);
+  const flagged = menu.categories.flatMap((c, ci) =>
+    c.items.flatMap((it, ii) => (itemFlags(it).length ? [{ ci, key: `${ci}-${ii}` }] : [])),
+  );
+  function showNext() {
+    cursor.current = (cursor.current + 1) % flagged.length;
+    const { ci, key } = flagged[cursor.current];
+    setCollapsed((c) => ({ ...c, [ci]: false }));
+    // Wait for a collapsed category to open before scrolling to the row.
+    setTimeout(() => rows.current.get(key)?.scrollIntoView({ behavior: "smooth", block: "center" }), 0);
+  }
 
   const setCategories = (categories: DraftCategory[]) => onChange({ ...menu, categories });
   const updateCategory = (ci: number, fn: (c: DraftCategory) => DraftCategory) =>
@@ -216,6 +257,14 @@ export default function DraftMenuEditor({
           <Plus className="h-3.5 w-3.5" /> {t.addCategory}
         </button>
       </div>
+      {flagged.length > 0 && (
+        <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2">
+          <p className="text-sm font-medium text-amber-900" role="status">{t.toCheck(flagged.length)}</p>
+          <button type="button" onClick={showNext} className="rounded-lg border border-amber-400 px-3 py-1.5 text-xs font-medium text-amber-900">
+            {t.next}
+          </button>
+        </div>
+      )}
       {uploadError && <p className="text-sm text-red-700">{uploadError}</p>}
 
       <div className="space-y-4">
@@ -266,7 +315,30 @@ export default function DraftMenuEditor({
                 <>
                   <div className="divide-y divide-zinc-100">
                     {cat.items.map((item, ii) => (
-                      <div key={`cat-${ci}-item-${ii}`} className="flex items-start gap-2 px-3 py-3">
+                      <div
+                        key={`cat-${ci}-item-${ii}`}
+                        ref={(el) => {
+                          if (el) rows.current.set(`${ci}-${ii}`, el);
+                          else rows.current.delete(`${ci}-${ii}`);
+                        }}
+                        className={itemFlags(item).length ? "bg-amber-50" : ""}
+                      >
+                      {itemFlags(item).length > 0 && (
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 pt-2 text-xs text-amber-900">
+                          <span className="font-medium">{itemFlags(item).map((f) => t.flags[f]).join(" · ")}</span>
+                          {item.page && sourceImages[item.page - 1] && (
+                            <a href={sourceImages[item.page - 1]} target="_blank" rel="noreferrer" className="underline">
+                              {t.openPhoto(item.page)}
+                            </a>
+                          )}
+                          {item.base_price > 0 && (
+                            <button type="button" onClick={() => updateItem(ci, ii, (it) => ({ ...it, flags: [] }))} className="rounded border border-amber-400 px-2 py-0.5 font-medium">
+                              {t.looksRight}
+                            </button>
+                          )}
+                        </div>
+                      )}
+                      <div className="flex items-start gap-2 px-3 py-3">
                         {onUploadImage && (
                           <Thumb
                             url={item.image_url}
@@ -282,7 +354,12 @@ export default function DraftMenuEditor({
                               <input
                                 value={itemName(item, code)}
                                 dir={isRtlCode(code) ? "rtl" : "ltr"}
-                                onChange={(e) => updateItem(ci, ii, (it) => setItemText(it, code, { name: e.target.value }))}
+                                onChange={(e) =>
+                                  updateItem(ci, ii, (it) => {
+                                    const next = setItemText(it, code, { name: e.target.value });
+                                    return code === source ? clearFlags(next, "name") : next;
+                                  })
+                                }
                                 placeholder={single ? t.itemOne : `${t.itemOne} (${localeNativeName(code)})`}
                                 className={`${input} font-semibold`}
                               />
@@ -304,7 +381,9 @@ export default function DraftMenuEditor({
                               min={0}
                               dir="ltr"
                               value={Number.isFinite(item.base_price) ? item.base_price : 0}
-                              onChange={(e) => updateItem(ci, ii, (it) => ({ ...it, base_price: Number(e.target.value || 0) }))}
+                              onChange={(e) =>
+                                updateItem(ci, ii, (it) => clearFlags({ ...it, base_price: Number(e.target.value || 0) }, "price"))
+                              }
                               className={`${input} font-semibold`}
                             />
                             {currencySymbol && <span className="text-sm text-zinc-500">{currencySymbol}</span>}
@@ -326,6 +405,7 @@ export default function DraftMenuEditor({
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
                         </div>
+                      </div>
                       </div>
                     ))}
                   </div>

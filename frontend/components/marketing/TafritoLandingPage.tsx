@@ -2,7 +2,6 @@
 
 import { useState, useEffect, useLayoutEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
-import { Miriam_Libre } from "next/font/google";
 import CookieSettingsLink from "../consent/CookieSettingsLink";
 import { Languages, Menu, Palette, Play, SlidersHorizontal, Smartphone, TrendingUp, Zap } from "lucide-react";
 import type { LandingLocale } from "./landingDictionary";
@@ -15,11 +14,6 @@ import { WhatsAppFloatingButton } from "./WhatsAppFloatingButton";
 import { LandingFaq } from "./LandingFaq";
 import { useAuthUser } from "../../hooks/useAuthUser";
 import { createClient } from "../../utils/supabase/client";
-
-const miriamLibre = Miriam_Libre({
-  subsets: ["hebrew", "latin"],
-  weight: ["400", "700"],
-});
 
 /** Hero phone scene — edit these first when tuning the mockup. */
 const HERO_PHONE_SCENE = {
@@ -126,9 +120,9 @@ function TafritoBrandMark({
       <img
         src="/icon.svg"
         alt=""
-        className={iconClassName ?? "h-10 w-10 shrink-0"}
+        className={iconClassName ?? "h-14 w-14 shrink-0"}
       />
-      <span className={textClassName ?? "text-lg font-bold tracking-tight text-espresso"}>
+      <span className={textClassName ?? "text-2xl font-bold tracking-tight text-espresso"}>
         {label}
       </span>
     </div>
@@ -233,6 +227,13 @@ function yearlyPrice(monthly: string) {
   const amount = Number(monthly.replace(/[^0-9.]/g, ""));
   const symbol = monthly.replace(/[0-9.,\s]/g, "");
   return `${symbol}${Math.round(amount * 10)}`;
+}
+
+/** Original 12-month price (monthly x 12), shown struck through next to the yearly price. */
+function yearlyOriginalPrice(monthly: string) {
+  const amount = Number(monthly.replace(/[^0-9.]/g, ""));
+  const symbol = monthly.replace(/[0-9.,\s]/g, "");
+  return `${symbol}${Math.round(amount * 12)}`;
 }
 
 const PLANS = [
@@ -913,7 +914,7 @@ export function TafritoLandingPage({ initialLocale }: { initialLocale: LandingLo
                   className={`mx-auto w-full max-w-[280px] [perspective:1000px] ${ticket.rotationClass}`}
                 >
                   <div
-                    className={`relative bg-gradient-to-b from-[#FAFAF8] via-[#F6F6F2] to-[#FAFAF8] px-5 py-6 ${miriamLibre.className}`}
+                    className={`relative bg-gradient-to-b from-[#FAFAF8] via-[#F6F6F2] to-[#FAFAF8] px-5 py-6 font-miriam`}
                     style={{
                       clipPath: RECEIPT_SERRATED_CLIP,
                       filter: "drop-shadow(0 4px 12px rgba(62,39,35,0.08))",
@@ -1036,7 +1037,10 @@ export function TafritoLandingPage({ initialLocale }: { initialLocale: LandingLo
                     </div>
                   )}
                   <div className="mb-8 min-h-[4.75rem]">
-                    <span className="text-4xl font-black text-espresso">{yearlyByPlan[plan.key] ? yearlyPrice(t[plan.priceKey]) : t[plan.priceKey]}</span>
+                    <span dir="ltr" className="inline-flex items-baseline gap-2.5">
+                      {yearlyByPlan[plan.key] ? <s className="text-base font-medium text-warm-brown/45">{yearlyOriginalPrice(t[plan.priceKey])}</s> : null}
+                      <span className="text-4xl font-black text-espresso">{yearlyByPlan[plan.key] ? yearlyPrice(t[plan.priceKey]) : t[plan.priceKey]}</span>
+                    </span>
                     <span className="ms-1 text-sm text-warm-brown/60">{yearlyByPlan[plan.key] ? t.planPeriodYear : t[plan.periodKey]}</span>
                     {yearlyByPlan[plan.key] ? <p className="mt-1 text-xs font-semibold text-fresh-green">{t.billingSave} · {t.planYearlyNote}</p> : null}
                   </div>

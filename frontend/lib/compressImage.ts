@@ -1,15 +1,20 @@
-const MAX_DIMENSION = 2000;
+// Menu pages keep more pixels so small print stays readable; dish photos do not need them.
+const PAGE_MAX_DIMENSION = 3000;
+const PHOTO_MAX_DIMENSION = 2000;
 const JPEG_QUALITY = 0.85;
 
 /**
- * Resize and compress a menu photo for upload (max 2000px, JPEG).
+ * Resize and compress a photo for upload (JPEG).
  * Keeps multi-image batch payloads within a reasonable size for the API.
  */
-export async function compressImageForUpload(file: File): Promise<File> {
+export async function compressImageForUpload(
+  file: File,
+  maxDimension: number = PHOTO_MAX_DIMENSION,
+): Promise<File> {
   const bitmap = await createImageBitmap(file);
   const scale = Math.min(
     1,
-    MAX_DIMENSION / Math.max(bitmap.width, bitmap.height),
+    maxDimension / Math.max(bitmap.width, bitmap.height),
   );
   const width = Math.round(bitmap.width * scale);
   const height = Math.round(bitmap.height * scale);
@@ -43,5 +48,5 @@ export async function compressImageForUpload(file: File): Promise<File> {
 }
 
 export async function compressImagesForUpload(files: File[]): Promise<File[]> {
-  return Promise.all(files.map(compressImageForUpload));
+  return Promise.all(files.map((file) => compressImageForUpload(file, PAGE_MAX_DIMENSION)));
 }

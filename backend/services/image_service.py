@@ -33,6 +33,10 @@ def onboarding_folder() -> str:
     return f"{folder_root()}/onboarding"
 
 
+def draft_folder(draft_id: str) -> str:
+    return f"{folder_root()}/drafts/{draft_id}"
+
+
 def url_in_restaurant_scope(url: str, slug: str) -> bool:
     """True if the URL lives in this restaurant's folder, in the current
     environment root or the legacy ``smartmenu/`` root (images uploaded before
@@ -77,7 +81,7 @@ def upload_image(
 
     Args:
         file_bytes: Raw image bytes.
-        folder: Logical folder path (e.g. ``smartmenu/my-restaurant``).
+        folder: Logical folder path (e.g. ``smartmenu-prod/my-restaurant``).
         content_type: MIME type hint for Cloudinary.
 
     Returns:
