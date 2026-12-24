@@ -546,7 +546,7 @@ export default function OwnerDrawer({
 <>
 
                 <Link
-                  href={tenantHref(`/${encodeURIComponent(currentSlug)}/admin/orders`, locale)}
+                  href={tenantHref(`/restaurants/${encodeURIComponent(currentSlug)}/admin/orders`, locale)}
                   onClick={onClose}
                   className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm font-medium text-zinc-800 hover:bg-zinc-100"
                 >
@@ -557,7 +557,7 @@ export default function OwnerDrawer({
 
                   href={tenantHref(
 
-                    `/${encodeURIComponent(currentSlug)}/admin/qr-codes`,
+                    `/restaurants/${encodeURIComponent(currentSlug)}/admin/qr-codes`,
 
                     locale,
 
@@ -575,7 +575,7 @@ export default function OwnerDrawer({
 
                 </Link>
                 <Link
-                  href={tenantHref(`/${encodeURIComponent(currentSlug)}/admin/billing`, locale)}
+                  href={tenantHref(`/restaurants/${encodeURIComponent(currentSlug)}/admin/billing`, locale)}
                   onClick={onClose}
                   className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm font-medium text-zinc-800 hover:bg-zinc-100"
                 >
@@ -646,7 +646,7 @@ function MenusSection({
       {restaurants.map((restaurant) => {
         const unlocked = restaurant.multi_menu === true;
         const menusHref = tenantHref(
-          `/${encodeURIComponent(restaurant.slug)}/admin/menus`,
+          `/restaurants/${encodeURIComponent(restaurant.slug)}/admin/menus`,
           locale,
         );
         return (

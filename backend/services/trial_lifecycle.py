@@ -79,7 +79,7 @@ def compose(
     afterwards, and without a slug, it opens a reply to us.
     """
     if step in _BILLING_STEPS:
-        cta_url = f"{site.rstrip('/')}/{slug}/admin/billing" if slug else None
+        cta_url = f"{site.rstrip('/')}/restaurants/{slug}/admin/billing" if slug else None
     else:
         cta_url = f"mailto:{reply_to}" if reply_to else None
     return build_email(_TEMPLATE[step], locale, name=name, site=site, cta_url=cta_url)

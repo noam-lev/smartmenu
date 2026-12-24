@@ -12,7 +12,7 @@ export default function StaffManager({ slug, t }: { slug: string; t: OrdersMessa
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
-  const link = typeof window === "undefined" ? "" : `${window.location.origin}/${slug}/waiter`;
+  const link = typeof window === "undefined" ? "" : `${window.location.origin}/restaurants/${slug}/waiter`;
 
   const load = useCallback(
     () => fetchStaff(slug).then(setStaff).catch((e: Error) => setError(e.message)),

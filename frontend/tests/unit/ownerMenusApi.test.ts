@@ -28,11 +28,11 @@ function reply(status: number, body: unknown) {
 
 describe("adminMenuHref", () => {
   it("omits ?menu for the default menu and encodes other slugs", () => {
-    expect(adminMenuHref("my-place", { slug: "main-menu", is_default: true })).toBe("/my-place/admin");
+    expect(adminMenuHref("my-place", { slug: "main-menu", is_default: true })).toBe("/restaurants/my-place/admin");
     expect(adminMenuHref("my-place", { slug: "bar-menu", is_default: false })).toBe(
-      "/my-place/admin?menu=bar-menu",
+      "/restaurants/my-place/admin?menu=bar-menu",
     );
-    expect(adminMenuHref("a b", { slug: "x" })).toBe("/a%20b/admin?menu=x");
+    expect(adminMenuHref("a b", { slug: "x" })).toBe("/restaurants/a%20b/admin?menu=x");
   });
 });
 

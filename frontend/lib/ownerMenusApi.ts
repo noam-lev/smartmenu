@@ -187,11 +187,11 @@ export async function deleteOwnerMenu(restaurantSlug: string, menuSlug: string):
   });
 }
 
-/** Admin URL that edits one menu (`/<slug>/admin?menu=<menu>`); default menu = no query. */
+/** Admin URL that edits one menu (`/restaurants/<slug>/admin?menu=<menu>`); default menu = no query. */
 export function adminMenuHref(
   restaurantSlug: string,
   menu: { slug: string; is_default?: boolean },
 ): string {
-  const base = `/${encodeURIComponent(restaurantSlug)}/admin`;
+  const base = `/restaurants/${encodeURIComponent(restaurantSlug)}/admin`;
   return menu.is_default ? base : `${base}?menu=${encodeURIComponent(menu.slug)}`;
 }

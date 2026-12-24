@@ -366,7 +366,7 @@ export default function MenuManagementPage({ restaurantSlug }: { restaurantSlug:
     }
   };
 
-  const adminHref = tenantHref(`/${encodeURIComponent(restaurantSlug)}/admin`, locale);
+  const adminHref = tenantHref(`/restaurants/${encodeURIComponent(restaurantSlug)}/admin`, locale);
 
   return (
     <main
