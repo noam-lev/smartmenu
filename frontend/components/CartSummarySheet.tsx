@@ -2,6 +2,7 @@
 
 import { useRef } from "react";
 import type { CartLine } from "../lib/cart";
+import type React from "react";
 import type { Locale } from "../types/menu";
 import { useDraggableSheet } from "../hooks/useDraggableSheet";
 import { useLockBodyScroll } from "../hooks/useLockBodyScroll";
@@ -29,6 +30,8 @@ type CartSummarySheetProps = {
   onDecrease: (lineId: string) => void;
   onRemove: (lineId: string) => void;
   onStartOver: () => void;
+  /** Shown under the subtotal (checkout form). */
+  footer?: React.ReactNode;
 };
 
 export default function CartSummarySheet({
@@ -43,6 +46,7 @@ export default function CartSummarySheet({
   onDecrease,
   onRemove,
   onStartOver,
+  footer,
 }: CartSummarySheetProps) {
   const panelRef = useRef<HTMLDivElement>(null);
   const { sheetOffsetY, sheetDragging, dragHandlers } = useDraggableSheet({
@@ -178,6 +182,7 @@ export default function CartSummarySheet({
                   {formatCurrency(subtotal, currency, locale)}
                 </p>
               </div>
+              {footer}
               <button
                 type="button"
                 onClick={onStartOver}
