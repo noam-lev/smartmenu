@@ -6684,7 +6684,7 @@
     },
     "/api/owner/{restaurant_slug}/orders/{order_id}/block": {
       "post": {
-        "description": "Cancel a prank order and stop its sender from ordering here again.",
+        "description": "Cancel a prank order and stop its sender from ordering here again.\n\nWith `delete_orders`, every order that phone ever sent here is erased instead.",
         "operationId": "block_order_sender_api_owner__restaurant_slug__orders__order_id__block_post",
         "parameters": [
           {
@@ -6704,6 +6704,16 @@
             "schema": {
               "title": "Restaurant Slug",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "delete_orders",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Delete Orders",
+              "type": "boolean"
             }
           },
           {
