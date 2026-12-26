@@ -719,7 +719,7 @@ function MenusSection({
                 {m.is_active ? t("status.active") : t("status.inactive")}
               </span>
               <a
-                href={`/${slug}/admin`}
+                href={`/restaurants/${slug}/admin`}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="text-zinc-400 hover:text-zinc-600"

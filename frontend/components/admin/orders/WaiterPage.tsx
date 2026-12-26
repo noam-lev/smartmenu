@@ -41,7 +41,7 @@ export default function WaiterPage({ restaurantSlug }: { restaurantSlug: string 
         </div>
         {isLoading ? null : !userId ? (
           <div className="mx-auto mt-6 max-w-sm">
-            <AuthPanel nextPath={`/${restaurantSlug}/waiter`} lang={locale === "he" ? "he" : "en"} intent={intent} onIntentChange={setIntent} />
+            <AuthPanel nextPath={`/restaurants/${restaurantSlug}/waiter`} lang={locale === "he" ? "he" : "en"} intent={intent} onIntentChange={setIntent} />
           </div>
         ) : error ? (
           <p role="alert" className="mt-4 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{error === "no_access" ? t.noAccess : error}</p>
