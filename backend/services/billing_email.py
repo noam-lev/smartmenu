@@ -31,7 +31,7 @@ async def notify_payment_failed(client: Client, restaurant_id: str) -> None:
         )
         site = settings.lead_site_url.rstrip("/")
         mail = build_email(
-            "payment_failed", locale, name=rows["name"], site=site, cta_url=f"{site}/{rows['slug']}/admin/billing"
+            "payment_failed", locale, name=rows["name"], site=site, cta_url=f"{site}/restaurants/{rows['slug']}/admin/billing"
         )
         await asyncio.to_thread(
             _post_resend,

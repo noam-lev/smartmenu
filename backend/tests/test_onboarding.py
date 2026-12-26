@@ -418,7 +418,7 @@ def test_add_menu_flow_publishes_a_new_menu_not_a_restaurant(client, fake_db) ->
     r = client.post(f"/api/onboarding/drafts/{draft_id}/publish", headers=auth(OWNER_A))
     assert r.status_code == 200, r.text
     out = r.json()
-    assert out["menu_slug"] == "brunch" and out["admin_path"] == "/alpha/admin?menu=brunch"
+    assert out["menu_slug"] == "brunch" and out["admin_path"] == "/restaurants/alpha/admin?menu=brunch"
     assert out["items_imported"] == 1
     assert len(fake_db.tables["restaurants"]) == restaurants_before
     added = next(m for m in fake_db.tables["menus"] if m.get("slug") == "brunch")

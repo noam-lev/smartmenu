@@ -1,5 +1,5 @@
-import WaiterPage from "../../../../components/admin/orders/WaiterPage";
-import { DialogProvider } from "../../../../context/DialogProvider";
+import WaiterPage from "../../../../../components/admin/orders/WaiterPage";
+import { DialogProvider } from "../../../../../context/DialogProvider";
 
 type Props = { params: Promise<{ restaurant_slug: string }> };
 
