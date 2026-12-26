@@ -79,7 +79,7 @@ Approved by the product owner. Full plan (Hebrew): https://claude.ai/artifact/84
     - **URLs:** `/restaurants/{slug}/menus` renders the active menu directly at that URL (no redirect: saves a round trip and avoids a browser/CDN pinning a menu); `/restaurants/{slug}/menus/{menu_slug}` always works for a visible menu (with a "not served right now" note outside its hours). Renaming a menu changes its slug; there is NO `previous_slugs`/alias table: an unknown menu slug shows the active menu instead of a 404.
     - **Cart:** one cart per menu; the key comes from a single function `cartKey(restaurant, menu)` so switching to one cart per restaurant later is a one-place change plus a storage migration. When the active menu changes while a page is open, show a "switch to X" banner, never switch by force.
     - **Plans:** enterprise only (`multi_menu` flag + `max_menus = 10` in `PLAN_LIMITS`), enforced inside the DB function that creates a menu (race-safe, like the restaurant limit). Non-enterprise owners see a locked "Add menu" button with an upgrade explanation. On downgrade extra menus are hidden and read-only, not deleted. An extra menu scan counts against the parse quota.
-    - **Owner UI:** `OwnerDrawer` already has a "menus" section (`MenusSection`); it currently links every menu to the same `/<slug>/admin`. Add `?menu=<menu_slug>` to each link and an "+ Add menu" button at its end, plus a `/<slug>/admin/menus` management page (reorder by drag, rename per language, visibility, set default, duplicate, delete with confirmation, schedule editor). UI/UX of choosing rotation vs parallel and of the schedule editor must be specified in detail before PR 3 so it is very clear to owners.
+    - **Owner UI:** `OwnerDrawer` already has a "menus" section (`MenusSection`); it currently links every menu to the same `/restaurants/<slug>/admin`. Add `?menu=<menu_slug>` to each link and an "+ Add menu" button at its end, plus a `/restaurants/<slug>/admin/menus` management page (reorder by drag, rename per language, visibility, set default, duplicate, delete with confirmation, schedule editor). UI/UX of choosing rotation vs parallel and of the schedule editor must be specified in detail before PR 3 so it is very clear to owners.
     - **"Add menu" wizard:** reuse `/start` in add-menu mode (`onboarding_drafts.target_restaurant_id`, `menu_name`), publishing through `create_menu_for_restaurant`, which shares an internal `_insert_menu_tree` with `create_restaurant_for_owner`. Do it only after the stage 6 wizard PRs (banner, item images) are merged, and change the SQL function in a new migration with `create or replace`.
     - **Known limits (accepted for v1):** items belong to one menu, so the same dish in two menus is two items (price and availability edited twice; duplicate copies, it does not link); a shared item library would be a big DB change. Holidays/date exceptions and seasonal date ranges are deferred (the schedule `version` leaves room). Orders from several carts (one per menu) in one checkout are decided when the orders screen is built.
     - **Still to check before building:** what deleting a menu does to `order_lines` foreign keys; `AdminStore.onboard` and `_import_full_restaurant_sync` hardcode one "Main Menu" and must set `kind`/`is_default`; `bump_active_menus_updated_at` bumps every active menu (should bump only the touched one).
@@ -211,13 +211,13 @@ Nested menu shape (abbreviated):
 
 **MVP checklist (done unless noted):**
 * Diner: `/{slug}` → `tenant-diner-page.tsx` — live menu (`useMenuData`), Wolt-style UI, cart (**v6** lines + modifiers), smart upsell, **modifier selection in `ItemBottomSheet`**, bilingual UI, banner, **social links footer**, **owner drawer** for logged-in managers, `formatCurrency` from `restaurant.currency`, accessible bottom sheets.
-* Owner: `/{slug}/admin` → `tenant-admin-page.tsx` — categories/items CRUD, drag-and-drop reorder (`@dnd-kit`), availability toggles, Cloudinary image upload, banner, upsell rules, **modifiers tab in item drawer**, social links settings, hard delete with confirm modals.
+* Owner: `/restaurants/{slug}/admin` → `tenant-admin-page.tsx` — categories/items CRUD, drag-and-drop reorder (`@dnd-kit`), availability toggles, Cloudinary image upload, banner, upsell rules, **modifiers tab in item drawer**, social links settings, hard delete with confirm modals.
 * Platform: `/` marketing landing (`TafritoLandingPage`) with nav login/logout (`useAuthUser`, `LandingLoginDialog`), lead form → `POST /api/marketing/leads`.
 * Superadmin: `/superadmin` (Supabase + superadmin role), **multi-step onboarding wizard**, **paginated restaurants list** + full management API.
 * Seed: `backend/seed.py` idempotent import from `mockMenu.json` (`--reset`).
 
 **Auth (May 2026):**
-* **Owners:** Google OAuth via Supabase (`LoginButton`, `/login`, `/auth/callback`). `middleware.ts` redirects unauthenticated users away from `/{slug}/admin`. Owner API: `Authorization: Bearer` + `verify_restaurant_access` (`restaurant_members` or superadmin `profiles.role`).
+* **Owners:** Google OAuth via Supabase (`LoginButton`, `/login`, `/auth/callback`). `middleware.ts` redirects unauthenticated users away from `/restaurants/{slug}/admin`. Owner API: `Authorization: Bearer` + `verify_restaurant_access` (`restaurant_members` or superadmin `profiles.role`).
 * **Superadmin:** Same Supabase OAuth; backend `verify_superadmin` checks `profiles.role = superadmin`. Frontend `superadmin/layout.tsx` gates via `pingSuperadmin()`; no in-memory `X-Superadmin-Token`.
 
 **Not done (explicit gaps):**
@@ -234,7 +234,7 @@ Nested menu shape (abbreviated):
 | `/` | `TafritoLandingPage` + `LeadCaptureDialog` / `HeroMagicDemo` / `LandingLoginDialog` |
 | `/login` | Google admin login (`next` redirect) |
 | `/{slug}` | Diner menu (`[restaurant_slug]/page.tsx` passes `initialUserId` SSR) |
-| `/{slug}/admin` | Owner editor (auth required) |
+| `/restaurants/{slug}/admin` | Owner editor (auth required) |
 | `/superadmin`, `/superadmin/onboarding`, `/superadmin/restaurants` | Superadmin tools |
 
 Shared modules: `frontend/lib/menuApi.ts`, `frontend/lib/modifierApi.ts`, `frontend/lib/modifierSelection.ts`, `frontend/lib/cart.ts`, `frontend/lib/apiBase.ts`, `frontend/lib/marketingApi.ts`, `frontend/lib/superadminApi.ts`, `frontend/lib/socialLinks.ts`, `frontend/utils/supabase/{client,server}.ts`.
@@ -242,7 +242,7 @@ Shared modules: `frontend/lib/menuApi.ts`, `frontend/lib/modifierApi.ts`, `front
 Hooks: `useMenuData`, `useImageLoadFailure`, `useSheetDialogA11y`, `useAuthUser`, `useOwnerRestaurants`, `useLockBodyScroll`, `useDraggableSheet`.
 
 ### Owner dashboard (current build)
-* **Admin UI (`/{restaurant_slug}/admin`):** Full menu editor — categories (create/rename/delete, reorder), items (create/edit/delete, reorder within category, availability PATCH), restaurant banner/settings (incl. **social links**), item images via Cloudinary upload endpoints.
+* **Admin UI (`/restaurants/{restaurant_slug}/admin`):** Full menu editor — categories (create/rename/delete, reorder), items (create/edit/delete, reorder within category, availability PATCH), restaurant banner/settings (incl. **social links**), item images via Cloudinary upload endpoints.
 * **`EditItemDrawer`:** Tabs **General**, **Translations**, **Modifiers** (`ModifiersTab.tsx`), **Upsells** (`UpsellTab.tsx`). Modifiers: library attach, create-and-attach (collapsible form), edit shared group (bilingual HE/EN), detach from item; delete group only when unattached. Upsells: create/edit/delete rules, bilingual messages. Merges per-locale `translations`; respects `restaurant.default_locale` for base `name`/`description`.
 * **`EditCategoryDrawer`:** Category name + translations.
 * **UI i18n:** `useUiStore` + `getUiMessage` / `getUiTemplate` (`frontend/utils/i18n.ts`). Content i18n via API `translations` + `getLocalizedText`. Locale flags: `frontend/public/flags/{il,us}.svg`.
@@ -301,7 +301,7 @@ End-to-end **item modifiers** (sizes, add-ons, required choices) for owners and 
 
 **Multi-tenant routing + owner API (May 2026)**
 
-- **Frontend route model:** tenant-aware pages under `app/[restaurant_slug]` and `app/[restaurant_slug]/admin`; `app/superadmin` remains global. Root `app/page.tsx` is now a platform landing page (no auto redirect).
+- **Frontend route model:** tenant-aware pages under `app/[restaurant_slug]` and `app/(site)/restaurants/[restaurant_slug]/admin`; `app/superadmin` remains global. Root `app/page.tsx` is now a platform landing page (no auto redirect).
 - **Owner API paths:** owner routes now include `/{restaurant_slug}/...` and no longer use hardcoded `\"yossis-hummus\"`.
 - **Client API signatures:** owner-side frontend API helpers now require `restaurantSlug` and interpolate slug in all owner fetch URLs.
 - **Cart isolation across tenants:** cart store now keeps `restaurantSlug`; adding an item from a different tenant auto-clears old cart then adds the new item (Secure MVP behavior to avoid cross-restaurant cart leakage/confusion).
