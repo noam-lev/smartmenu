@@ -33,7 +33,7 @@ def send_signup_emails(
             locale,
             name=restaurant_name,
             site=site,
-            cta_url=f"{site}/{slug}/admin",
+            cta_url=f"{site}/restaurants/{slug}/admin",
             link_url=f"{site}/restaurants/{slug}/menus/main-menu",
         )
         try:
