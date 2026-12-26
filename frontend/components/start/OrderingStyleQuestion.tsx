@@ -58,7 +58,7 @@ export default function OrderingStyleQuestion({ slug, lang }: { slug: string; la
       <div className="rounded-2xl border border-ticket-rule p-4 text-sm text-warm-brown" role="status">
         <p>{done === "menu" ? t.savedMenu : t.saved}</p>
         {done === "menu" ? null : (
-          <Link href={`/${slug}/admin/orders`} className="font-semibold underline">{t.open}</Link>
+          <Link href={`/restaurants/${slug}/admin/orders`} className="font-semibold underline">{t.open}</Link>
         )}
       </div>
     );
