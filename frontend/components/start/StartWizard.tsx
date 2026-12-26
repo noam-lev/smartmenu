@@ -609,7 +609,7 @@ export default function StartWizard({ draftId, initialIntent = "signup" }: { dra
 
         {draft && step <= 3 && draft.status !== "published" && (
           <div className="mt-5 border-t border-ticket-rule pt-3">
-            <DeleteDraft t={t} label={t.deleteDraft} disabled={busy} onDelete={() => removeDraft(draft.id, addMode ? `/${draft.slug}/admin/menus` : "/start")} />
+            <DeleteDraft t={t} label={t.deleteDraft} disabled={busy} onDelete={() => removeDraft(draft.id, addMode ? `/restaurants/${draft.slug}/admin/menus` : "/start")} />
           </div>
         )}
 
@@ -621,9 +621,9 @@ export default function StartWizard({ draftId, initialIntent = "signup" }: { dra
                 <p dir="ltr" className="text-sm text-warm-brown">tafrito.com{published.menu_path}</p>
                 <div className="flex flex-wrap justify-center gap-3">
                   <Link href={published.menu_path} className={primary}>{t.viewMenu}</Link>
-                  <Link href={`/${published.restaurant_slug}/admin/qr-codes`} className={secondary}>{t.printQr}</Link>
+                  <Link href={`/restaurants/${published.restaurant_slug}/admin/qr-codes`} className={secondary}>{t.printQr}</Link>
                   <Link href={published.admin_path} className={secondary}>{t.manage}</Link>
-                  {chosenPlan && <Link href={`/${published.restaurant_slug}/admin/billing`} className={secondary}>{billingMessages(lang).nav}</Link>}
+                  {chosenPlan && <Link href={`/restaurants/${published.restaurant_slug}/admin/billing`} className={secondary}>{billingMessages(lang).nav}</Link>}
                 </div>
               </>
             ) : (

@@ -1,4 +1,4 @@
-import MenuManagementPage from "../../../../../components/admin/menus/MenuManagementPage";
+import MenuManagementPage from "../../../../../../components/admin/menus/MenuManagementPage";
 
 type AdminMenusRouteProps = {
   params: Promise<{
