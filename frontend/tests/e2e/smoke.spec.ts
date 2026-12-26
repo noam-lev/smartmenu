@@ -44,7 +44,7 @@ test.describe("login", () => {
   });
 
   test("protected admin route redirects anonymous visitors to login with next", async ({ page }) => {
-    await page.goto("/test-hummus/admin");
+    await page.goto("/restaurants/test-hummus/admin");
     await expect(page).toHaveURL(/\/login\?next=%2Ftest-hummus%2Fadmin/);
   });
 });
