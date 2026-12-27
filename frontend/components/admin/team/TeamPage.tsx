@@ -1,6 +1,7 @@
 "use client";
 
 import { ArrowLeft } from "lucide-react";
+import { FOLLOW_SCHEDULE_SLUG, menuPath } from "@/lib/menuPath";
 import { useCallback, useEffect, useState } from "react";
 
 import { useDialogs } from "@/context/DialogProvider";
@@ -61,7 +62,7 @@ export default function TeamPage({ restaurantSlug }: { restaurantSlug: string })
     <main dir={isRtl ? "rtl" : "ltr"} lang={locale} className="min-h-[100dvh] bg-zinc-50 px-4 pb-16 pt-3">
       <div className="mx-auto max-w-xl space-y-4">
         <div>
-          <a href={tenantHref(`${base}/admin`, locale)} className="inline-flex min-h-[44px] items-center gap-1.5 text-sm font-semibold text-zinc-600">
+          <a href={tenantHref(menuPath(restaurantSlug, FOLLOW_SCHEDULE_SLUG), locale)} className="inline-flex min-h-[44px] items-center gap-1.5 text-sm font-semibold text-zinc-600">
             <ArrowLeft className={`h-4 w-4 ${isRtl ? "rotate-180" : ""}`} aria-hidden />
             {t.back}
           </a>

@@ -9,6 +9,7 @@ import {
   useSensors,
   type DragEndEvent,
 } from "@dnd-kit/core";
+import { FOLLOW_SCHEDULE_SLUG, menuPath } from "@/lib/menuPath";
 import { restrictToVerticalAxis } from "@dnd-kit/modifiers";
 import {
   SortableContext,
@@ -366,7 +367,7 @@ export default function MenuManagementPage({ restaurantSlug }: { restaurantSlug:
     }
   };
 
-  const adminHref = tenantHref(`/restaurants/${encodeURIComponent(restaurantSlug)}/admin`, locale);
+  const menuHref = tenantHref(menuPath(restaurantSlug, FOLLOW_SCHEDULE_SLUG), locale);
 
   return (
     <main
@@ -385,7 +386,7 @@ export default function MenuManagementPage({ restaurantSlug }: { restaurantSlug:
         </div>
       ) : null}
       <a
-        href={adminHref}
+        href={menuHref}
         className="inline-flex min-h-[44px] items-center gap-1.5 text-sm font-semibold text-zinc-600 hover:text-zinc-900"
       >
         <ArrowLeft className={`h-4 w-4 ${isRtl ? "rotate-180" : ""}`} aria-hidden />
