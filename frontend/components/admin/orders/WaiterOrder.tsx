@@ -15,14 +15,15 @@ import { formatCurrency } from "@/utils/currency";
 import { getUiMessage } from "@/utils/i18n";
 import type { Locale, MenuItem, SlimMenuPayload } from "@/types/menu";
 
-type Props = { slug: string; t: OrdersMessages; locale: Locale; tableCount: number | null };
+type Props = { slug: string; t: OrdersMessages; locale: Locale; tableCount: number | null; initialTable?: number | null };
 
-export default function WaiterOrder({ slug, t, locale, tableCount }: Props) {
+export default function WaiterOrder({ slug, t, locale, tableCount, initialTable }: Props) {
   const [menu, setMenu] = useState<SlimMenuPayload | null>(null);
   const [menuSlug, setMenuSlug] = useState<string | null>(null);
   const [selected, setSelected] = useState<MenuItem | null>(null);
   const [quantity, setQuantity] = useState(1);
-  const [table, setTable] = useState("");
+  const [table, setTable] = useState(initialTable ? String(initialTable) : "");
+  const summary = useRef<HTMLElement>(null);
   const [name, setName] = useState("");
   const [notes, setNotes] = useState("");
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
@@ -129,7 +130,7 @@ export default function WaiterOrder({ slug, t, locale, tableCount }: Props) {
         ))}
       </div>
 
-      <aside className="h-fit space-y-2 rounded-2xl border border-zinc-200 bg-white p-3 shadow-sm md:sticky md:top-3">
+      <aside ref={summary} className="h-fit space-y-2 rounded-2xl border border-zinc-200 bg-white p-3 shadow-sm md:sticky md:top-3">
         <h2 className="text-base font-semibold text-zinc-900">{t.newOrder}</h2>
         {lines.length === 0 ? <p className="text-sm text-zinc-400">{t.emptyOrder}</p> : null}
         {lines.map((line) => (
@@ -154,6 +155,14 @@ export default function WaiterOrder({ slug, t, locale, tableCount }: Props) {
           {lines.length ? <span className="tabular-nums">{formatCurrency(due, currency, locale)}</span> : null}
         </button>
       </aside>
+
+      {lines.length ? (
+        <button type="button" onClick={() => summary.current?.scrollIntoView({ behavior: "smooth" })}
+          className="fixed inset-x-4 bottom-[68px] z-20 flex min-h-[48px] items-center justify-between rounded-2xl bg-zinc-900 px-4 font-semibold text-white shadow-lg md:hidden">
+          <span>{t.viewOrder}</span>
+          <span className="tabular-nums">{formatCurrency(due, currency, locale)}</span>
+        </button>
+      ) : null}
 
       <ItemBottomSheet
         key={selected?.id ?? "closed"}

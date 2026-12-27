@@ -8,13 +8,15 @@ import OrderCard from "./OrderCard";
 import OrderTicket from "./OrderTicket";
 import { useLiveOrders } from "./useLiveOrders";
 import { useDialogs } from "@/context/DialogProvider";
+import { isReady } from "@/lib/floor";
 import { fill, type OrdersMessages } from "@/lib/ordersI18n";
-import { blockOrderSender, markCallHandled, setOrderStatus, type RestaurantOrder } from "@/lib/ownerOrdersApi";
+import { blockOrderSender, markCallHandled, markServed, setOrderStatus, type RestaurantOrder } from "@/lib/ownerOrdersApi";
 import type { Locale } from "@/types/menu";
 
-type Props = { slug: string; t: OrdersMessages; locale: Locale; rtl: boolean; canBlock?: boolean };
+type Props = { slug: string; t: OrdersMessages; locale: Locale; rtl: boolean; /** The waiter's list: no blocking, food to serve first. */
+  waiter?: boolean };
 
-export default function LiveOrders({ slug, t, locale, rtl, canBlock = true }: Props) {
+export default function LiveOrders({ slug, t, locale, rtl, waiter = false }: Props) {
   const { snapshot, error, stale, sound, soundBlocked, toggleSound, refresh } = useLiveOrders(slug);
   const { confirm } = useDialogs();
   const [movingId, setMovingId] = useState<string | null>(null);
@@ -35,12 +37,14 @@ export default function LiveOrders({ slug, t, locale, rtl, canBlock = true }: Pr
     setMovingId(null);
   }
 
+  const ready = waiter ? (snapshot?.orders.filter(isReady) ?? []) : [];
   const columns = [
+    ...(waiter ? [{ title: t.stateReady, orders: ready }] : []),
     { title: t.columnNew, orders: snapshot?.orders.filter((o) => o.status === "new") ?? [] },
     { title: t.columnInProgress, orders: snapshot?.orders.filter((o) => o.status === "in_progress") ?? [] },
   ];
   // Finished orders stay out of the way until someone asks for them.
-  const done = (snapshot?.orders.filter((o) => o.status === "completed" || o.status === "cancelled") ?? []).reverse();
+  const done = (snapshot?.orders.filter((o) => (o.status === "completed" || o.status === "cancelled") && !ready.includes(o)) ?? []).reverse();
 
   const card = (order: RestaurantOrder) => (
     <OrderCard
@@ -49,7 +53,9 @@ export default function LiveOrders({ slug, t, locale, rtl, canBlock = true }: Pr
       t={t}
       locale={locale}
       busy={movingId === order.id}
-      canBlock={canBlock}
+      canBlock={!waiter}
+      canCancel={!waiter || order.status === "new"}
+      onServe={waiter && isReady(order) ? () => void act(order, () => markServed(slug, order.id)) : undefined}
       onPrint={() => setPrinting(order)}
       onMove={async (status) => {
         if (status === "cancelled" && !(await confirm({ title: t.cancel, message: fill(t.cancelConfirm, order.display_number), variant: "danger" }))) return;
@@ -99,7 +105,7 @@ export default function LiveOrders({ slug, t, locale, rtl, canBlock = true }: Pr
           ))}
         </ul>
       ) : null}
-      <div className="grid gap-4 md:grid-cols-2">
+      <div className={`grid gap-4 ${waiter ? "md:grid-cols-3" : "md:grid-cols-2"}`}>
         {columns.map((column, index) => (
           <section key={column.title} aria-label={column.title}>
             <h2 className="mb-2 text-sm font-bold text-zinc-700">
