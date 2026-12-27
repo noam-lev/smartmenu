@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import time
 import uuid
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 from supabase import Client
 
@@ -18,6 +20,8 @@ from api.dependencies import (
     verify_staff_access,
 )
 from api.routes.orders import OrderLineBody, _refuse, get_menu_reader, get_orders
+from core.config import get_settings
+from core.locales import FALLBACK_LOCALE
 from core.order_pricing import OrderError
 from core.ordering import Capabilities, ordering_capabilities
 from db.stores.accounts import AccountStore
@@ -26,12 +30,30 @@ from db.stores.menu_read import MenuReadStore
 from db.stores.orders import OrderStore
 from db.stores.platform_flags import PlatformFlagsStore
 from services.order_service import place_order
+from services.staff_email import app_origin, send_staff_invite
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["owner"])
 
 MAX_STAFF = 20
+RESEND_AFTER_SECONDS = 60
+_last_invite: dict[tuple[str, str], float] = {}
+
+
+async def _invite(store: OrderStore, slug: str, user_id: str, email: str, request: Request) -> bool:
+    restaurant = await store.restaurant(slug) or {}
+    settings = get_settings()
+    _last_invite[(str(restaurant.get("id")), user_id)] = time.monotonic()
+    return await asyncio.to_thread(
+        send_staff_invite,
+        settings,
+        email=email,
+        restaurant_name=str(restaurant.get("name") or slug),
+        slug=slug,
+        locale=str((restaurant.get("settings") or {}).get("default_locale") or FALLBACK_LOCALE),
+        site=app_origin(settings, request.headers.get("origin")),
+    )
 
 
 def get_admin(client: Client = Depends(get_supabase_client)) -> AdminStore:
@@ -138,14 +160,17 @@ async def list_staff(
 
 @router.post("/{restaurant_slug}/staff", status_code=status.HTTP_201_CREATED)
 async def add_staff(
+    restaurant_slug: str,
     body: StaffBody,
+    request: Request,
     access: RestaurantAccessContext = Depends(verify_restaurant_access),
     admin: AdminStore = Depends(get_admin),
-) -> dict[str, str]:
+    store: OrderStore = Depends(get_orders),
+) -> dict[str, Any]:
     """Give an email access to the waiter screen.
 
-    No password is set and no invitation is sent: the waiter signs in with a code mailed to
-    that address (or with Google), so the owner never controls the account.
+    No password is set: the waiter is mailed the link to the screen and signs in with a code
+    sent to that address (or with Google), so the owner never controls the account.
     """
     restaurant_id = access["restaurant_id"]
     members = await admin.list_members(restaurant_id)
@@ -158,7 +183,27 @@ async def add_staff(
         raise _refuse("lookup_failed", "Could not add this address.", status.HTTP_502_BAD_GATEWAY) from exc
     if not await admin.add_member(restaurant_id, user_id, "staff"):
         raise _refuse("already_member", "This person already has access.", status.HTTP_409_CONFLICT)
-    return {"user_id": user_id, "email": email}
+    sent = await _invite(store, restaurant_slug, user_id, email, request)
+    return {"user_id": user_id, "email": email, "invite_sent": sent}
+
+
+@router.post("/{restaurant_slug}/staff/{user_id}/invite")
+async def resend_invite(
+    restaurant_slug: str,
+    user_id: uuid.UUID,
+    request: Request,
+    access: RestaurantAccessContext = Depends(verify_restaurant_access),
+    admin: AdminStore = Depends(get_admin),
+    store: OrderStore = Depends(get_orders),
+) -> dict[str, bool]:
+    members = await admin.list_members(access["restaurant_id"])
+    member = next((m for m in members if m["user_id"] == str(user_id) and m["role"] == "staff"), None)
+    if member is None or not member.get("email"):
+        raise _refuse("not_found", "Waiter not found.", status.HTTP_404_NOT_FOUND)
+    last = _last_invite.get((str(access["restaurant_id"]), str(user_id)))
+    if last is not None and time.monotonic() - last < RESEND_AFTER_SECONDS:
+        raise _refuse("too_soon", "Wait a minute before sending again.", status.HTTP_429_TOO_MANY_REQUESTS)
+    return {"sent": await _invite(store, restaurant_slug, str(user_id), str(member["email"]), request)}
 
 
 @router.delete("/{restaurant_slug}/staff/{user_id}", status_code=status.HTTP_204_NO_CONTENT)

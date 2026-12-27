@@ -121,6 +121,9 @@ export const saveOrderingSettings = (
   body: { ordering: OrderingPreferences; tax: TaxPreferences; country: string },
 ) => call<OrderingSettingsView>(slug, "/ordering-settings", { method: "PUT", body: JSON.stringify(body) });
 
+export const resendStaffInvite = (slug: string, userId: string) =>
+  call<{ sent: boolean }>(slug, `/staff/${userId}/invite`, { method: "POST" });
+
 export type StaffMember = { user_id: string; email: string | null };
 
 export type StaffContext = { can_order: boolean; table_count: number | null; tables: boolean; role: string };
@@ -129,7 +132,7 @@ export const fetchTeam = (slug: string) =>
   call<{ staff: StaffMember[]; owners: StaffMember[] }>(slug, "/staff");
 
 export const addStaff = (slug: string, email: string) =>
-  call<unknown>(slug, "/staff", { method: "POST", body: JSON.stringify({ email }) });
+  call<{ user_id: string; email: string; invite_sent: boolean }>(slug, "/staff", { method: "POST", body: JSON.stringify({ email }) });
 
 export const removeStaff = (slug: string, userId: string) =>
   call<void>(slug, `/staff/${userId}`, { method: "DELETE" });
