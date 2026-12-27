@@ -10,6 +10,7 @@ import { useTenantLocale } from "@/context/TenantLocaleContext";
 import { useAuthUser } from "@/hooks/useAuthUser";
 import { useOwnerDrawerQueryParam } from "@/hooks/useOwnerDrawerQueryParam";
 import { useOwnerRestaurants } from "@/hooks/useOwnerRestaurants";
+import { useStaffMember } from "@/hooks/useStaffMember";
 import { fetchDinerMenu } from "@/lib/menuApi";
 import { FOLLOW_SCHEDULE_SLUG, menuPath } from "@/lib/menuPath";
 import { mergeRestaurantSettingsIntoPayload } from "@/lib/mergeRestaurantSettings";
@@ -25,6 +26,7 @@ export default function PageTopBar({ slug, menuHref }: { slug: string; menuHref?
   const { userId } = useAuthUser();
   const { restaurants } = useOwnerRestaurants(userId, slug);
   const owner = Boolean(userId) && restaurants.some((r) => r.slug === slug);
+  const member = useStaffMember(slug, owner ? null : userId);
   const [open, setOpen] = useState(false);
   const [menuPayload, setMenuPayload] = useState<SlimMenuPayload | null>(null);
   useOwnerDrawerQueryParam(setOpen, owner);
@@ -59,7 +61,7 @@ export default function PageTopBar({ slug, menuHref }: { slug: string; menuHref?
       ) : <span />}
       <div className="flex shrink-0 items-center gap-2">
         <LanguageMenu locale={locale} supportedLocales={supportedLocales} onLocaleChange={setLocale} />
-        {owner ? (
+        {owner || member ? (
           <OwnerMenuButton locale={locale} onClick={() => setOpen(true)} />
         ) : (
           <a href={tenantHref(toMenu, locale)} aria-label={getUiMessage("ownerDrawerOpenMenu", locale)}
@@ -68,8 +70,9 @@ export default function PageTopBar({ slug, menuHref }: { slug: string; menuHref?
           </a>
         )}
       </div>
-      {owner ? (
+      {owner || member ? (
         <OwnerDrawer locale={locale} open={open} onClose={() => setOpen(false)} restaurants={restaurants} currentSlug={slug}
+          staff={!owner && member ? { canOrder: member.can_order } : undefined}
           menuPayload={menuPayload} onSignOut={signOut}
           onSettingsSaved={(settings) => setMenuPayload((prev) => (prev ? mergeRestaurantSettingsIntoPayload(prev, settings) : prev))} />
       ) : null}

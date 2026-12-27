@@ -20,24 +20,30 @@ export default function OwnerOnly({ children }: { children: ReactNode }) {
   const { locale } = useTenantLocale();
   const t = ordersMessages(locale);
   const { userId } = useAuthUser();
-  const [deniedFor, setDeniedFor] = useState<string | null>(null);
+  const [checked, setChecked] = useState<{ userId: string; owner: boolean } | null>(null);
 
   useEffect(() => {
     if (!userId) return;
     let cancelled = false;
     void fetchOwnerRestaurants(slug)
       .then((list) => {
-        if (!cancelled) setDeniedFor(list.some((r) => r.slug === slug) ? null : userId);
+        if (!cancelled) setChecked({ userId, owner: list.some((r) => r.slug === slug) });
       })
       .catch(() => {
-        // Unknown: the server still checks every request.
+        // Unknown: let the page open, the server still checks every request.
+        if (!cancelled) setChecked({ userId, owner: true });
       });
     return () => {
       cancelled = true;
     };
   }, [userId, slug]);
 
-  if (!userId || deniedFor !== userId) return <>{children}</>;
+  if (!userId) return <>{children}</>;
+  if (checked?.userId !== userId) {
+    // Nothing of the management screen is shown (or fetched) before we know.
+    return <p role="status" className="px-4 py-10 text-center text-sm text-zinc-500">{t.checkingAccess}</p>;
+  }
+  if (checked.owner) return <>{children}</>;
   return (
     <main className="mx-auto min-h-[100dvh] max-w-xl px-4 pt-3">
       <PageTopBar slug={slug} />

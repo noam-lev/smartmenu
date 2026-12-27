@@ -11,7 +11,7 @@ type Kind = "waiter" | "bill";
 
 /** "Call a waiter" / "Bill please" for a diner sitting at a table. */
 export default function CallStaffBar({ slug, tableNumber, locale }: { slug: string; tableNumber: number; locale: Locale }) {
-  const [sent, setSent] = useState<Kind | null>(null);
+  const [sent, setSent] = useState<"sent" | "already" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -20,8 +20,7 @@ export default function CallStaffBar({ slug, tableNumber, locale }: { slug: stri
     setError(null);
     setSent(null);
     try {
-      await callStaff(slug, tableNumber, kind);
-      setSent(kind);
+      setSent(await callStaff(slug, tableNumber, kind));
     } catch (e) {
       const code = e instanceof OrderRequestError ? e.code : "failed";
       setError(getUiMessage(code === "cooldown" ? "callCooldown" : "callError", locale));
@@ -45,7 +44,7 @@ export default function CallStaffBar({ slug, tableNumber, locale }: { slug: stri
           {getUiMessage("askBill", locale)}
         </button>
       </div>
-      {sent ? <p role="status" className="mt-1 text-center text-sm text-emerald-700">{getUiMessage("callSent", locale)}</p> : null}
+      {sent ? <p role="status" className="mt-1 text-center text-sm text-emerald-700">{getUiMessage(sent === "already" ? "callAlready" : "callSent", locale)}</p> : null}
       {error ? <p role="alert" className="mt-1 text-center text-sm text-red-600">{error}</p> : null}
     </div>
   );

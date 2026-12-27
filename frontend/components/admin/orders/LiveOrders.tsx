@@ -23,6 +23,7 @@ export default function LiveOrders({ slug, t, locale, rtl, waiter = false }: Pro
   const [blocking, setBlocking] = useState<RestaurantOrder | null>(null);
   const [printing, setPrinting] = useState<RestaurantOrder | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [handlingId, setHandlingId] = useState<string | null>(null);
   const donePrinting = useCallback(() => setPrinting(null), []);
 
   async function act(order: RestaurantOrder, run: () => Promise<unknown>) {
@@ -97,8 +98,13 @@ export default function LiveOrders({ slug, t, locale, rtl, waiter = false }: Pro
               </span>
               <button
                 type="button"
-                className="min-h-[40px] rounded-xl bg-zinc-900 px-3 text-sm font-semibold text-white"
-                onClick={() => void markCallHandled(slug, c.id).catch((e: Error) => setActionError(e.message)).then(refresh)}
+                disabled={handlingId === c.id}
+                className="min-h-[40px] rounded-xl bg-zinc-900 px-3 text-sm font-semibold text-white disabled:bg-zinc-300"
+                onClick={() => {
+                  setHandlingId(c.id);
+                  setActionError(null);
+                  void markCallHandled(slug, c.id).catch((e: Error) => setActionError(e.message)).then(refresh).finally(() => setHandlingId(null));
+                }}
               >
                 {t.handled}
               </button>

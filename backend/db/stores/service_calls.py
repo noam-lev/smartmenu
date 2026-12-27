@@ -56,6 +56,10 @@ class ServiceCallStore(Store):
                 .eq("restaurant_id", restaurant_id).eq("id", call_id).eq("status", "open")
                 .execute()
             )
-            return bool(resp.data)
+            if resp.data:
+                return True
+            # Handled already (two screens, or a double tap) is not an error.
+            found = self._table().select("id").eq("restaurant_id", restaurant_id).eq("id", call_id).limit(1).execute()
+            return bool(found.data)
 
         return await self._run(call)
