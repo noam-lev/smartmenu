@@ -7,7 +7,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useDialogs } from "@/context/DialogProvider";
 import { useTenantLocale } from "@/context/TenantLocaleContext";
 import { fill, ordersMessages } from "@/lib/ordersI18n";
-import { addStaff, fetchOrderingSettings, fetchTeam, removeStaff, type StaffMember } from "@/lib/ownerOrdersApi";
+import { addStaff, fetchOrderingSettings, fetchTeam, removeStaff, resendStaffInvite, type StaffMember } from "@/lib/ownerOrdersApi";
 import { tenantHref } from "@/lib/tenantLocale";
 
 const card = "rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm";
@@ -23,6 +23,7 @@ export default function TeamPage({ restaurantSlug }: { restaurantSlug: string })
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [notice, setNotice] = useState<{ text: string; ok: boolean } | null>(null);
   const base = `/restaurants/${encodeURIComponent(restaurantSlug)}`;
   const link = typeof window === "undefined" ? "" : `${window.location.origin}${base}/waiter`;
 
@@ -40,6 +41,7 @@ export default function TeamPage({ restaurantSlug }: { restaurantSlug: string })
   async function run(action: () => Promise<unknown>) {
     setBusy(true);
     setError(null);
+    setNotice(null);
     try {
       await action();
       await load();
@@ -55,6 +57,9 @@ export default function TeamPage({ restaurantSlug }: { restaurantSlug: string })
     if (!(await confirm({ title: t.staffRemove, message, variant: "danger" }))) return;
     await run(() => removeStaff(restaurantSlug, member.user_id));
   }
+
+  const mailed = (sent: boolean, address: string) =>
+    setNotice({ text: fill(sent ? t.inviteSent : t.inviteFailed, address), ok: sent });
 
   const row = "flex min-h-[44px] items-center justify-between gap-2 text-sm";
 
@@ -83,6 +88,10 @@ export default function TeamPage({ restaurantSlug }: { restaurantSlug: string })
             {team?.staff.map((member) => (
               <li key={member.user_id} className={row}>
                 <span className="truncate text-zinc-900" dir="ltr">{member.email ?? member.user_id}</span>
+                <button type="button" disabled={busy} className="min-h-[44px] ms-auto shrink-0 text-zinc-600 underline"
+                  onClick={() => void run(async () => mailed((await resendStaffInvite(restaurantSlug, member.user_id)).sent, member.email ?? ""))}>
+                  {t.inviteAgain}
+                </button>
                 <button type="button" disabled={busy} onClick={() => void remove(member)} className="min-h-[44px] shrink-0 text-red-600">
                   {t.staffRemove}
                 </button>
@@ -94,7 +103,8 @@ export default function TeamPage({ restaurantSlug }: { restaurantSlug: string })
             onSubmit={(e) => {
               e.preventDefault();
               void run(async () => {
-                await addStaff(restaurantSlug, email.trim());
+                const added = await addStaff(restaurantSlug, email.trim());
+                mailed(added.invite_sent, added.email);
                 setEmail("");
               });
             }}
@@ -105,6 +115,9 @@ export default function TeamPage({ restaurantSlug }: { restaurantSlug: string })
               {t.staffAdd}
             </button>
           </form>
+          {notice ? (
+            <p role="status" className={`mt-2 text-sm font-semibold ${notice.ok ? "text-emerald-700" : "text-amber-700"}`}>{notice.text}</p>
+          ) : null}
           <p className="mt-3 text-sm text-zinc-700">{t.staffLink}</p>
           <div className="mt-1 flex items-center gap-2">
             <a href={link} className="min-w-0 flex-1 truncate text-sm text-zinc-500 underline" dir="ltr">{link}</a>

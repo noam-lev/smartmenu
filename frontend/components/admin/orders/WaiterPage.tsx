@@ -1,15 +1,16 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 
 import FloorTab from "./FloorTab";
 import LiveOrders from "./LiveOrders";
-import WaiterOrder from "./WaiterOrder";
 import AuthPanel, { type AuthIntent } from "@/components/start/AuthPanel";
 import { useTenantLocale } from "@/context/TenantLocaleContext";
 import { useAuthUser } from "@/hooks/useAuthUser";
-import { ordersMessages } from "@/lib/ordersI18n";
+import { fill, ordersMessages, type OrdersMessages } from "@/lib/ordersI18n";
 import { fetchStaffContext, OwnerApiError, type StaffContext } from "@/lib/ownerOrdersApi";
+import { readWaiterReturn, staffMenuPath } from "@/lib/staffMode";
+import { tenantHref } from "@/lib/tenantLocale";
 import { createClient } from "@/utils/supabase/client";
 
 export default function WaiterPage({ restaurantSlug }: { restaurantSlug: string }) {
@@ -19,8 +20,17 @@ export default function WaiterPage({ restaurantSlug }: { restaurantSlug: string 
   const [context, setContext] = useState<StaffContext | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [chosenTab, setTab] = useState<"tables" | "new" | "orders" | null>(null);
-  const [table, setTable] = useState<number | null>(null);
+  // Coming back from waiter mode: the table it was for, and the order that was sent.
+  // The server renders without a query, so it is read in a way hydration allows.
+  const search = useSyncExternalStore(() => () => {}, () => window.location.search, () => "");
+  const returned = readWaiterReturn(search);
+  const email = new URLSearchParams(search).get("email") ?? "";
+  const [chosenTable, setTable] = useState<number | null | undefined>(undefined);
+  const table = chosenTable === undefined ? returned.table : chosenTable;
+  const [passwordOpen, setPasswordOpen] = useState(false);
   const [intent, setIntent] = useState<AuthIntent>("login");
+  const newOrder = (forTable: number | null) =>
+    window.location.assign(tenantHref(staffMenuPath(restaurantSlug, forTable), locale));
 
   useEffect(() => {
     if (!userId) return;
@@ -48,11 +58,20 @@ export default function WaiterPage({ restaurantSlug }: { restaurantSlug: string 
       <div className="mx-auto max-w-6xl">
         <div className="flex items-center justify-between gap-2">
           <h1 className="text-2xl font-bold text-zinc-900">{t.waiterTitle}</h1>
-          {userId ? <button type="button" onClick={signOut} className="min-h-[44px] text-sm text-zinc-500 underline">{t.signOut}</button> : null}
+          {userId ? (
+            <div className="flex gap-4 text-sm text-zinc-500">
+              <button type="button" onClick={() => setPasswordOpen((open) => !open)} className="min-h-[44px] underline">{t.setPassword}</button>
+              <button type="button" onClick={signOut} className="min-h-[44px] underline">{t.signOut}</button>
+            </div>
+          ) : null}
         </div>
+        {userId && passwordOpen ? <PasswordForm t={t} onDone={() => setPasswordOpen(false)} /> : null}
+        {returned.sent ? (
+          <p role="status" className="mt-2 rounded-xl bg-emerald-50 p-3 text-sm font-semibold text-emerald-800">{fill(t.sentNumber, returned.sent)}</p>
+        ) : null}
         {isLoading ? null : !userId ? (
           <div className="mx-auto mt-6 max-w-sm">
-            <AuthPanel nextPath={`/restaurants/${restaurantSlug}/waiter`} lang={locale === "he" ? "he" : "en"} intent={intent} onIntentChange={setIntent} />
+            <AuthPanel nextPath={`/restaurants/${restaurantSlug}/waiter`} lang={locale === "he" ? "he" : "en"} intent={intent} onIntentChange={setIntent} staff initialEmail={email} />
           </div>
         ) : error ? (
           <p role="alert" className="mt-4 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{error === "no_access" ? t.noAccess : error}</p>
@@ -60,12 +79,9 @@ export default function WaiterPage({ restaurantSlug }: { restaurantSlug: string 
           <div className="mt-3">
             {tab === "tables" ? (
               <FloorTab slug={restaurantSlug} t={t} locale={locale} rtl={isRtl} count={context.table_count}
-                canOrder={context.can_order} table={table} onSelect={setTable} onAddOrder={() => setTab("new")} onOpenOrders={() => setTab("orders")} />
+                canOrder={context.can_order} table={table} onSelect={setTable} onAddOrder={() => (context.can_order ? newOrder(table) : setTab("new"))} onOpenOrders={() => setTab("orders")} />
             ) : tab === "orders" ? (
               <LiveOrders slug={restaurantSlug} t={t} locale={locale} rtl={isRtl} waiter />
-            ) : context.can_order ? (
-              <WaiterOrder key={table ?? "none"} slug={restaurantSlug} t={t} locale={locale}
-                tableCount={context.table_count} initialTable={table} />
             ) : (
               <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{t.waiterOff}</p>
             )}
@@ -77,8 +93,8 @@ export default function WaiterPage({ restaurantSlug }: { restaurantSlug: string 
           {tabs.map(([key, text]) => (
             <button key={key} type="button" aria-pressed={tab === key}
               onClick={() => {
-                // Tapping "new order" from the bar starts clean; from a table it keeps its number.
-                if (key !== "new" || tab !== "tables") setTable(null);
+                if (key === "new" && context.can_order) return newOrder(null);
+                setTable(null);
                 setTab(key);
               }}
               className={`min-h-[56px] flex-1 text-sm font-semibold ${tab === key ? "border-t-2 border-zinc-900 text-zinc-900" : "text-zinc-500"}`}>
@@ -88,5 +104,31 @@ export default function WaiterPage({ restaurantSlug }: { restaurantSlug: string 
         </nav>
       ) : null}
     </main>
+  );
+}
+
+/** A password is optional: the emailed code and Google keep working. */
+function PasswordForm({ t, onDone }: { t: OrdersMessages; onDone: () => void }) {
+  const [password, setPassword] = useState("");
+  const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    const { error } = await createClient().auth.updateUser({ password });
+    setBusy(false);
+    setMessage(error ? { text: error.message, ok: false } : { text: t.passwordSaved, ok: true });
+    if (!error) window.setTimeout(onDone, 2000);
+  }
+
+  return (
+    <form onSubmit={(e) => void save(e)} className="mt-2 flex flex-wrap gap-2">
+      <input type="password" required minLength={8} autoComplete="new-password" dir="ltr" value={password}
+        onChange={(e) => setPassword(e.target.value)} placeholder={t.newPassword} aria-label={t.newPassword}
+        className="min-w-0 flex-1 rounded-xl border border-zinc-200 bg-white px-3 py-2 text-base" />
+      <button type="submit" disabled={busy} className="rounded-xl bg-zinc-900 px-4 text-sm font-semibold text-white disabled:bg-zinc-300">{t.savePassword}</button>
+      {message ? <p role="status" className={`w-full text-sm ${message.ok ? "text-emerald-700" : "text-red-600"}`}>{message.text}</p> : null}
+    </form>
   );
 }

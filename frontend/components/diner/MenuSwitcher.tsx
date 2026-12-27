@@ -39,6 +39,8 @@ type Props = {
   parallel: MenuSummary[];
   /** False when the menu on screen was opened by direct link outside its hours. */
   servedNow: boolean;
+  /** Kept on every menu link, e.g. the waiter mode. */
+  query?: string;
 };
 
 export default function MenuSwitcher({
@@ -48,6 +50,7 @@ export default function MenuSwitcher({
   scheduled,
   parallel,
   servedNow,
+  query = "",
 }: Props) {
   const chips = buildMenuChips({ current, scheduled, parallel });
   const showBanner = !servedNow && scheduled !== null && scheduled.slug !== current.slug;
@@ -60,7 +63,7 @@ export default function MenuSwitcher({
         <div className="mb-2 flex items-center justify-between gap-3 rounded-xl bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-900">
           <span>{getUiMessage("dinerMenuNotServedNow", locale)}</span>
           <Link
-            href={tenantHref(menuPath(restaurantSlug, FOLLOW_SCHEDULE_SLUG), locale)}
+            href={tenantHref(menuPath(restaurantSlug, FOLLOW_SCHEDULE_SLUG) + query, locale)}
             className="shrink-0 font-semibold underline"
           >
             {scheduled.name}
@@ -75,7 +78,7 @@ export default function MenuSwitcher({
               return (
                 <Link
                   key={chip.slug}
-                  href={tenantHref(menuPath(restaurantSlug, chip.hrefSlug ?? chip.slug), locale)}
+                  href={tenantHref(menuPath(restaurantSlug, chip.hrefSlug ?? chip.slug) + query, locale)}
                   aria-current={active ? "page" : undefined}
                   className={`shrink-0 rounded-full px-4 py-2 text-sm font-semibold ${
                     active ? "bg-zinc-900 text-white" : "bg-zinc-100 text-zinc-700"
