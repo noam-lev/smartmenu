@@ -78,7 +78,7 @@ async def staff_context(
 ) -> dict[str, Any]:
     """What the waiter screen needs to know before it shows anything."""
     _, caps = await _capabilities(restaurant_slug, store, accounts, client)
-    return {"can_order": caps.waiter, "table_count": caps.table_count, "role": access["role"]}
+    return {"can_order": caps.waiter, "table_count": caps.table_count, "tables": caps.tables, "role": access["role"]}
 
 
 @router.post("/{restaurant_slug}/staff-orders", status_code=status.HTTP_201_CREATED)

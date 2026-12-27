@@ -32,6 +32,7 @@ export type RestaurantOrder = {
   total: number;
   currency: string;
   created_at: string;
+  served_at?: string | null;
   lines: OrderLine[];
 };
 
@@ -67,7 +68,7 @@ export type OrderingSettingsView = {
 };
 
 export class OwnerApiError extends Error {
-  constructor(public status: number, message: string) {
+  constructor(public status: number, message: string, public code?: string) {
     super(message);
   }
 }
@@ -81,7 +82,7 @@ async function call<T>(slug: string, path: string, init: RequestInit = {}): Prom
   if (!response.ok) {
     const detail = (await response.json().catch(() => null))?.detail;
     const message = typeof detail === "string" ? detail : detail?.message;
-    throw new OwnerApiError(response.status, message ?? `Request failed (${response.status})`);
+    throw new OwnerApiError(response.status, message ?? `Request failed (${response.status})`, detail?.code);
   }
   return (response.status === 204 ? undefined : await response.json()) as T;
 }
@@ -122,7 +123,7 @@ export const saveOrderingSettings = (
 
 export type StaffMember = { user_id: string; email: string | null };
 
-export type StaffContext = { can_order: boolean; table_count: number | null; role: string };
+export type StaffContext = { can_order: boolean; table_count: number | null; tables: boolean; role: string };
 
 export const fetchStaff = (slug: string) => call<{ staff: StaffMember[] }>(slug, "/staff").then((r) => r.staff);
 
@@ -144,3 +145,20 @@ export const createStaffOrder = (
     notes?: string;
   },
 ) => call<{ display_number: number; total: number }>(slug, "/staff-orders", { method: "POST", body: JSON.stringify(body) });
+
+/** One visit at a table: from its first order until staff close it. */
+export type TableSession = { id: string; table_number: number; opened_at: string; orders: RestaurantOrder[] };
+
+export type Floor = {
+  sessions: TableSession[];
+  calls: ServiceCall[];
+  /** New orders without a table, waiting to be accepted. */
+  unseated?: string[];
+};
+
+export const fetchFloor = (slug: string) => call<Floor>(slug, "/floor");
+
+export const markServed = (slug: string, id: string) => call<unknown>(slug, `/orders/${id}/served`, { method: "POST" });
+
+export const closeTable = (slug: string, table: number, force = false) =>
+  call<{ total: number }>(slug, `/tables/${table}/close${force ? "?force=true" : ""}`, { method: "POST" });
