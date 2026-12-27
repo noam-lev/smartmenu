@@ -97,6 +97,7 @@ export function TenantDinerPage({
   const [activeUpsellRule, setActiveUpsellRule] = useState<UpsellRule | null>(null);
   const [isCartSheetOpen, setIsCartSheetOpen] = useState(false);
   const [cartSheetSession, setCartSheetSession] = useState(0);
+  const [sentNumber, setSentNumber] = useState<number | null>(null);
   const [isOwnerDrawerOpen, setIsOwnerDrawerOpen] = useState(false);
   const [menuPayloadState, setMenuPayloadState] = useState(menuPayload);
 
@@ -362,6 +363,7 @@ export function TenantDinerPage({
   };
 
   const openCartSheet = () => {
+    setSentNumber(null);
     setCartSheetSession((prev) => prev + 1);
     setIsCartSheetOpen(true);
   };
@@ -504,6 +506,11 @@ export function TenantDinerPage({
               </a>
             </div>
           ) : null}
+          {staff.requested && sentNumber ? (
+            <p role="status" className="mb-2 rounded-xl bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-800">
+              {fill(staffT.sentNumber, sentNumber)}
+            </p>
+          ) : null}
           <div className="flex gap-2 overflow-x-auto pb-1">
             {categories.map((category) => {
               const isActive = activeCategoryId === category.id;
@@ -606,7 +613,11 @@ export function TenantDinerPage({
               total={tax?.total ?? totalPrice}
               initialTable={tableNumber}
               tables={staff.context.tables ? { count: staff.context.table_count } : null}
-              onSent={() => clearCart(cartScope)}
+              onSent={(number) => {
+                clearCart(cartScope);
+                closeCartSheet();
+                setSentNumber(number);
+              }}
             />
           ) : orderChannel ? (
             <OrderCheckout

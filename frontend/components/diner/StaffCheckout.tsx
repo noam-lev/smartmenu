@@ -6,8 +6,6 @@ import type { CartLine } from "@/lib/cart";
 import { ordersMessages } from "@/lib/ordersI18n";
 import { newUuid, toRequestLines } from "@/lib/ordersApi";
 import { createStaffOrder } from "@/lib/ownerOrdersApi";
-import { waiterPath } from "@/lib/staffMode";
-import { tenantHref } from "@/lib/tenantLocale";
 import { formatCurrency } from "@/utils/currency";
 import type { Locale } from "@/types/menu";
 
@@ -20,7 +18,7 @@ type Props = {
   initialTable: number | null;
   /** Null when the restaurant has no tables. */
   tables: { count: number | null } | null;
-  onSent: () => void;
+  onSent: (number: number) => void;
 };
 
 /** The waiter's end of the cart: which table, and straight to the kitchen. */
@@ -48,8 +46,7 @@ export default function StaffCheckout({ slug, lines, currency, locale, total, in
     setError(null);
     try {
       const placed = await createStaffOrder(slug, { ...request, idempotency_key: attempt.current.key });
-      onSent();
-      window.location.assign(tenantHref(waiterPath(slug, number, placed.display_number), locale));
+      onSent(placed.display_number);
     } catch (e) {
       setError((e as Error).message);
       setSending(false);

@@ -13,7 +13,7 @@ import { fill, type OrdersMessages } from "@/lib/ordersI18n";
 import { blockOrderSender, markCallHandled, markServed, setOrderStatus, type RestaurantOrder } from "@/lib/ownerOrdersApi";
 import type { Locale } from "@/types/menu";
 
-type Props = { slug: string; t: OrdersMessages; locale: Locale; rtl: boolean; /** The waiter's list: no blocking, food to serve first. */
+type Props = { slug: string; t: OrdersMessages; locale: Locale; rtl: boolean; /** The waiter's list: no blocking, and a column of food to serve. */
   waiter?: boolean };
 
 export default function LiveOrders({ slug, t, locale, rtl, waiter = false }: Props) {
@@ -38,10 +38,11 @@ export default function LiveOrders({ slug, t, locale, rtl, waiter = false }: Pro
   }
 
   const ready = waiter ? (snapshot?.orders.filter(isReady) ?? []) : [];
+  // In the order an order moves through them.
   const columns = [
-    ...(waiter ? [{ title: t.stateReady, orders: ready }] : []),
     { title: t.columnNew, orders: snapshot?.orders.filter((o) => o.status === "new") ?? [] },
     { title: t.columnInProgress, orders: snapshot?.orders.filter((o) => o.status === "in_progress") ?? [] },
+    ...(waiter ? [{ title: t.stateReady, orders: ready }] : []),
   ];
   // Finished orders stay out of the way until someone asks for them.
   const done = (snapshot?.orders.filter((o) => (o.status === "completed" || o.status === "cancelled") && !ready.includes(o)) ?? []).reverse();
