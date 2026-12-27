@@ -22,6 +22,7 @@ import {
 
   CreditCard,
   ClipboardList,
+  Users,
   Settings,
 
   Share2,
@@ -552,6 +553,14 @@ export default function OwnerDrawer({
                 >
                   <ClipboardList className="h-5 w-5 shrink-0 text-zinc-600" strokeWidth={1.75} aria-hidden />
                   {ordersMessages(locale).nav}
+                </Link>
+                <Link
+                  href={tenantHref(`/restaurants/${encodeURIComponent(currentSlug)}/admin/team`, locale)}
+                  onClick={onClose}
+                  className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm font-medium text-zinc-800 hover:bg-zinc-100"
+                >
+                  <Users className="h-5 w-5 shrink-0 text-zinc-600" strokeWidth={1.75} aria-hidden />
+                  {ordersMessages(locale).teamNav}
                 </Link>
                 <Link
 

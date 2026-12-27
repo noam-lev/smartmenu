@@ -130,7 +130,10 @@ async def list_staff(
     admin: AdminStore = Depends(get_admin),
 ) -> dict[str, Any]:
     members = await admin.list_members(access["restaurant_id"])
-    return {"staff": [m for m in members if m["role"] == "staff"]}
+    return {
+        "staff": [m for m in members if m["role"] == "staff"],
+        "owners": [m for m in members if m["role"] != "staff"],
+    }
 
 
 @router.post("/{restaurant_slug}/staff", status_code=status.HTTP_201_CREATED)
