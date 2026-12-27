@@ -80,6 +80,18 @@ export async function placeOrder(slug: string, body: DinerOrderRequest): Promise
   return (await response.json()) as PlacedOrder;
 }
 
+export async function callStaff(slug: string, tableNumber: number, kind: "waiter" | "bill"): Promise<void> {
+  const response = await fetch(buildApiUrl(`/api/diner/service-calls/${encodeURIComponent(slug)}`), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ table_number: tableNumber, kind }),
+  });
+  if (!response.ok) {
+    const detail = (await response.json().catch(() => null))?.detail;
+    throw new OrderRequestError(detail?.code ?? "failed", detail?.message ?? response.statusText);
+  }
+}
+
 /** Null when the order cannot be read right now; "gone" when the server does not know it. */
 export async function fetchOrderStatus(token: string): Promise<OrderStatusInfo | "gone" | null> {
   try {

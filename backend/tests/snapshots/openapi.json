@@ -130,6 +130,31 @@
         "title": "Body_upload_image_api_owner__restaurant_slug__upload_image_post",
         "type": "object"
       },
+      "CallBody": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "enum": [
+              "waiter",
+              "bill"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "table_number": {
+            "maximum": 9999.0,
+            "minimum": 1.0,
+            "title": "Table Number",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "table_number",
+          "kind"
+        ],
+        "title": "CallBody",
+        "type": "object"
+      },
       "CancelAndRefundBody": {
         "additionalProperties": false,
         "properties": {
@@ -2939,6 +2964,62 @@
           }
         },
         "summary": "Create Diner Order",
+        "tags": [
+          "diner"
+        ]
+      }
+    },
+    "/api/diner/service-calls/{restaurant_slug}": {
+      "post": {
+        "operationId": "call_from_table_api_diner_service_calls__restaurant_slug__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "restaurant_slug",
+            "required": true,
+            "schema": {
+              "title": "Restaurant Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CallBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Call From Table Api Diner Service Calls  Restaurant Slug  Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Call From Table",
         "tags": [
           "diner"
         ]
@@ -6749,6 +6830,67 @@
           }
         },
         "summary": "Patch Restaurant",
+        "tags": [
+          "owner"
+        ]
+      }
+    },
+    "/api/owner/{restaurant_slug}/service-calls/{call_id}": {
+      "patch": {
+        "operationId": "mark_handled_api_owner__restaurant_slug__service_calls__call_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "call_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Call Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "restaurant_slug",
+            "required": true,
+            "schema": {
+              "title": "Restaurant Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Mark Handled",
         "tags": [
           "owner"
         ]
