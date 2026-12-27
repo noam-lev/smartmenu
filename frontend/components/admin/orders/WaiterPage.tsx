@@ -5,11 +5,13 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import FloorTab from "./FloorTab";
 import LiveOrders from "./LiveOrders";
 import AuthPanel, { type AuthIntent } from "@/components/start/AuthPanel";
+import PageTopBar from "@/components/PageTopBar";
 import { useTenantLocale } from "@/context/TenantLocaleContext";
 import { useAuthUser } from "@/hooks/useAuthUser";
-import { fill, ordersMessages, type OrdersMessages } from "@/lib/ordersI18n";
+import { ordersMessages, type OrdersMessages } from "@/lib/ordersI18n";
 import { fetchStaffContext, OwnerApiError, type StaffContext } from "@/lib/ownerOrdersApi";
-import { readWaiterReturn, staffMenuPath } from "@/lib/staffMode";
+import { parseTableNumber } from "@/lib/ordering";
+import { staffMenuPath } from "@/lib/staffMode";
 import { tenantHref } from "@/lib/tenantLocale";
 import { createClient } from "@/utils/supabase/client";
 
@@ -20,13 +22,13 @@ export default function WaiterPage({ restaurantSlug }: { restaurantSlug: string 
   const [context, setContext] = useState<StaffContext | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [chosenTab, setTab] = useState<"tables" | "new" | "orders" | null>(null);
-  // Coming back from waiter mode: the table it was for, and the order that was sent.
+  // Coming back from waiter mode: the table it was for.
   // The server renders without a query, so it is read in a way hydration allows.
   const search = useSyncExternalStore(() => () => {}, () => window.location.search, () => "");
-  const returned = readWaiterReturn(search);
+  const returnedTable = parseTableNumber(search);
   const email = new URLSearchParams(search).get("email") ?? "";
   const [chosenTable, setTable] = useState<number | null | undefined>(undefined);
-  const table = chosenTable === undefined ? returned.table : chosenTable;
+  const table = chosenTable === undefined ? returnedTable : chosenTable;
   const [passwordOpen, setPasswordOpen] = useState(false);
   const [intent, setIntent] = useState<AuthIntent>("login");
   const newOrder = (forTable: number | null) =>
@@ -56,6 +58,7 @@ export default function WaiterPage({ restaurantSlug }: { restaurantSlug: string 
   return (
     <main dir={isRtl ? "rtl" : "ltr"} lang={locale} className="min-h-[100dvh] bg-zinc-50 px-4 pb-24 pt-3">
       <div className="mx-auto max-w-6xl">
+        <PageTopBar slug={restaurantSlug} menuHref={staffMenuPath(restaurantSlug, null)} />
         <div className="flex items-center justify-between gap-2">
           <h1 className="text-2xl font-bold text-zinc-900">{t.waiterTitle}</h1>
           {userId ? (
@@ -66,9 +69,6 @@ export default function WaiterPage({ restaurantSlug }: { restaurantSlug: string 
           ) : null}
         </div>
         {userId && passwordOpen ? <PasswordForm t={t} onDone={() => setPasswordOpen(false)} /> : null}
-        {returned.sent ? (
-          <p role="status" className="mt-2 rounded-xl bg-emerald-50 p-3 text-sm font-semibold text-emerald-800">{fill(t.sentNumber, returned.sent)}</p>
-        ) : null}
         {isLoading ? null : !userId ? (
           <div className="mx-auto mt-6 max-w-sm">
             <AuthPanel nextPath={`/restaurants/${restaurantSlug}/waiter`} lang={locale === "he" ? "he" : "en"} intent={intent} onIntentChange={setIntent} staff initialEmail={email} />

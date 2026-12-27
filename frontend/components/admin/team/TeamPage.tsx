@@ -1,10 +1,9 @@
 "use client";
 
-import { ArrowLeft } from "lucide-react";
-import { FOLLOW_SCHEDULE_SLUG, menuPath } from "@/lib/menuPath";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 
 import { useDialogs } from "@/context/DialogProvider";
+import PageTopBar from "@/components/PageTopBar";
 import { useTenantLocale } from "@/context/TenantLocaleContext";
 import { fill, ordersMessages } from "@/lib/ordersI18n";
 import { addStaff, fetchOrderingSettings, fetchTeam, removeStaff, resendStaffInvite, type StaffMember } from "@/lib/ownerOrdersApi";
@@ -25,7 +24,9 @@ export default function TeamPage({ restaurantSlug }: { restaurantSlug: string })
   const [copied, setCopied] = useState(false);
   const [notice, setNotice] = useState<{ text: string; ok: boolean } | null>(null);
   const base = `/restaurants/${encodeURIComponent(restaurantSlug)}`;
-  const link = typeof window === "undefined" ? "" : `${window.location.origin}${base}/waiter`;
+  // The server has no origin; read it in a way hydration allows.
+  const origin = useSyncExternalStore(() => () => {}, () => window.location.origin, () => "");
+  const link = `${origin}${base}/waiter`;
 
   const load = useCallback(
     () => fetchTeam(restaurantSlug).then(setTeam).catch((e: Error) => setError(e.message)),
@@ -67,10 +68,7 @@ export default function TeamPage({ restaurantSlug }: { restaurantSlug: string })
     <main dir={isRtl ? "rtl" : "ltr"} lang={locale} className="min-h-[100dvh] bg-zinc-50 px-4 pb-16 pt-3">
       <div className="mx-auto max-w-xl space-y-4">
         <div>
-          <a href={tenantHref(menuPath(restaurantSlug, FOLLOW_SCHEDULE_SLUG), locale)} className="inline-flex min-h-[44px] items-center gap-1.5 text-sm font-semibold text-zinc-600">
-            <ArrowLeft className={`h-4 w-4 ${isRtl ? "rotate-180" : ""}`} aria-hidden />
-            {t.back}
-          </a>
+          <PageTopBar slug={restaurantSlug} />
           <h1 className="text-2xl font-bold text-zinc-900">{t.teamNav}</h1>
         </div>
         {error ? <p role="alert" className="text-sm text-red-600">{error}</p> : null}
