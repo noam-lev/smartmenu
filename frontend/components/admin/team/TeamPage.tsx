@@ -1,0 +1,130 @@
+"use client";
+
+import { ArrowLeft } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+
+import { useDialogs } from "@/context/DialogProvider";
+import { useTenantLocale } from "@/context/TenantLocaleContext";
+import { fill, ordersMessages } from "@/lib/ordersI18n";
+import { addStaff, fetchOrderingSettings, fetchTeam, removeStaff, type StaffMember } from "@/lib/ownerOrdersApi";
+import { tenantHref } from "@/lib/tenantLocale";
+
+const card = "rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm";
+
+/** Who can get into this restaurant: the owners (view only) and the waiters. */
+export default function TeamPage({ restaurantSlug }: { restaurantSlug: string }) {
+  const { locale, isRtl } = useTenantLocale();
+  const t = ordersMessages(locale);
+  const { confirm } = useDialogs();
+  const [team, setTeam] = useState<{ staff: StaffMember[]; owners: StaffMember[] } | null>(null);
+  const [orderingOff, setOrderingOff] = useState(false);
+  const [email, setEmail] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const base = `/restaurants/${encodeURIComponent(restaurantSlug)}`;
+  const link = typeof window === "undefined" ? "" : `${window.location.origin}${base}/waiter`;
+
+  const load = useCallback(
+    () => fetchTeam(restaurantSlug).then(setTeam).catch((e: Error) => setError(e.message)),
+    [restaurantSlug],
+  );
+  useEffect(() => {
+    void load();
+    fetchOrderingSettings(restaurantSlug)
+      .then((view) => setOrderingOff(!view.allowed || !view.ordering.channels.waiter))
+      .catch(() => setOrderingOff(false));
+  }, [load, restaurantSlug]);
+
+  async function run(action: () => Promise<unknown>) {
+    setBusy(true);
+    setError(null);
+    try {
+      await action();
+      await load();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove(member: StaffMember) {
+    const message = fill(t.staffRemoveConfirm, member.email ?? member.user_id);
+    if (!(await confirm({ title: t.staffRemove, message, variant: "danger" }))) return;
+    await run(() => removeStaff(restaurantSlug, member.user_id));
+  }
+
+  const row = "flex min-h-[44px] items-center justify-between gap-2 text-sm";
+
+  return (
+    <main dir={isRtl ? "rtl" : "ltr"} lang={locale} className="min-h-[100dvh] bg-zinc-50 px-4 pb-16 pt-3">
+      <div className="mx-auto max-w-xl space-y-4">
+        <div>
+          <a href={tenantHref(`${base}/admin`, locale)} className="inline-flex min-h-[44px] items-center gap-1.5 text-sm font-semibold text-zinc-600">
+            <ArrowLeft className={`h-4 w-4 ${isRtl ? "rotate-180" : ""}`} aria-hidden />
+            {t.back}
+          </a>
+          <h1 className="text-2xl font-bold text-zinc-900">{t.teamNav}</h1>
+        </div>
+        {error ? <p role="alert" className="text-sm text-red-600">{error}</p> : null}
+
+        <section className={card}>
+          <h2 className="text-base font-semibold text-zinc-900">{t.staffTitle}</h2>
+          <p className="mt-1 text-xs text-zinc-500">{t.staffHint}</p>
+          {orderingOff ? (
+            <p className="mt-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
+              {t.staffOrderingOff}{" "}
+              <a href={tenantHref(`${base}/admin/orders`, locale)} className="font-semibold underline">{t.staffSettingsLink}</a>
+            </p>
+          ) : null}
+          <ul className="mt-2 divide-y divide-zinc-100">
+            {team?.staff.map((member) => (
+              <li key={member.user_id} className={row}>
+                <span className="truncate text-zinc-900" dir="ltr">{member.email ?? member.user_id}</span>
+                <button type="button" disabled={busy} onClick={() => void remove(member)} className="min-h-[44px] shrink-0 text-red-600">
+                  {t.staffRemove}
+                </button>
+              </li>
+            ))}
+          </ul>
+          <form
+            className="mt-2 flex gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void run(async () => {
+                await addStaff(restaurantSlug, email.trim());
+                setEmail("");
+              });
+            }}
+          >
+            <input type="email" required dir="ltr" aria-label={t.staffEmail} placeholder={t.staffEmail} value={email} onChange={(e) => setEmail(e.target.value)}
+              className="min-w-0 flex-1 rounded-xl border border-zinc-200 px-3 py-2 text-base" />
+            <button type="submit" disabled={busy} className="rounded-xl bg-zinc-900 px-4 text-sm font-semibold text-white disabled:bg-zinc-300">
+              {t.staffAdd}
+            </button>
+          </form>
+          <p className="mt-3 text-sm text-zinc-700">{t.staffLink}</p>
+          <div className="mt-1 flex items-center gap-2">
+            <a href={link} className="min-w-0 flex-1 truncate text-sm text-zinc-500 underline" dir="ltr">{link}</a>
+            <button type="button" className="rounded-xl border border-zinc-200 px-3 py-1.5 text-sm"
+              onClick={() => void navigator.clipboard?.writeText(link).then(() => setCopied(true))}>
+              {copied ? t.copied : t.copy}
+            </button>
+          </div>
+        </section>
+
+        <section className={card}>
+          <h2 className="text-base font-semibold text-zinc-900">{t.ownersTitle}</h2>
+          <ul className="mt-2 divide-y divide-zinc-100">
+            {team?.owners.map((member) => (
+              <li key={member.user_id} className={row}>
+                <span className="truncate text-zinc-900" dir="ltr">{member.email ?? member.user_id}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      </div>
+    </main>
+  );
+}

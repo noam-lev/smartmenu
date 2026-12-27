@@ -114,7 +114,8 @@ export type StaffMember = { user_id: string; email: string | null };
 
 export type StaffContext = { can_order: boolean; table_count: number | null; role: string };
 
-export const fetchStaff = (slug: string) => call<{ staff: StaffMember[] }>(slug, "/staff").then((r) => r.staff);
+export const fetchTeam = (slug: string) =>
+  call<{ staff: StaffMember[]; owners: StaffMember[] }>(slug, "/staff");
 
 export const addStaff = (slug: string, email: string) =>
   call<unknown>(slug, "/staff", { method: "POST", body: JSON.stringify({ email }) });
