@@ -67,6 +67,9 @@ def test_owner_adds_and_removes_waiters(client, fake_db: FakeSupabase) -> None:
     new_id = res.json()["user_id"]
     again = client.post("/api/owner/alpha/staff", json={"email": "new@example.com"}, headers=auth(OWNER_A))
     assert again.status_code == 409
+    team = client.get("/api/owner/alpha/staff", headers=auth(OWNER_A)).json()
+    assert [m["role"] for m in team["owners"]] == ["owner"]
+    assert client.get("/api/owner/alpha/staff", headers=auth(WAITER)).status_code == 403
     listed = client.get("/api/owner/alpha/staff", headers=auth(OWNER_A)).json()["staff"]
     assert "new@example.com" in [m["email"] for m in listed]
     assert client.delete(f"/api/owner/alpha/staff/{new_id}", headers=auth(OWNER_A)).status_code == 204
