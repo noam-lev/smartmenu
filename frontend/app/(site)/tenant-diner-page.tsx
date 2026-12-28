@@ -43,7 +43,7 @@ import {
   isRtlLocale,
 } from "../../utils/i18n";
 import { menuPath } from "@/lib/menuPath";
-import { dinerChannel, parseTableNumber } from "@/lib/ordering";
+import { dinerChannel, parseTableNumber, tableQuery } from "@/lib/ordering";
 import { rememberOrder, rememberedOrders, type PlacedOrder, forgetOrder } from "@/lib/ordersApi";
 
 type DinerPageProps = {
@@ -481,7 +481,7 @@ export function TenantDinerPage({
             scheduled={menuPayload.scheduled_menu ?? null}
             parallel={menuPayload.parallel_menus ?? []}
             servedNow={menuPayload.served_now !== false}
-            query={staff.requested ? staffQuery(tableNumber) : ""}
+            query={staff.requested ? staffQuery(tableNumber) : tableQuery(tableNumber)}
           />
         </header>
 
