@@ -28,7 +28,7 @@ type Props = {
 
 /** One table: its calls, its orders, the bill, and closing it. */
 export default function TableView({ slug, table, floor, t, locale, rtl, canOrder, refresh, onBack, onAddOrder }: Props) {
-  const { confirm } = useDialogs();
+  const { alert, confirm } = useDialogs();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [printing, setPrinting] = useState(false);
@@ -53,7 +53,8 @@ export default function TableView({ slug, table, floor, t, locale, rtl, canOrder
   }
 
   async function close() {
-    if (orders.some((o) => o.status === "new")) return setError(t.closePending);
+    const refuse = (message: string) => alert({ title: t.closeTable, message });
+    if (orders.some((o) => o.status === "new")) return refuse(t.closePending);
     const unserved = orders.some((o) => !o.served_at);
     const message = unserved ? t.closeUnserved : fill(t.closeConfirm, table);
     if (!(await confirm({ title: t.closeTable, message, variant: unserved ? "danger" : "primary" }))) return;
@@ -61,7 +62,9 @@ export default function TableView({ slug, table, floor, t, locale, rtl, canOrder
       try {
         await closeTable(slug, table, unserved);
       } catch (e) {
-        if (e instanceof OwnerApiError && e.code === "unserved") throw new Error(t.closeUnserved);
+        // Something changed on the table since the last refresh.
+        if (e instanceof OwnerApiError && e.code === "unserved") return void refuse(t.closeUnserved);
+        if (e instanceof OwnerApiError && e.code === "pending_orders") return void refuse(t.closePending);
         throw e;
       }
       onBack();
