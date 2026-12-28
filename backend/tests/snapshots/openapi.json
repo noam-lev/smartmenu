@@ -4920,6 +4920,66 @@
         ]
       }
     },
+    "/api/owner/{restaurant_slug}/floor": {
+      "get": {
+        "operationId": "floor_api_owner__restaurant_slug__floor_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "restaurant_slug",
+            "required": true,
+            "schema": {
+              "title": "Restaurant Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Floor Api Owner  Restaurant Slug  Floor Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Floor",
+        "tags": [
+          "owner"
+        ]
+      }
+    },
     "/api/owner/{restaurant_slug}/items/{item_id}": {
       "delete": {
         "operationId": "delete_menu_item_api_owner__restaurant_slug__items__item_id__delete",
@@ -6765,6 +6825,78 @@
         ]
       }
     },
+    "/api/owner/{restaurant_slug}/orders/{order_id}/served": {
+      "post": {
+        "operationId": "mark_served_api_owner__restaurant_slug__orders__order_id__served_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Order Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "restaurant_slug",
+            "required": true,
+            "schema": {
+              "title": "Restaurant Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Mark Served Api Owner  Restaurant Slug  Orders  Order Id  Served Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Mark Served",
+        "tags": [
+          "owner"
+        ]
+      }
+    },
     "/api/owner/{restaurant_slug}/restaurant": {
       "patch": {
         "operationId": "patch_restaurant_api_owner__restaurant_slug__restaurant_patch",
@@ -6956,7 +7088,7 @@
         ]
       },
       "post": {
-        "description": "Give an email access to the waiter screen.\n\nNo password is set and no invitation is sent: the waiter signs in with a code mailed to\nthat address (or with Google), so the owner never controls the account.",
+        "description": "Give an email access to the waiter screen.\n\nNo password is set: the waiter is mailed the link to the screen and signs in with a code\nsent to that address (or with Google), so the owner never controls the account.",
         "operationId": "add_staff_api_owner__restaurant_slug__staff_post",
         "parameters": [
           {
@@ -7000,9 +7132,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "type": "string"
-                  },
+                  "additionalProperties": true,
                   "title": "Response Add Staff Api Owner  Restaurant Slug  Staff Post",
                   "type": "object"
                 }
@@ -7214,6 +7344,157 @@
           }
         },
         "summary": "Remove Staff",
+        "tags": [
+          "owner"
+        ]
+      }
+    },
+    "/api/owner/{restaurant_slug}/staff/{user_id}/invite": {
+      "post": {
+        "operationId": "resend_invite_api_owner__restaurant_slug__staff__user_id__invite_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "restaurant_slug",
+            "required": true,
+            "schema": {
+              "title": "Restaurant Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "title": "Response Resend Invite Api Owner  Restaurant Slug  Staff  User Id  Invite Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Resend Invite",
+        "tags": [
+          "owner"
+        ]
+      }
+    },
+    "/api/owner/{restaurant_slug}/tables/{table_number}/close": {
+      "post": {
+        "operationId": "close_table_api_owner__restaurant_slug__tables__table_number__close_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "table_number",
+            "required": true,
+            "schema": {
+              "title": "Table Number",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "restaurant_slug",
+            "required": true,
+            "schema": {
+              "title": "Restaurant Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "force",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Force",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Close Table Api Owner  Restaurant Slug  Tables  Table Number  Close Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Close Table",
         "tags": [
           "owner"
         ]

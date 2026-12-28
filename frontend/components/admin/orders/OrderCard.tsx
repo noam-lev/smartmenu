@@ -15,12 +15,15 @@ type Props = {
   locale: Locale;
   busy: boolean;
   canBlock?: boolean;
+  canCancel?: boolean;
+  /** Given when the food is waiting to be taken to the table. */
+  onServe?: () => void;
   onMove: (status: Exclude<OrderStatusValue, "new">) => void;
   onBlock: () => void;
   onPrint: () => void;
 };
 
-export default function OrderCard({ order, t, locale, busy, canBlock = true, onMove, onBlock, onPrint }: Props) {
+export default function OrderCard({ order, t, locale, busy, canBlock = true, canCancel = true, onServe, onMove, onBlock, onPrint }: Props) {
   const open = order.status === "new" || order.status === "in_progress";
   const created = new Date(order.created_at);
   const language = locale === "he" ? "he-IL" : "en-GB";
@@ -79,6 +82,11 @@ export default function OrderCard({ order, t, locale, busy, canBlock = true, onM
             {t.complete}
           </button>
         ) : null}
+        {onServe ? (
+          <button type="button" disabled={busy} onClick={onServe} className={`${button} flex-1 bg-emerald-600 text-white`}>
+            {t.markServed}
+          </button>
+        ) : null}
         {order.status === "completed" ? (
           <button type="button" disabled={busy} onClick={() => onMove("in_progress")} className={`${button} border border-zinc-200`}>
             {t.reopen}
@@ -87,7 +95,7 @@ export default function OrderCard({ order, t, locale, busy, canBlock = true, onM
         <button type="button" onClick={onPrint} aria-label={t.print} title={t.print} className={`${button} border border-zinc-200 text-zinc-700`}>
           <Printer className="h-4 w-4" aria-hidden />
         </button>
-        {open ? (
+        {open && canCancel ? (
           <button type="button" disabled={busy} onClick={() => onMove("cancelled")} className={`${button} text-red-600`}>
             {t.cancel}
           </button>

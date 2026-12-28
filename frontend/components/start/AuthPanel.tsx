@@ -16,6 +16,7 @@ const primary =
 
 function authMessage(err: { message?: string } | null, t: StartText): string {
   const m = (err?.message ?? "").toLowerCase();
+  if (m.includes("signups not allowed")) return t.noStaffAccount;
   if (m.includes("invalid login")) return t.authInvalidLogin;
   if (m.includes("email not confirmed")) return t.authNotConfirmed;
   if (m.includes("rate limit") || m.includes("too many")) return t.authRateLimit;
@@ -33,16 +34,21 @@ export default function AuthPanel({
   lang,
   intent,
   onIntentChange,
+  staff = false,
+  initialEmail = "",
 }: {
   nextPath: string;
   lang: StartLang;
   intent: AuthIntent;
   onIntentChange: (intent: AuthIntent) => void;
+  /** A waiter signing in to an account the owner already opened: no sign-up. */
+  staff?: boolean;
+  initialEmail?: string;
 }) {
   const t = START_TEXT[lang];
   const supabase = createClient();
   const [mode, setMode] = useState<Mode>("link");
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(initialEmail);
   const [password, setPassword] = useState("");
   const isSignup = intent === "signup";
   const [notice, setNotice] = useState<string | null>(null);
@@ -88,7 +94,7 @@ export default function AuthPanel({
   const sendLink = (e: React.FormEvent) => {
     e.preventDefault();
     void run(
-      () => supabase.auth.signInWithOtp({ email, options: { emailRedirectTo: redirectTo, ...captchaOpts } }),
+      () => supabase.auth.signInWithOtp({ email, options: { emailRedirectTo: redirectTo, shouldCreateUser: !staff, ...captchaOpts } }),
       () => setSent("link"),
     );
   };
@@ -197,20 +203,22 @@ export default function AuthPanel({
 
   return (
     <div className="space-y-4">
-      <div role="tablist" aria-label={t.authTitle} className="grid grid-cols-2 gap-1 rounded-xl bg-ticket p-1 text-sm font-semibold">
-        {(["signup", "login"] as const).map((i) => (
-          <button
-            key={i}
-            type="button"
-            role="tab"
-            aria-selected={intent === i}
-            onClick={() => switchIntent(i)}
-            className={`rounded-lg py-2 ${intent === i ? "bg-parchment text-espresso shadow-sm" : "text-[#795548]"}`}
-          >
-            {i === "signup" ? t.tabCreate : t.tabLogin}
-          </button>
-        ))}
-      </div>
+      {staff ? null : (
+        <div role="tablist" aria-label={t.authTitle} className="grid grid-cols-2 gap-1 rounded-xl bg-ticket p-1 text-sm font-semibold">
+          {(["signup", "login"] as const).map((i) => (
+            <button
+              key={i}
+              type="button"
+              role="tab"
+              aria-selected={intent === i}
+              onClick={() => switchIntent(i)}
+              className={`rounded-lg py-2 ${intent === i ? "bg-parchment text-espresso shadow-sm" : "text-[#795548]"}`}
+            >
+              {i === "signup" ? t.tabCreate : t.tabLogin}
+            </button>
+          ))}
+        </div>
+      )}
       {notice && <p role="status" className="rounded-xl bg-ticket/60 px-3 py-2 text-center text-xs text-espresso">{notice}</p>}
       <button
         type="button"
@@ -271,10 +279,10 @@ export default function AuthPanel({
         </div>
       </form>
       {error && <p className="text-center text-xs text-terracotta">{error}</p>}
-      {mode === "link" && (
+      {mode === "link" && !staff && (
         <p className="text-center text-xs text-[#795548]">{isSignup ? t.newHereNote : t.loginNoAccountNote}</p>
       )}
-      {!isSignup && error === t.authInvalidLogin && (
+      {!staff && !isSignup && error === t.authInvalidLogin && (
         <p className="text-center text-xs text-[#795548]">
           {t.noAccountYet}{" "}
           <button type="button" onClick={() => switchIntent("signup")} className="font-semibold underline">{t.switchToCreate}</button>

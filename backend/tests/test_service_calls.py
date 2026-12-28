@@ -20,8 +20,9 @@ def _setup(fake_db: FakeSupabase):
 
 
 def test_call_is_listed_once_handled_and_cools_down(client, fake_db: FakeSupabase) -> None:
-    for _ in range(2):
-        assert client.post(URL, json={"table_number": 2, "kind": "waiter"}).status_code == 201
+    for expected in ("open", "already"):
+        res = client.post(URL, json={"table_number": 2, "kind": "waiter"})
+        assert res.status_code == 201 and res.json() == {"status": expected}
     board = client.get("/api/owner/alpha/orders", headers=auth(OWNER_A)).json()
     assert [(c["table_number"], c["kind"]) for c in board["calls"]] == [(2, "waiter")]
 
@@ -31,7 +32,10 @@ def test_call_is_listed_once_handled_and_cools_down(client, fake_db: FakeSupabas
     assert call_id
     assert client.patch(url, headers=auth(OWNER_B)).status_code == 403
     assert client.patch(url, headers=auth(OWNER_A)).status_code == 204
-    assert client.patch(url, headers=auth(OWNER_A)).status_code == 404
+    # A second screen (or a double tap) handling the same call is not an error.
+    assert client.patch(url, headers=auth(OWNER_A)).status_code == 204
+    unknown = "/api/owner/alpha/service-calls/00000000-0000-0000-0000-000000000009"
+    assert client.patch(unknown, headers=auth(OWNER_A)).status_code == 404
 
     again = client.post(URL, json={"table_number": 2, "kind": "waiter"})
     assert again.status_code == 429 and again.json()["detail"]["code"] == "cooldown"

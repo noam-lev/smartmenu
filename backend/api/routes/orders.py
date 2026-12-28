@@ -278,6 +278,11 @@ async def update_order_status(
     access: RestaurantAccessContext = Depends(verify_staff_access),
     store: OrderStore = Depends(get_orders),
 ) -> dict[str, str]:
+    # A waiter may withdraw an order only before it was accepted; after that it is the owner's call.
+    if body.status == "cancelled" and access["role"] == "staff":
+        row = await store.get(access["restaurant_id"], str(order_id))
+        if row and row["status"] != "new":
+            raise _refuse("owner_only", "Only the owner can cancel an accepted order.", status.HTTP_403_FORBIDDEN)
     await _move(store, access, str(order_id), body.status)
     return {"status": body.status}
 

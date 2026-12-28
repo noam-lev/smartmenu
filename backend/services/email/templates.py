@@ -57,6 +57,7 @@ def build_email(
         "trial_d28": "plan",
         "trial_ended": "plan",
         "payment_failed": "pay",
+        "staff_invite": "staff",
     }.get(kind, "cta_reply")
     cta = (common[cta_label], cta_url) if cta_url else None
     link = (common["live"], link_url) if link_url else None

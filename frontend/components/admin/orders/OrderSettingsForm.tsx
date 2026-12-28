@@ -4,13 +4,13 @@ import { useState } from "react";
 
 import { useFadingStatus } from "@/hooks/useFadingStatus";
 import BlockedSenders from "./BlockedSenders";
-import StaffManager from "./StaffManager";
 import type { OrdersMessages } from "@/lib/ordersI18n";
 import {
   saveOrderingSettings,
   type OrderingPreferences,
   type OrderingSettingsView,
 } from "@/lib/ownerOrdersApi";
+import { tenantHref } from "@/lib/tenantLocale";
 import type { Locale } from "@/types/menu";
 
 type Props = {
@@ -140,7 +140,11 @@ export default function OrderSettingsForm({ slug, t, locale, view, onSaved }: Pr
         ) : null}
       </section>
 
-      {view.ordering.channels.waiter ? <StaffManager slug={slug} t={t} /> : null}
+      {view.ordering.channels.waiter ? (
+        <a href={tenantHref(`/restaurants/${encodeURIComponent(slug)}/admin/team`, locale)} className="block text-sm font-semibold text-zinc-700 underline">
+          {t.teamLink}
+        </a>
+      ) : null}
 
       <button type="button" disabled={isSaving} onClick={() => void save()} className="min-h-[48px] w-full rounded-2xl bg-zinc-900 text-base font-semibold text-white disabled:bg-zinc-300">
         {t.save}
