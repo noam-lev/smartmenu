@@ -1,7 +1,7 @@
 "use client";
 
 import { Bell, Receipt } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { callStaff, OrderRequestError } from "@/lib/ordersApi";
 import { getUiMessage } from "@/utils/i18n";
@@ -14,6 +14,16 @@ export default function CallStaffBar({ slug, tableNumber, locale }: { slug: stri
   const [sent, setSent] = useState<"sent" | "already" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  // The answer to a press goes away on its own.
+  useEffect(() => {
+    if (!sent && !error) return;
+    const timer = window.setTimeout(() => {
+      setSent(null);
+      setError(null);
+    }, 5000);
+    return () => window.clearTimeout(timer);
+  }, [sent, error]);
 
   async function send(kind: Kind) {
     setBusy(true);
