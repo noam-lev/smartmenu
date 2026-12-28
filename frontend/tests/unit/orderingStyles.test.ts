@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { preferencesForStyle } from "../../lib/orderingStyles";
+import { preferencesForStyle, recallChoice, rememberChoice } from "../../lib/orderingStyles";
 
 describe("preferencesForStyle", () => {
   it("never makes a table mandatory for a counter", () => {
@@ -18,5 +18,22 @@ describe("preferencesForStyle", () => {
 
   it("turns everything off for a view-only menu", () => {
     expect(Object.values(preferencesForStyle("menu", null).channels).some(Boolean)).toBe(false);
+  });
+});
+
+describe("recallChoice", () => {
+  it("ignores a broken or unknown stored answer", () => {
+    const stored = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => stored.get(k) ?? null,
+      setItem: (k: string, v: string) => void stored.set(k, v),
+    });
+    rememberChoice("d1", { style: "table", tables: "8" });
+    expect(recallChoice("d1")).toEqual({ style: "table", tables: "8" });
+    stored.set("tafrito_ordering_d1", "{");
+    expect(recallChoice("d1")).toBeNull();
+    stored.set("tafrito_ordering_d1", '{"style":"nope"}');
+    expect(recallChoice("d1")).toBeNull();
+    vi.unstubAllGlobals();
   });
 });
