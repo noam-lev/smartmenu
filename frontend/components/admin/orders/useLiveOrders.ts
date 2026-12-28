@@ -11,13 +11,13 @@ const SOUND_KEY = "tafrito-orders-sound";
 // One context for the whole visit: switching tabs must not silence the screen again.
 let sharedAudio: AudioContext | null = null;
 
-function audioContext(): AudioContext | null {
+export function audioContext(): AudioContext | null {
   if (typeof AudioContext === "undefined") return null;
   return (sharedAudio ??= new AudioContext());
 }
 
 /** On unless this device turned it off. */
-function soundWanted(): boolean {
+export function soundWanted(): boolean {
   try {
     return localStorage.getItem(SOUND_KEY) !== "off";
   } catch {
@@ -26,7 +26,7 @@ function soundWanted(): boolean {
 }
 
 /** Short two-tone beep; the context must have been created by a user gesture. */
-function beep(audio: AudioContext) {
+export function beep(audio: AudioContext) {
   [880, 1175].forEach((frequency, i) => {
     const osc = audio.createOscillator();
     const gain = audio.createGain();
@@ -36,6 +36,26 @@ function beep(audio: AudioContext) {
     osc.start(audio.currentTime + i * 0.18);
     osc.stop(audio.currentTime + i * 0.18 + 0.15);
   });
+}
+
+/** Keeps a phone or tablet from switching its screen off while the page is open. */
+export function useWakeLock() {
+  useEffect(() => {
+    let lock: { release: () => Promise<void> } | null = null;
+    const nav = navigator as Navigator & {
+      wakeLock?: { request: (type: "screen") => Promise<{ release: () => Promise<void> }> };
+    };
+    const acquire = () => {
+      if (document.visibilityState !== "visible") return;
+      nav.wakeLock?.request("screen").then((l) => (lock = l)).catch(() => {});
+    };
+    acquire();
+    document.addEventListener("visibilitychange", acquire);
+    return () => {
+      document.removeEventListener("visibilitychange", acquire);
+      void lock?.release().catch(() => {});
+    };
+  }, []);
 }
 
 /** Polls the open orders, rings for new ones and keeps the screen awake. */
@@ -86,22 +106,7 @@ export function useLiveOrders(slug: string) {
     };
   }, [refresh]);
 
-  useEffect(() => {
-    let lock: { release: () => Promise<void> } | null = null;
-    const nav = navigator as Navigator & {
-      wakeLock?: { request: (type: "screen") => Promise<{ release: () => Promise<void> }> };
-    };
-    const acquire = () => {
-      if (document.visibilityState !== "visible") return;
-      nav.wakeLock?.request("screen").then((l) => (lock = l)).catch(() => {});
-    };
-    acquire();
-    document.addEventListener("visibilitychange", acquire);
-    return () => {
-      document.removeEventListener("visibilitychange", acquire);
-      void lock?.release().catch(() => {});
-    };
-  }, []);
+  useWakeLock();
 
   useEffect(() => {
     soundRef.current = sound;

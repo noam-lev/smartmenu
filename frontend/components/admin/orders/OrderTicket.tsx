@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 
 import { fill, type OrdersMessages } from "@/lib/ordersI18n";
 import { itemCount, modifierLine } from "@/lib/ticket";
 import type { RestaurantOrder } from "@/lib/ownerOrdersApi";
+import { usePrintTicket } from "./usePrintTicket";
 import "./orders-print.css";
 
 export function orderOrigin(order: RestaurantOrder, t: OrdersMessages): string {
@@ -26,22 +26,7 @@ export default function OrderTicket({
   rtl: boolean;
   onDone: () => void;
 }) {
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    // A receipt is as long as its content. CSS has no "80mm by auto" page, so measure the ticket.
-    const page = document.createElement("style");
-    const height = Math.ceil(((ref.current?.offsetHeight ?? 0) * 25.4) / 96) + 6;
-    page.textContent = `@page { size: 80mm ${Math.max(height, 90)}mm; margin: 0; }`;
-    document.head.appendChild(page);
-    window.addEventListener("afterprint", onDone, { once: true });
-    const timer = window.setTimeout(() => window.print(), 50);
-    return () => {
-      window.clearTimeout(timer);
-      window.removeEventListener("afterprint", onDone);
-      page.remove();
-    };
-  }, [order.id, onDone]);
+  const ref = usePrintTicket(onDone);
 
   const at = new Date(order.created_at);
   const locale = rtl ? "he-IL" : "en-GB";

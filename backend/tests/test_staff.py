@@ -67,8 +67,35 @@ def test_owner_adds_and_removes_waiters(client, fake_db: FakeSupabase) -> None:
     new_id = res.json()["user_id"]
     again = client.post("/api/owner/alpha/staff", json={"email": "new@example.com"}, headers=auth(OWNER_A))
     assert again.status_code == 409
+    team = client.get("/api/owner/alpha/staff", headers=auth(OWNER_A)).json()
+    assert [m["role"] for m in team["owners"]] == ["owner"]
+    assert client.get("/api/owner/alpha/staff", headers=auth(WAITER)).status_code == 403
     listed = client.get("/api/owner/alpha/staff", headers=auth(OWNER_A)).json()["staff"]
     assert "new@example.com" in [m["email"] for m in listed]
     assert client.delete(f"/api/owner/alpha/staff/{new_id}", headers=auth(OWNER_A)).status_code == 204
     # an owner can never be removed through this route
     assert client.delete(f"/api/owner/alpha/staff/{uuid.uuid4()}", headers=auth(OWNER_A)).status_code == 404
+
+
+def test_a_waiter_is_emailed_on_add_and_can_be_emailed_again(client, fake_db, monkeypatch) -> None:
+    from api.routes import staff
+    from services import staff_email
+
+    sent: list[dict] = []
+    monkeypatch.setattr(staff_email, "_post_resend", lambda _settings, payload: sent.append(payload))
+    monkeypatch.setattr(staff.get_settings(), "resend_api_key", "key")
+    monkeypatch.setattr(staff.get_settings(), "lead_site_url", "https://app.test")
+    staff._last_invite.clear()
+
+    res = client.post("/api/owner/alpha/staff", json={"email": "new@example.com"},
+                      headers={**auth(OWNER_A), "Origin": "https://evil.example.com"})
+    assert res.json()["invite_sent"] is True
+    assert sent[0]["to"] == ["new@example.com"]
+    # an origin CORS does not trust is never mailed
+    assert "https://app.test/restaurants/alpha/waiter?email=new%40example.com" in sent[0]["text"]
+
+    again = f"/api/owner/alpha/staff/{res.json()['user_id']}/invite"
+    waiter_url = "/api/owner/alpha/staff/00000000-0000-0000-0000-000000000000/invite"
+    assert client.post(again, headers=auth(OWNER_A)).status_code in (404, 429)
+    assert client.post(waiter_url, headers=auth(OWNER_A)).status_code == 404
+    assert client.post(waiter_url, headers=auth(WAITER)).status_code == 403

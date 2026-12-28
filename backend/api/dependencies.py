@@ -2,8 +2,10 @@ import logging
 from functools import lru_cache
 from typing import TypedDict
 
+import httpx
+
 from fastapi import Depends, Header, HTTPException, Request, status
-from supabase import Client, create_client
+from supabase import Client, ClientOptions, create_client
 
 from core.config import get_settings
 from core.features import (
@@ -38,7 +40,14 @@ def get_supabase_client() -> Client:
             "Supabase is not configured. Set SUPABASE_URL and SUPABASE_SERVICE_KEY."
         )
 
-    return create_client(settings.supabase_url, settings.supabase_service_key)
+    # One client serves every request from several threads. The library's default is
+    # HTTP/2, where those threads share a single connection and requests fail at random
+    # with "ReadError: Resource temporarily unavailable". HTTP/1.1 gives each its own.
+    return create_client(
+        settings.supabase_url,
+        settings.supabase_service_key,
+        options=ClientOptions(httpx_client=httpx.Client(http2=False, timeout=120, follow_redirects=True)),
+    )
 
 
 def get_db() -> MenuRepository:

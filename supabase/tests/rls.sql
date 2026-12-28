@@ -741,3 +741,23 @@ begin
   if (select (quantity, revenue) from order_daily_items where restaurant_id = rid)
       is distinct from (3, 30::numeric) then raise exception 'dish summary wrong'; end if;
 end $$;
+
+-- Table visits: a table's orders share one open visit; closing it starts the next.
+do $$
+declare rid uuid := gen_random_uuid(); s1 uuid; s2 uuid; s3 uuid;
+begin
+  insert into restaurants (id, slug, name) values (rid, 'floor-test', 'Floor');
+  insert into orders (restaurant_id, display_number, source, table_number, subtotal, total, currency, idempotency_key)
+    values (rid, 1, 'waiter', 4, 10, 10, 'ILS', gen_random_uuid())
+    returning table_session_id into s1;
+  insert into orders (restaurant_id, display_number, source, table_number, subtotal, total, currency, idempotency_key)
+    values (rid, 2, 'waiter', 4, 10, 10, 'ILS', gen_random_uuid())
+    returning table_session_id into s2;
+  if s1 is null or s1 <> s2 then raise exception 'orders of one table must share a visit'; end if;
+  update table_sessions set closed_at = now() where id = s1;
+  insert into orders (restaurant_id, display_number, source, table_number, subtotal, total, currency, idempotency_key)
+    values (rid, 3, 'waiter', 4, 10, 10, 'ILS', gen_random_uuid())
+    returning table_session_id into s3;
+  if s3 is null or s3 = s1 then raise exception 'a closed visit must not be reused'; end if;
+  delete from restaurants where id = rid;
+end $$;

@@ -9,6 +9,8 @@ import {
   useSensors,
   type DragEndEvent,
 } from "@dnd-kit/core";
+import PageTopBar from "@/components/PageTopBar";
+import { FOLLOW_SCHEDULE_SLUG, menuPath } from "@/lib/menuPath";
 import { restrictToVerticalAxis } from "@dnd-kit/modifiers";
 import {
   SortableContext,
@@ -17,7 +19,7 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { ArrowLeft, GripVertical, Lock, MoreHorizontal, Plus } from "lucide-react";
+import { GripVertical, Lock, MoreHorizontal, Plus } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTenantLocale } from "../../../context/TenantLocaleContext";
 import { useDialogs } from "../../../context/DialogProvider";
@@ -366,7 +368,7 @@ export default function MenuManagementPage({ restaurantSlug }: { restaurantSlug:
     }
   };
 
-  const adminHref = tenantHref(`/restaurants/${encodeURIComponent(restaurantSlug)}/admin`, locale);
+  const menuHref = tenantHref(menuPath(restaurantSlug, FOLLOW_SCHEDULE_SLUG), locale);
 
   return (
     <main
@@ -384,13 +386,7 @@ export default function MenuManagementPage({ restaurantSlug }: { restaurantSlug:
           <p className="text-sm font-semibold text-zinc-700">{t("ownerMenusOpening")}</p>
         </div>
       ) : null}
-      <a
-        href={adminHref}
-        className="inline-flex min-h-[44px] items-center gap-1.5 text-sm font-semibold text-zinc-600 hover:text-zinc-900"
-      >
-        <ArrowLeft className={`h-4 w-4 ${isRtl ? "rotate-180" : ""}`} aria-hidden />
-        {t("ownerMenusBack")}
-      </a>
+      <PageTopBar slug={restaurantSlug} />
 
       <div className="mt-2 flex items-center justify-between gap-3">
         <h1 className="text-xl font-bold text-zinc-900">{t("ownerMenusPageTitle")}</h1>

@@ -14,7 +14,7 @@ HISTORY_DAYS = 7
 _LINE_COLUMNS = "id,order_id,quantity,unit_price,line_total,name_snapshot,variant_name,modifier_snapshot,notes"
 _ORDER_COLUMNS = (
     "id,display_number,source,table_number,guest_label,customer_phone,notes,status,subtotal,"
-    "tax_mode,tax_rate,tax_label,tax_amount,total,currency,payment_status,created_at,updated_at,completed_at"
+    "tax_mode,tax_rate,tax_label,tax_amount,total,currency,payment_status,created_at,updated_at,completed_at,served_at"
 )
 
 
@@ -29,7 +29,7 @@ class OrderStore(Store):
     def _restaurant_sync(self, slug: str) -> dict[str, Any] | None:
         rows = (
             self._client.table("restaurants")
-            .select("id,slug,settings,is_active")
+            .select("id,slug,name,settings,is_active")
             .eq("slug", slug.lower())
             .eq("is_active", True)
             .limit(1)
