@@ -10,7 +10,7 @@ import {
   type ChangeEvent,
   type ReactNode,
 } from "react";
-import { GripVertical, Pencil } from "lucide-react";
+import { ArrowLeft, GripVertical, Pencil } from "lucide-react";
 import type { DraggableAttributes, DraggableSyntheticListeners } from "@dnd-kit/core";
 import {
   DndContext,
@@ -287,7 +287,7 @@ export function TenantAdminPage({
   };
 
   /** Item and category edits save from their own drawers; this only flushes a pending menu-name draft, then leaves edit mode. */
-  const handleSaveAndExit = async () => {
+  const handleBackToMenu = async () => {
     if (isExitingEdit || !menuPayload) {
       return;
     }
@@ -1130,11 +1130,12 @@ export function TenantAdminPage({
             <div className="flex shrink-0 items-center gap-2">
               <button
                 type="button"
-                onClick={() => void handleSaveAndExit()}
+                onClick={() => void handleBackToMenu()}
                 disabled={!menuPayload || isExitingEdit || isMenuNameSaving || isDrawerOpen || isCategoryDrawerOpen}
-                className="rounded-full bg-zinc-900 px-3 py-1.5 text-xs font-semibold text-white shadow-sm disabled:opacity-50"
+                className="inline-flex items-center gap-1 rounded-full bg-zinc-900 px-3 py-1.5 text-xs font-semibold text-white shadow-sm disabled:opacity-50"
               >
-                {getUiMessage("saveChanges", locale)}
+                <ArrowLeft className={`h-3.5 w-3.5 ${isRtl ? "rotate-180" : ""}`} aria-hidden />
+                {getUiMessage("ownerMenusBack", locale)}
               </button>
               <LanguageMenu
                 locale={locale}

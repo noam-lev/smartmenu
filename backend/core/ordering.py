@@ -89,6 +89,7 @@ class Capabilities:
     waiter: bool  # staff may enter orders
     waiter_call: bool
     table_count: int | None
+    tables: bool = False
 
 
 def ordering_capabilities(
@@ -102,4 +103,5 @@ def ordering_capabilities(
         waiter=allowed and prefs.waiter,
         waiter_call=allowed and prefs.waiter_call,
         table_count=prefs.table_count,
+        tables=prefs.tables,
     )
