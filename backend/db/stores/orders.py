@@ -106,7 +106,7 @@ class OrderStore(Store):
         ids = list(usable)
 
         variants: dict[str, list[dict[str, Any]]] = {}
-        for row in self._rows("item_variants", "id,menu_item_id,name,price", "menu_item_id", ids):
+        for row in self._rows("item_variants", "*", "menu_item_id", ids):
             variants.setdefault(str(row["menu_item_id"]), []).append(row)
 
         links = self._rows(
@@ -146,6 +146,8 @@ class OrderStore(Store):
         upsells = self._rows(
             "upsell_rules", "trigger_item_id,offer_item_id,discount_price", "offer_item_id", ids
         )
+        for rows in variants.values():  # cheapest first, the default size
+            rows.sort(key=lambda v: (float(v.get("price") or 0), str(v.get("name") or "")))
         return Catalog(items=usable, variants=variants, groups=groups, options=options, upsells=upsells)
 
     # -- writing ------------------------------------------------------------------------

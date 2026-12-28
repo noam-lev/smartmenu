@@ -70,11 +70,7 @@ _MENU_SELECT = """
                             image_url,
                             metadata,
                             translations,
-                            item_variants(
-                                id,
-                                name,
-                                price
-                            ),
+                            item_variants(*),
                             upsell_rules!upsell_rules_trigger_item_id_fkey(
                                 *,
                                 translations,

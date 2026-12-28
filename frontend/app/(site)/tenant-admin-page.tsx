@@ -59,7 +59,7 @@ import { getMenuLoadErrorMessage } from "../../lib/menuFetchError";
 import { useDialogs } from "../../context/DialogProvider";
 import { useTenantLocale } from "../../context/TenantLocaleContext";
 import { createClient as createSupabaseBrowserClient } from "../../utils/supabase/client";
-import type { FatMenuPayload, Locale, MenuCategory, MenuItem } from "../../types/menu";
+import type { FatMenuPayload, Locale, MenuCategory, MenuItem, MenuItemPatch } from "../../types/menu";
 import {
   getLocalizedText,
   getUiMessage,
@@ -751,7 +751,7 @@ export function TenantAdminPage({
     }
   };
 
-  const handleSaveItem = async (updatedData: Partial<MenuItem>) => {
+  const handleSaveItem = async (updatedData: MenuItemPatch) => {
     if (!menuPayload) {
       return;
     }
@@ -831,7 +831,15 @@ export function TenantAdminPage({
         categories: menuPayload.menu.categories.map((category) => ({
           ...category,
           items: category.items.map((menuItem) =>
-            menuItem.id === itemId ? { ...menuItem, ...updatedData } : menuItem,
+            menuItem.id !== itemId
+              ? menuItem
+              : {
+                  ...menuItem,
+                  ...updatedData,
+                  ...(updatedData.sizes
+                    ? { variants: updatedData.sizes.map((s, i) => ({ ...s, id: s.id ?? `temp-size-${i}` })) }
+                    : {}),
+                },
           ),
         })),
       },
@@ -840,6 +848,8 @@ export function TenantAdminPage({
     try {
       await updateMenuItem(restaurantSlug, itemId, updatedData);
       handleCloseDrawer();
+      // New sizes get their ids from the server.
+      if (updatedData.sizes) await refreshMenuForDrawer().catch(() => undefined);
     } catch (error) {
       setMenuPayload(previousPayload);
       void alert({

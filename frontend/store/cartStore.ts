@@ -37,6 +37,7 @@ export type AddOrMergeLinePayload = {
   restaurantSlug: string;
   menuItemId: string;
   variantId: string;
+  variantName?: string;
   quantity: number;
   name: string;
   translations?: TranslationsMap;
@@ -62,6 +63,7 @@ type CartStore = {
     translations?: TranslationsMap;
     displayUnitPrice: number;
     variantId?: string;
+    variantName?: string;
     upsell?: boolean;
   }) => void;
   setLineQuantity: (restaurantSlug: string, lineId: string, quantity: number) => void;
@@ -321,6 +323,7 @@ export const useCartStore = create<CartStore>()(
         restaurantSlug,
         menuItemId,
         variantId,
+        variantName,
         quantity,
         name,
         translations,
@@ -346,6 +349,7 @@ export const useCartStore = create<CartStore>()(
               quantity: existing.quantity + quantity,
               name,
               translations,
+              variantName,
               unitPrice,
             };
           } else {
@@ -353,6 +357,7 @@ export const useCartStore = create<CartStore>()(
               lineId: newLineId(),
               menuItemId,
               variantId,
+              variantName,
               quantity,
               selections: sortedSelections,
               configKey,
@@ -380,12 +385,14 @@ export const useCartStore = create<CartStore>()(
         translations,
         displayUnitPrice,
         variantId = "",
+        variantName,
         upsell,
       }) => {
         get().addOrMergeLine({
           restaurantSlug,
           menuItemId: itemId,
           variantId,
+          variantName,
           quantity,
           name,
           translations,

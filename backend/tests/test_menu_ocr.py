@@ -208,3 +208,30 @@ def test_reasoning_effort_is_sent_only_to_the_main_model(gpt, monkeypatch) -> No
     gpt.script = {"a": [RuntimeError("bad"), read, RuntimeError("bad"), read]}
     scan("a")
     assert sorted(gpt.efforts) == [("gpt-4o", None), ("gpt-4o", None), ("gpt-6.2-sol", "low"), ("gpt-6.2-sol", "low")]
+
+
+def sized(name: str, *sizes: tuple[str, float | None]) -> ScanPage:
+    return ScanPage.model_validate({"categories": [{"name": "Bakery", "items": [{
+        "original_name": name, "name": name, "sizes": [{"name": s, "price": p} for s, p in sizes]}]}]})
+
+
+def test_a_dish_with_sizes_is_one_dish_priced_from_the_smallest(gpt) -> None:
+    gpt.script = {"a": [sized("Bureka", ("Large", 18), ("Small", 10))] * 2}
+    (item,) = scan("a")["categories"][0]["items"]
+    assert (item["base_price"], item["flags"]) == (10, [])
+    assert [(s["name"], s["price"]) for s in item["sizes"]] == [("Small", 10), ("Large", 18)]
+
+
+def test_third_read_settles_a_size_price_dispute(gpt) -> None:
+    third = Recheck.model_validate({"items": [{"id": 0, "found": True, "original_name": "Bureka", "sizes": [
+        {"name": "S", "price": 10}, {"name": "L", "price": 19}]}]})
+    gpt.script = {"a": [sized("Bureka", ("Small", 10), ("Large", 18)), sized("Bureka", ("Small", 10), ("Large", 19)), third]}
+    (item,) = scan("a")["categories"][0]["items"]
+    assert item["flags"] == []
+    assert [(s["name"], s["price"]) for s in item["sizes"]] == [("Small", 10), ("Large", 19)]
+
+
+def test_a_size_without_a_price_is_flagged(gpt) -> None:
+    gpt.script = {"a": [sized("Bureka", ("Small", 10), ("Large", None))] * 2}
+    (item,) = scan("a")["categories"][0]["items"]
+    assert (item["base_price"], item["flags"]) == (10, ["price_missing"])

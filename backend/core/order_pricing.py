@@ -154,7 +154,7 @@ def price_lines(
                     "menu_item_id": line.item_id,
                     "variant_id": str(variant["id"]) if variant else None,
                     "variant_name": (
-                        str(variant.get("name") or "") if variant and len(variants) > 1 else ""
+                        name_of(variant) if variant and len(variants) > 1 else ""
                     ),
                     "quantity": count,
                     "unit_price": float(price),

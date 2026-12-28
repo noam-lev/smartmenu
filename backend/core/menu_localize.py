@@ -164,7 +164,15 @@ def _slim_menu_item(item: MenuItemResponse, locale: str) -> MenuItemResponse:
         tags=item.tags,
         metadata=item.metadata,
         translations=None,
-        variants=item.variants,
+        variants=[
+            v.model_copy(
+                update={
+                    "name": _localized_string(v.name, v.translations, locale, "name"),
+                    "translations": None,
+                }
+            )
+            for v in item.variants
+        ],
         modifier_groups=[
             _slim_modifier_group(group, locale) for group in item.modifier_groups
         ],
