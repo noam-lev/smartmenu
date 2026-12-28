@@ -15,6 +15,9 @@ export function parseTableNumber(search: string): number | null {
   return n >= 1 ? n : null;
 }
 
+/** Kept on menu links, so switching menus stays at the same table. */
+export const tableQuery = (table: number | null) => (table === null ? "" : `?table=${table}`);
+
 /** The channel an order from this page would use; null = view-only menu (no cart). */
 export function dinerChannel(
   ordering: OrderingInfo | null | undefined,

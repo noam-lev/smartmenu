@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dinerChannel, parseTableNumber } from "../../lib/ordering";
+import { dinerChannel, parseTableNumber, tableQuery } from "../../lib/ordering";
 
 describe("diner ordering", () => {
   it("is view-only when nothing is switched on", () => {
@@ -22,5 +22,12 @@ describe("diner ordering", () => {
     for (const bad of ["", "?table=0", "?table=-1", "?table=1.5", "?table=abc", "?table=99999"]) {
       expect(parseTableNumber(bad)).toBeNull();
     }
+  });
+});
+
+describe("tableQuery", () => {
+  it("keeps the table on menu links", () => {
+    expect(tableQuery(4)).toBe("?table=4");
+    expect(tableQuery(null)).toBe("");
   });
 });
