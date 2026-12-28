@@ -25,6 +25,7 @@ import { useAuthUser } from "../../hooks/useAuthUser";
 import { useTenantLocale } from "../../context/TenantLocaleContext";
 import { useMenuData } from "../../hooks/useMenuData";
 import { useOwnerDrawerQueryParam } from "../../hooks/useOwnerDrawerQueryParam";
+import { useStaffMember } from "../../hooks/useStaffMember";
 import { useOwnerRestaurants } from "../../hooks/useOwnerRestaurants";
 import { mergeRestaurantSettingsIntoPayload } from "../../lib/mergeRestaurantSettings";
 import { tenantHref } from "../../lib/tenantLocale";
@@ -108,7 +109,8 @@ export function TenantDinerPage({
   const { userId } = useAuthUser(initialUserId);
   const { restaurants, isLoading: isOwnerLoading } = useOwnerRestaurants(userId, restaurantSlug);
   const hasRestaurants = restaurants.length > 0;
-  useOwnerDrawerQueryParam(setIsOwnerDrawerOpen, Boolean(userId && hasRestaurants));
+  const member = useStaffMember(restaurantSlug, hasRestaurants ? null : userId ?? null);
+  useOwnerDrawerQueryParam(setIsOwnerDrawerOpen, Boolean(userId && (hasRestaurants || member)));
   const hasMounted = useSyncExternalStore(
     () => () => {},
     () => true,
@@ -436,9 +438,9 @@ export function TenantDinerPage({
                 supportedLocales={supportedLocales}
                 onLocaleChange={setLocale}
               />
-              {hasMounted && !staff.requested ? (
+              {hasMounted && (!staff.requested || hasRestaurants || member) ? (
                 userId ? (
-                  hasRestaurants ? (
+                  hasRestaurants || member ? (
                     <OwnerMenuButton
                       locale={locale}
                       onClick={() => setIsOwnerDrawerOpen(true)}
@@ -675,11 +677,12 @@ export function TenantDinerPage({
         </button>
       ) : null}
 
-      {hasRestaurants && !staff.requested ? (
+      {hasRestaurants || member ? (
         <OwnerDrawer
           locale={locale}
           open={isOwnerDrawerOpen}
           onClose={() => setIsOwnerDrawerOpen(false)}
+          staff={!hasRestaurants && member ? { canOrder: member.can_order } : undefined}
           restaurants={restaurants}
           currentSlug={restaurantSlug}
           menuPayload={menuPayloadState ?? menuPayload}
