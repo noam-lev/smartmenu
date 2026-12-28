@@ -1,7 +1,7 @@
 "use client";
 
 import { Bell, Receipt } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { callStaff, OrderRequestError } from "@/lib/ordersApi";
 import { getUiMessage } from "@/utils/i18n";
@@ -11,17 +11,26 @@ type Kind = "waiter" | "bill";
 
 /** "Call a waiter" / "Bill please" for a diner sitting at a table. */
 export default function CallStaffBar({ slug, tableNumber, locale }: { slug: string; tableNumber: number; locale: Locale }) {
-  const [sent, setSent] = useState<Kind | null>(null);
+  const [sent, setSent] = useState<"sent" | "already" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  // The answer to a press goes away on its own.
+  useEffect(() => {
+    if (!sent && !error) return;
+    const timer = window.setTimeout(() => {
+      setSent(null);
+      setError(null);
+    }, 5000);
+    return () => window.clearTimeout(timer);
+  }, [sent, error]);
 
   async function send(kind: Kind) {
     setBusy(true);
     setError(null);
     setSent(null);
     try {
-      await callStaff(slug, tableNumber, kind);
-      setSent(kind);
+      setSent(await callStaff(slug, tableNumber, kind));
     } catch (e) {
       const code = e instanceof OrderRequestError ? e.code : "failed";
       setError(getUiMessage(code === "cooldown" ? "callCooldown" : "callError", locale));
@@ -45,7 +54,7 @@ export default function CallStaffBar({ slug, tableNumber, locale }: { slug: stri
           {getUiMessage("askBill", locale)}
         </button>
       </div>
-      {sent ? <p role="status" className="mt-1 text-center text-sm text-emerald-700">{getUiMessage("callSent", locale)}</p> : null}
+      {sent ? <p role="status" className="mt-1 text-center text-sm text-emerald-700">{getUiMessage(sent === "already" ? "callAlready" : "callSent", locale)}</p> : null}
       {error ? <p role="alert" className="mt-1 text-center text-sm text-red-600">{error}</p> : null}
     </div>
   );

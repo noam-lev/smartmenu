@@ -2,11 +2,7 @@
 
 import { Printer } from "lucide-react";
 import { useEffect, useMemo, useState, type ChangeEvent } from "react";
-import OwnerDrawer from "../../diner/OwnerDrawer";
-import OwnerMenuButton from "../../diner/OwnerMenuButton";
-import { useAuthUser } from "../../../hooks/useAuthUser";
-import { useOwnerDrawerQueryParam } from "../../../hooks/useOwnerDrawerQueryParam";
-import { useOwnerRestaurants } from "../../../hooks/useOwnerRestaurants";
+import PageTopBar from "../../PageTopBar";
 import { useTenantLocale } from "../../../context/TenantLocaleContext";
 import {
   deleteOwnerImage,
@@ -16,7 +12,6 @@ import {
 } from "../../../lib/menuApi";
 import { getMenuLoadErrorMessage } from "../../../lib/menuFetchError";
 import { mergeRestaurantSettingsIntoPayload } from "../../../lib/mergeRestaurantSettings";
-import { createClient as createSupabaseBrowserClient } from "../../../utils/supabase/client";
 import type { SlimMenuPayload } from "../../../types/menu";
 import {
   getLocalizedText,
@@ -47,11 +42,6 @@ function buildMenuUrl(origin: string, slug: string, table?: number, menuSlug?: s
 export default function QrCodesPage({ restaurantSlug }: QrCodesPageProps) {
   const { locale, isRtl, applyServerDefaultLocale } = useTenantLocale();
 
-  const { userId } = useAuthUser();
-  const { restaurants } = useOwnerRestaurants(userId, restaurantSlug);
-  const hasRestaurants = restaurants.length > 0;
-  const [isOwnerDrawerOpen, setIsOwnerDrawerOpen] = useState(false);
-  useOwnerDrawerQueryParam(setIsOwnerDrawerOpen, Boolean(userId && hasRestaurants));
 
   const [menuPayload, setMenuPayload] = useState<SlimMenuPayload | null>(null);
   const [isMenuLoading, setIsMenuLoading] = useState(true);
@@ -170,13 +160,6 @@ export default function QrCodesPage({ restaurantSlug }: QrCodesPageProps) {
     );
   };
 
-  const handleSignOut = () => {
-    const supabase = createSupabaseBrowserClient();
-    void supabase.auth.signOut().then(() => {
-      window.location.href = menuPath(restaurantSlug, menuPayload?.menu.slug);
-    });
-  };
-
   const handleQrLogoPicked = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     event.target.value = "";
@@ -225,15 +208,8 @@ export default function QrCodesPage({ restaurantSlug }: QrCodesPageProps) {
   return (
     <div className="qr-codes-page min-h-[100dvh] bg-zinc-50">
       <div className="admin-no-print mx-auto max-w-4xl px-4 py-6">
+        <PageTopBar slug={restaurantSlug} />
         <header className="mb-6 flex items-start gap-3 border-b border-zinc-200 pb-4">
-          {userId && hasRestaurants ? (
-            <OwnerMenuButton
-              locale={locale}
-              onClick={() => setIsOwnerDrawerOpen(true)}
-            />
-          ) : (
-            <span className="inline-flex h-9 w-9 shrink-0" aria-hidden />
-          )}
           <div className="min-w-0 flex-1">
             <p className="text-xs font-semibold uppercase tracking-wide text-zinc-500">
               {getUiMessage("ownerDashboard", locale)}
@@ -243,7 +219,6 @@ export default function QrCodesPage({ restaurantSlug }: QrCodesPageProps) {
             </h1>
             <p className="mt-2 text-sm text-zinc-600">{getUiMessage("qrCodesSubtitle", locale)}</p>
           </div>
-          <span className="inline-flex h-9 w-9 shrink-0" aria-hidden />
         </header>
 
         {isMenuLoading ? (
@@ -429,18 +404,6 @@ export default function QrCodesPage({ restaurantSlug }: QrCodesPageProps) {
         </section>
       ) : null}
 
-      {menuPayload && hasRestaurants ? (
-        <OwnerDrawer
-          locale={locale}
-          open={isOwnerDrawerOpen}
-          onClose={() => setIsOwnerDrawerOpen(false)}
-          restaurants={restaurants}
-          currentSlug={restaurantSlug}
-          menuPayload={menuPayload}
-          onSettingsSaved={handleSettingsSaved}
-          onSignOut={handleSignOut}
-        />
-      ) : null}
     </div>
   );
 }

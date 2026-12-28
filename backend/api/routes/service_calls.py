@@ -64,7 +64,7 @@ async def call_from_table(
     ip_hash = hash_ip(restaurant_id, _client_ip(request))
     open_calls = await calls.open_calls(restaurant_id)
     if any(c["table_number"] == body.table_number and c["kind"] == body.kind for c in open_calls):
-        return {"status": "open"}  # already on its way
+        return {"status": "already"}  # already on its way
     recent = await calls.recent(restaurant_id, 10)
     if (
         len(open_calls) >= MAX_OPEN_PER_RESTAURANT
@@ -79,6 +79,7 @@ async def call_from_table(
     except Exception as exc:  # noqa: BLE001 - two phones at once hit the unique index
         if "uq_service_calls_open" not in str(exc):
             raise
+        return {"status": "already"}
     return {"status": "open"}
 
 

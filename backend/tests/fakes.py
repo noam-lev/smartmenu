@@ -66,6 +66,10 @@ class _Query:
         self._filters.append(("neq", col, val))
         return self
 
+    def is_(self, col: str, val: Any) -> "_Query":
+        self._filters.append(("eq", col, None if val == "null" else val))
+        return self
+
     def in_(self, col: str, vals: list[Any]) -> "_Query":
         self._filters.append(("in", col, list(vals)))
         return self
@@ -198,6 +202,18 @@ class FakeSupabase:
                 "orders", id=str(uuid.uuid4()), restaurant_id=p_restaurant_id, display_number=number,
                 public_token=str(uuid.uuid4()), created_at=now, updated_at=now, **copy.deepcopy(p_order),
             )
+            if row.get("table_number") is not None:  # the trigger in 20260629120000_table_sessions.sql
+                sessions = self.tables.setdefault("table_sessions", [])
+                key = (p_restaurant_id, row["table_number"])
+                session = next(
+                    (s for s in sessions if (s["restaurant_id"], s["table_number"]) == key
+                     and s.get("closed_at") is None),
+                    None,
+                ) or self.add(
+                    "table_sessions", id=str(uuid.uuid4()), restaurant_id=p_restaurant_id,
+                    table_number=row["table_number"], opened_at=now, closed_at=None,
+                )
+                row["table_session_id"] = session["id"]
             for line in p_lines:
                 self.add("order_lines", id=self.new_id("order_lines"), order_id=row["id"], **copy.deepcopy(line))
         return {**{k: row[k] for k in ("id", "display_number", "public_token", "status", "total")},
