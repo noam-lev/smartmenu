@@ -4,6 +4,7 @@ import { useState } from "react";
 
 import { useFadingStatus } from "@/hooks/useFadingStatus";
 import BlockedSenders from "./BlockedSenders";
+import PrinterManager from "./PrinterManager";
 import type { OrdersMessages } from "@/lib/ordersI18n";
 import {
   saveOrderingSettings,
@@ -140,6 +141,7 @@ export default function OrderSettingsForm({ slug, t, locale, view, onSaved }: Pr
         ) : null}
       </section>
 
+      {view.allowed ? <PrinterManager slug={slug} t={t} locale={locale} /> : null}
       {view.ordering.channels.waiter ? (
         <a href={tenantHref(`/restaurants/${encodeURIComponent(slug)}/admin/team`, locale)} className="block text-sm font-semibold text-zinc-700 underline">
           {t.teamLink}
