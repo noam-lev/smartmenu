@@ -24,6 +24,8 @@ type CategoryColorPickerProps = {
   onChange: (color: string | null) => void;
   previewLabel: string;
   disabled?: boolean;
+  /** A new category saved without a color gets one from the database. */
+  isNew?: boolean;
 };
 
 export default function CategoryColorPicker({
@@ -32,6 +34,7 @@ export default function CategoryColorPicker({
   onChange,
   previewLabel,
   disabled = false,
+  isNew = false,
 }: CategoryColorPickerProps) {
   const previewStyle = categoryHeaderStyle(value);
 
@@ -63,7 +66,7 @@ export default function CategoryColorPicker({
               : "border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-50"
           } disabled:opacity-50`}
         >
-          {getUiMessage("categoryHeaderColorDefault", locale)}
+          {getUiMessage(isNew ? "categoryHeaderColorAuto" : "categoryHeaderColorDefault", locale)}
         </button>
         {CATEGORY_HEADER_COLOR_PRESETS.map((preset) => {
           const selected = value?.toLowerCase() === preset;

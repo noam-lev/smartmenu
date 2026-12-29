@@ -762,6 +762,28 @@ begin
   delete from restaurants where id = rid;
 end $$;
 
+-- Categories created without a color get one, each different; a chosen color and a
+-- later reset to no color are kept.
+do $$
+declare rid uuid; mid uuid; a uuid; n int;
+begin
+  insert into restaurants (name, slug) values ('Colors', 'auto-color') returning id into rid;
+  insert into menus (restaurant_id, name, slug) values (rid, 'Main', 'main-menu') returning id into mid;
+  insert into categories (menu_id, name) values (mid, 'A') returning id into a;
+  insert into categories (menu_id, name) values (mid, 'B'), (mid, 'C');
+  select count(distinct header_color) into n from categories where menu_id = mid;
+  if n <> 3 then raise exception 'expected 3 different colors, got %', n; end if;
+  insert into categories (menu_id, name, header_color) values (mid, 'D', '#112233');
+  if (select header_color from categories where menu_id = mid and name = 'D') <> '#112233' then
+    raise exception 'chosen color overwritten';
+  end if;
+  update categories set header_color = null where id = a;
+  if (select header_color from categories where id = a) is not null then
+    raise exception 'reset to no color was overwritten';
+  end if;
+  delete from restaurants where id = rid;
+end $$;
+
 -- Dish sizes: creation from a draft, owner replace (ids kept, names swappable), tenant check.
 do $$
 declare rid uuid; mid uuid; iid uuid; small_id uuid; large_id uuid;
