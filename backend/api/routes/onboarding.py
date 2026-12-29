@@ -766,7 +766,7 @@ async def publish_draft(
         "restaurant_slug": slug,
         "restaurant_id": created["restaurant_id"],
         "menu_path": f"/restaurants/{slug}/menus/main-menu",
-        "admin_path": f"/{slug}/admin",
+        "admin_path": f"/restaurants/{slug}/admin",
         "items_imported": created.get("items_imported", 0),
     }
     await _report_publish(store, user_id, draft_id, "restaurant_published", result, menu)
@@ -839,6 +839,6 @@ async def _publish_added_menu(
         "restaurant_id": access["restaurant_id"],
         "menu_slug": new_menu["slug"],
         "menu_path": f"/restaurants/{slug}/menus/{new_menu['slug']}",
-        "admin_path": f"/{slug}/admin?menu={new_menu['slug']}",
+        "admin_path": f"/restaurants/{slug}/admin?menu={new_menu['slug']}",
         "items_imported": created["items_imported"],
     }

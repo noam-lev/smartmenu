@@ -2,8 +2,10 @@ import logging
 from functools import lru_cache
 from typing import TypedDict
 
+import httpx
+
 from fastapi import Depends, Header, HTTPException, Request, status
-from supabase import Client, create_client
+from supabase import Client, ClientOptions, create_client
 
 from core.config import get_settings
 from core.features import (
@@ -38,7 +40,14 @@ def get_supabase_client() -> Client:
             "Supabase is not configured. Set SUPABASE_URL and SUPABASE_SERVICE_KEY."
         )
 
-    return create_client(settings.supabase_url, settings.supabase_service_key)
+    # One client serves every request from several threads. The library's default is
+    # HTTP/2, where those threads share a single connection and requests fail at random
+    # with "ReadError: Resource temporarily unavailable". HTTP/1.1 gives each its own.
+    return create_client(
+        settings.supabase_url,
+        settings.supabase_service_key,
+        options=ClientOptions(httpx_client=httpx.Client(http2=False, timeout=120, follow_redirects=True)),
+    )
 
 
 def get_db() -> MenuRepository:
@@ -129,6 +138,7 @@ async def get_current_user(
 
 
 _READ_ONLY_STATUSES = frozenset({"grace", "expired"})
+STAFF_ROLE = "staff"
 
 
 async def verify_restaurant_access(
@@ -138,6 +148,18 @@ async def verify_restaurant_access(
     accounts: AccountStore = Depends(get_accounts),
 ) -> RestaurantAccessContext:
     return await _verify_access(restaurant_slug, request, user_id, accounts, allow_locked=False)
+
+
+async def verify_staff_access(
+    restaurant_slug: str,
+    request: Request,
+    user_id: str = Depends(get_current_user),
+    accounts: AccountStore = Depends(get_accounts),
+) -> RestaurantAccessContext:
+    """Owners, the superadmin and waiters: the orders screen and staff orders only."""
+    return await _verify_access(
+        restaurant_slug, request, user_id, accounts, allow_locked=False, allow_staff=True
+    )
 
 
 async def verify_billing_access(
@@ -157,6 +179,7 @@ async def _verify_access(
     accounts: AccountStore,
     *,
     allow_locked: bool,
+    allow_staff: bool = False,
 ) -> RestaurantAccessContext:
     restaurant_id = await accounts.restaurant_id_by_slug(restaurant_slug)
     if not restaurant_id:
@@ -188,6 +211,13 @@ async def _verify_access(
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="You do not have access to this restaurant.",
+        )
+
+    # A waiter is a member too, but must never reach the owner's routes.
+    if membership.get("role") == STAFF_ROLE and not allow_staff:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the restaurant owner can do this.",
         )
 
     sub_status, sub_tier = (

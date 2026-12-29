@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
 
@@ -18,6 +18,7 @@ from core.menu_schedule import (
 )
 from core.menu_slug import FOLLOW_SCHEDULE_SLUG
 
+from core.ordering import ordering_capabilities
 from core.menu_lookup import (
     MENU_NOT_PUBLISHABLE,
     NO_ACTIVE_MENU,
@@ -35,7 +36,8 @@ from db.mappers import (
 from db.menu_cache import MenuCache, MenuVersion, menu_cache
 from db.stores.base import Store
 from db.stores.modifiers import ModifierStore
-from models.schemas import MenuPayload, MenuSummary
+from db.stores.platform_flags import PlatformFlagsStore
+from models.schemas import MenuPayload, MenuSummary, OrderingInfo
 
 _MENU_SELECT = """
                 id,
@@ -86,7 +88,7 @@ _MENU_SELECT = """
 
 _SELECTION_SELECT = (
     "id,updated_at,settings,"
-    "subscriptions(plan_tier,created_at),"
+    "subscriptions(plan_tier,status,created_at),"
     "menus(id,slug,name,translations,kind,sort_order,is_default,is_active,schedule,updated_at)"
 )
 
@@ -99,6 +101,8 @@ class _Selection:
     timezone: str | None
     plan_tier: str
     menus: tuple[dict[str, Any], ...]  # raw rows, for names and stamps
+    subscription_status: str = ""
+    settings: dict[str, Any] = field(default_factory=dict)
 
     def infos(self) -> list[MenuInfo]:
         return [
@@ -196,8 +200,18 @@ class MenuReadStore(Store):
                 if fallback is not None:
                     payload, chosen = fallback, default
 
+        flags = await PlatformFlagsStore(self._client).flags()
+        caps = ordering_capabilities(
+            selection.plan_tier,
+            selection.subscription_status,
+            selection.settings,
+            free_gets_pro=flags["free_gets_pro_ordering"],
+        )
         return payload.model_copy(
             update={
+                "ordering": OrderingInfo(
+                    channels=list(caps.diner_channels), waiter_call=caps.waiter_call
+                ),
                 "parallel_menus": [
                     self._summary(selection, m.id)
                     for m in switchable_menus(infos, now_utc, selection.timezone)
@@ -291,13 +305,40 @@ class MenuReadStore(Store):
             reverse=True,
         )
         plan = str((subs[0] if subs else {}).get("plan_tier") or DEFAULT_PLAN_TIER).strip().lower()
-        tz = _as_dict(restaurant.get("settings")).get("timezone")
+        status = str((subs[0] if subs else {}).get("status") or "").strip().lower()
+        settings = _as_dict(restaurant.get("settings"))
+        tz = settings.get("timezone")
         return _Selection(
             restaurant_updated_at=str(restaurant["updated_at"]),
             timezone=str(tz) if isinstance(tz, str) and tz.strip() else None,
             plan_tier=plan,
+            subscription_status=status,
+            settings=settings,
             menus=menus,
         )
+
+    async def orderable_menu_ids(self, slug: str, now: datetime | None = None) -> set[str]:
+        """Menus a diner may order from at this moment (what the menu page offers as open)."""
+        selection = await self._run(self._fetch_selection_sync, slug, True)
+        if selection is None:
+            return set()
+        now_utc = now or datetime.now(timezone.utc)
+        infos = selection.infos()
+        if not plan_meets_feature(selection.plan_tier, "multi_menu"):
+            default = default_menu(infos)
+            infos = [m for m in infos if default is not None and m.id == default.id]
+        active = resolve_active_menu(infos, now_utc, selection.timezone)
+        if active is None:
+            return set()
+        return {active.id} | {m.id for m in switchable_menus(infos, now_utc, selection.timezone)}
+
+    async def menu_ids(self, restaurant_id: str) -> set[str]:
+        """Every menu of a restaurant, hidden and off-hours ones included (staff orders)."""
+        def call() -> set[str]:
+            rows = self._client.table("menus").select("id").eq("restaurant_id", restaurant_id).execute().data
+            return {str(r["id"]) for r in rows or []}
+
+        return await self._run(call)
 
     async def diagnose_not_found_reason(self, slug: str) -> str:
         return await self._run(self._diagnose_menu_not_found_reason_sync, slug)

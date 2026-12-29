@@ -1,7 +1,7 @@
 "use client";
 
 import { currencyLabel, currencyOptions } from "../../../../../lib/currencies";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import {
@@ -63,6 +63,18 @@ function Alert({
     variant === "error"
       ? "border-red-200 bg-red-50 text-red-700"
       : "border-emerald-200 bg-emerald-50 text-emerald-700";
+
+  // Success messages leave on their own; errors stay until closed.
+  const dismiss = useRef(onDismiss);
+  useEffect(() => {
+    dismiss.current = onDismiss;
+  });
+  useEffect(() => {
+    if (variant !== "success") return;
+    const id = setTimeout(() => dismiss.current?.(), 4000);
+    return () => clearTimeout(id);
+  }, [variant, children]);
+
   return (
     <div className={`relative rounded-xl border px-4 py-3 text-sm ${colors}`}>
       {children}
@@ -335,13 +347,15 @@ function OverviewSection({
 
 function MembersSection({
   slug,
-  members: initialMembers,
+  members,
+  setMembers,
 }: {
   slug: string;
   members: RestaurantMember[];
+  // The page owns the list, so it survives switching tabs.
+  setMembers: React.Dispatch<React.SetStateAction<RestaurantMember[]>>;
 }) {
   const { t } = useSuperadminLang();
-  const [members, setMembers] = useState(initialMembers);
   const [addOpen, setAddOpen] = useState(false);
   const [addEmail, setAddEmail] = useState("");
   const [addRole, setAddRole] = useState("owner");
@@ -510,10 +524,12 @@ function MembersSection({
 function SubscriptionSection({
   slug,
   subscription: initial,
+  onSaved,
   onChanged,
 }: {
   slug: string;
   subscription: RestaurantSubscription;
+  onSaved: (next: RestaurantSubscription) => void;
   onChanged?: () => void;
 }) {
   const { t } = useSuperadminLang();
@@ -550,6 +566,8 @@ function SubscriptionSection({
     setFeedback(null);
     try {
       await updateSubscription(slug, tier, subStatus);
+      // Tabs unmount when you leave them, so the page has to hold what was saved.
+      onSaved({ ...initial, plan_tier: tier, status: subStatus });
       setFeedback({ type: "success", msg: t("det.subUpdated") });
     } catch (err) {
       setFeedback({
@@ -701,7 +719,7 @@ function MenusSection({
                 {m.is_active ? t("status.active") : t("status.inactive")}
               </span>
               <a
-                href={`/${slug}/admin`}
+                href={`/restaurants/${slug}/admin`}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="text-zinc-400 hover:text-zinc-600"
@@ -924,12 +942,13 @@ export default function SuperadminRestaurantDetailPage() {
         />
       )}
       {activeTab === "members" && (
-        <MembersSection slug={restaurant.slug} members={members} />
+        <MembersSection slug={restaurant.slug} members={members} setMembers={setMembers} />
       )}
       {activeTab === "subscription" && (
         <SubscriptionSection
           slug={restaurant.slug}
           subscription={subscription}
+          onSaved={setSubscription}
           onChanged={() => void load()}
         />
       )}

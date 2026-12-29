@@ -43,6 +43,8 @@ export type AddOrMergeLinePayload = {
   variantPrice: number;
   selections?: SelectedModifier[];
   addedBy?: string;
+  /** Added from an upsell offer; the server re-checks the discount. */
+  upsell?: boolean;
 };
 
 type CartStore = {
@@ -60,6 +62,7 @@ type CartStore = {
     translations?: TranslationsMap;
     displayUnitPrice: number;
     variantId?: string;
+    upsell?: boolean;
   }) => void;
   setLineQuantity: (restaurantSlug: string, lineId: string, quantity: number) => void;
   /** Updates the sole no-modifier line for this menu item, if any. */
@@ -324,11 +327,14 @@ export const useCartStore = create<CartStore>()(
         variantPrice,
         selections = [],
         addedBy,
+        upsell,
       }) =>
         set((state) => {
           const existingBucket = state.cartsByRestaurant[restaurantSlug];
           const sortedSelections = sortSelections(selections);
-          const configKey = buildConfigKey(menuItemId, variantId, sortedSelections);
+          // A discounted upsell line never merges with a full-price one.
+          const configKey =
+            buildConfigKey(menuItemId, variantId, sortedSelections) + (upsell ? "|upsell" : "");
           const unitPrice = computeUnitPrice(variantPrice, sortedSelections);
           const lines = [...(existingBucket?.lines ?? [])];
           const matchIndex = lines.findIndex((line) => line.configKey === configKey);
@@ -355,6 +361,7 @@ export const useCartStore = create<CartStore>()(
               translations,
               addedAt: nowIso(),
               addedBy,
+              upsell,
             });
           }
 
@@ -373,6 +380,7 @@ export const useCartStore = create<CartStore>()(
         translations,
         displayUnitPrice,
         variantId = "",
+        upsell,
       }) => {
         get().addOrMergeLine({
           restaurantSlug,
@@ -383,6 +391,7 @@ export const useCartStore = create<CartStore>()(
           translations,
           variantPrice: displayUnitPrice,
           selections: [],
+          upsell,
         });
       },
       setLineQuantity: (restaurantSlug, lineId, quantity) =>

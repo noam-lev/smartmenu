@@ -1,19 +1,8 @@
-import { Assistant, Geist_Mono } from "next/font/google";
+import "../app/fonts/fonts.css";
 import "../app/globals.css";
 import ConsentAnalytics from "./consent/ConsentAnalytics";
 import CookieConsent from "./consent/CookieConsent";
 import PostHogAnalytics from "./consent/PostHogAnalytics";
-
-const assistant = Assistant({
-  variable: "--font-assistant",
-  subsets: ["latin", "hebrew"],
-  weight: ["400", "500", "600", "700"],
-});
-
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
-});
 
 /** The <html>/<body> shell shared by every root layout; only `lang` and `dir` differ. */
 export function RootShell({
@@ -25,7 +14,7 @@ export function RootShell({
     <html
       lang={lang}
       dir={dir}
-      className={`${assistant.variable} ${geistMono.variable} h-full antialiased`}
+      className="h-full antialiased"
     >
       <body className="min-h-[100dvh] flex flex-col font-sans tracking-tight leading-snug">
         {children}

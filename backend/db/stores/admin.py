@@ -67,6 +67,19 @@ class AdminStore(Store):
         """Auth user id for an email ('' when found without id); raises UserLookupError."""
         return await self._run(self._find_user_id_by_email_sync, email)
 
+    async def create_user(self, email: str) -> str:
+        """A confirmed account with no password; it signs in with an emailed code or Google."""
+
+        def call() -> str:
+            try:
+                resp = self._client.auth.admin.create_user({"email": email, "email_confirm": True})
+                return str(resp.user.id)
+            except Exception as exc:
+                logger.error("Failed to create user: %s", exc)
+                raise UserLookupError(str(exc)) from exc
+
+        return await self._run(call)
+
     async def add_member(self, restaurant_id: str, user_id: str, role: str) -> bool:
         """Insert a membership; False when the user is already a member."""
         return await self._run(self._add_member_sync, restaurant_id, user_id, role)

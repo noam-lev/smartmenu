@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import copy
 import itertools
+import uuid
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
@@ -63,6 +64,10 @@ class _Query:
 
     def neq(self, col: str, val: Any) -> "_Query":
         self._filters.append(("neq", col, val))
+        return self
+
+    def is_(self, col: str, val: Any) -> "_Query":
+        self._filters.append(("eq", col, None if val == "null" else val))
         return self
 
     def in_(self, col: str, vals: list[Any]) -> "_Query":
@@ -137,11 +142,28 @@ class _Auth:
         return SimpleNamespace(user=SimpleNamespace(id=user_id))
 
 
+class _AuthAdmin:
+    def __init__(self) -> None:
+        self.users: list[SimpleNamespace] = []
+
+    def list_users(self, page: int = 1, per_page: int = 200) -> list[SimpleNamespace]:
+        return self.users[(page - 1) * per_page : page * per_page]
+
+    def create_user(self, attrs: dict[str, Any]) -> SimpleNamespace:
+        user = SimpleNamespace(id=str(uuid.uuid4()), email=attrs["email"])
+        self.users.append(user)
+        return SimpleNamespace(user=user)
+
+    def get_user_by_id(self, user_id: str) -> SimpleNamespace:
+        return SimpleNamespace(user=next((u for u in self.users if u.id == user_id), None))
+
+
 class FakeSupabase:
     def __init__(self) -> None:
         self.tables: dict[str, list[dict[str, Any]]] = {}
         self.tokens: dict[str, str] = {}
         self.auth = _Auth(self)
+        self.auth.admin = _AuthAdmin()  # type: ignore[attr-defined]
         self.rpc_calls: list[tuple[str, Any]] = []
         self._ids = itertools.count(1)
 
@@ -152,6 +174,10 @@ class FakeSupabase:
         """Stored procedures are not modelled except create_restaurant_for_owner (a
         simplified copy; the real one is tested in supabase/tests/rls.sql)."""
         self.rpc_calls.append((name, params))
+        if name == "create_order":
+            return SimpleNamespace(execute=lambda: _Result(self._create_order(**(params or {}))))
+        if name == "set_order_status":
+            return SimpleNamespace(execute=lambda: _Result(self._set_order_status(**(params or {}))))
         if name == "create_restaurant_for_owner":
             return SimpleNamespace(execute=lambda: _Result(self._create_restaurant(**(params or {}))))
         if name == "create_menu":
@@ -163,6 +189,51 @@ class FakeSupabase:
         if name == "set_default_menu":
             return SimpleNamespace(execute=lambda: _Result(self._set_default(**(params or {}))))
         return SimpleNamespace(execute=lambda: _Result(None))
+
+    # Simplified copies of 20260624120000_orders_functions.sql.
+    def _create_order(self, p_restaurant_id: str, p_order: dict[str, Any], p_lines: list[Any]) -> dict[str, Any]:
+        orders = [o for o in self.tables.get("orders", []) if o.get("restaurant_id") == p_restaurant_id]
+        row = next((o for o in orders if o.get("idempotency_key") == p_order["idempotency_key"]), None)
+        duplicate = row is not None
+        if row is None:
+            number = len(orders) + 1
+            now = datetime.now(UTC).isoformat()
+            row = self.add(
+                "orders", id=str(uuid.uuid4()), restaurant_id=p_restaurant_id, display_number=number,
+                public_token=str(uuid.uuid4()), created_at=now, updated_at=now, **copy.deepcopy(p_order),
+            )
+            if row.get("table_number") is not None:  # the trigger in 20260629120000_table_sessions.sql
+                sessions = self.tables.setdefault("table_sessions", [])
+                key = (p_restaurant_id, row["table_number"])
+                session = next(
+                    (s for s in sessions if (s["restaurant_id"], s["table_number"]) == key
+                     and s.get("closed_at") is None),
+                    None,
+                ) or self.add(
+                    "table_sessions", id=str(uuid.uuid4()), restaurant_id=p_restaurant_id,
+                    table_number=row["table_number"], opened_at=now, closed_at=None,
+                )
+                row["table_session_id"] = session["id"]
+            for line in p_lines:
+                self.add("order_lines", id=self.new_id("order_lines"), order_id=row["id"], **copy.deepcopy(line))
+        return {**{k: row[k] for k in ("id", "display_number", "public_token", "status", "total")},
+                "duplicate": duplicate}
+
+    def _set_order_status(self, p_restaurant_id: str, p_order_id: str, p_status: str, p_actor: str) -> None:
+        row = next(
+            (o for o in self.tables.get("orders", [])
+             if o["id"] == p_order_id and o["restaurant_id"] == p_restaurant_id),
+            None,
+        )
+        if row is None:
+            raise RpcError("order_not_found")
+        allowed = {"new": {"in_progress", "completed", "cancelled"}, "in_progress": {"completed", "cancelled"},
+                   "completed": {"in_progress"}}
+        if row["status"] != p_status:
+            if p_status not in allowed.get(row["status"], set()):
+                raise RpcError("bad_transition")
+            row["status"] = p_status
+            row["updated_at"] = datetime.now(UTC).isoformat()
 
     # Simplified copies of the SQL functions in 20260616120000_multi_menu_functions.sql
     # (the real ones are tested in supabase/tests/rls.sql).

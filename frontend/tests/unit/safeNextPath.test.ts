@@ -4,8 +4,8 @@ import { safeNextPath } from "../../lib/safeNextPath";
 describe("safeNextPath", () => {
   it.each([
     ["/", "/"],
-    ["/pizza/admin", "/pizza/admin"],
-    ["/pizza/admin?tab=menu&x=1", "/pizza/admin?tab=menu&x=1"],
+    ["/restaurants/pizza/admin", "/restaurants/pizza/admin"],
+    ["/restaurants/pizza/admin?tab=menu&x=1", "/restaurants/pizza/admin?tab=menu&x=1"],
   ])("keeps same-origin path %s", (input, expected) => {
     expect(safeNextPath(input)).toBe(expected);
   });

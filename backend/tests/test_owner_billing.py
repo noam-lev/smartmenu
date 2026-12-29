@@ -55,7 +55,7 @@ def test_checkout_returns_polar_url_and_sends_restaurant_metadata(client, fake_d
     assert body["products"] == ["prod-pro-m"]
     assert body["external_customer_id"] == OWNER_A
     assert body["metadata"] == {"restaurant_id": "rest-A"}
-    assert body["success_url"] == "https://app.example/alpha/admin?billing=success"
+    assert body["success_url"] == "https://app.example/restaurants/alpha/admin?billing=success"
 
 
 def test_checkout_picks_yearly_product(client, fake_db, polar):

@@ -9,6 +9,6 @@ const APP_ROOTS = new Set(["", "en", "he", "start", "auth", "login", "privacy", 
 
 /** Marketing, signup and owner-admin pages. Everything else is a restaurant's public page. */
 export function isAnalyticsPath(pathname: string): boolean {
-  const [, first = "", second = ""] = pathname.split("/");
-  return APP_ROOTS.has(first) || second === "admin";
+  const [, first = "", , third = ""] = pathname.split("/");
+  return APP_ROOTS.has(first) || (first === "restaurants" && third === "admin");
 }

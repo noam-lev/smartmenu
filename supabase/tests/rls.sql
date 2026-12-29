@@ -605,3 +605,159 @@ begin
 end $$;
 select 'multi-menu tests passed' as result;
 select 'self-signup tests passed' as result;
+
+-- orders foundation: an ordered dish can be deleted; the line keeps its snapshot ---------
+reset role;
+do $$
+declare oid uuid; lid uuid; iid uuid;
+begin
+  insert into menu_items (restaurant_id, menu_id, category_id, name, base_price)
+    values ('10000000-0000-0000-0000-00000000000b', '20000000-0000-0000-0000-00000000000b',
+            '30000000-0000-0000-0000-00000000000b', 'ordered dish', 5) returning id into iid;
+  select id into oid from orders where idempotency_key = 'k-b';
+  insert into order_lines (order_id, menu_item_id, quantity, unit_price, line_total, name_snapshot)
+    values (oid, iid, 1, 5, 5, 'ordered dish') returning id into lid;
+  delete from menu_items where id = iid;
+  if not exists (select 1 from order_lines where id = lid and menu_item_id is null and name_snapshot = 'ordered dish')
+    then raise exception 'order line should survive deleting its dish'; end if;
+  insert into order_events (order_id, to_status) values (oid, 'new');
+end $$;
+
+set role authenticated;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a1', false);
+do $$
+begin
+  if pg_temp.visible('order_events') <> 0 then raise exception 'member of A sees events of B'; end if;
+  perform pg_temp.expect_blocked($q$insert into order_events (order_id, to_status)
+    select id, 'completed' from orders$q$, 'member insert order_events');
+end $$;
+reset role;
+
+-- order functions ------------------------------------------------------------
+do $$
+declare r jsonb; again jsonb; oid uuid; caught text;
+  rid uuid := '10000000-0000-0000-0000-0000000000f1';
+  o jsonb := '{"source":"table","table_number":"3","subtotal":"10","total":"10","currency":"ILS","idempotency_key":"fn-1"}';
+  l jsonb := '[{"menu_item_id":"40000000-0000-0000-0000-00000000000a","quantity":"1","unit_price":"10","line_total":"10","name_snapshot":"i"}]';
+  mid uuid; cid uuid; iid uuid; other uuid;
+begin
+  insert into restaurants (id, name, slug) values (rid, 'Orders', 'orders-fn');
+  insert into menus (restaurant_id, name) values (rid, 'm') returning id into mid;
+  insert into categories (menu_id, name) values (mid, 'c') returning id into cid;
+  insert into menu_items (restaurant_id, menu_id, category_id, name, base_price)
+    values (rid, mid, cid, 'i', 10) returning id into iid;
+  l := jsonb_set(l, '{0,menu_item_id}', to_jsonb(iid));
+  insert into restaurants (name, slug) values ('Other', 'orders-fn-2');
+  insert into menus (restaurant_id, name) select id, 'm' from restaurants where slug = 'orders-fn-2' returning id into mid;
+  insert into categories (menu_id, name) values (mid, 'c') returning id into cid;
+  insert into menu_items (restaurant_id, menu_id, category_id, name, base_price)
+    select id, mid, cid, 'x', 1 from restaurants where slug = 'orders-fn-2' returning id into other;
+  r := create_order(rid, o, l);
+  again := create_order(rid, o, l);
+  oid := (r->>'id')::uuid;
+  if (r->>'display_number')::int < 1 or (again->>'id')::uuid <> oid or not (again->>'duplicate')::boolean then
+    raise exception 'create_order / idempotency: % %', r, again;
+  end if;
+  if (select count(*) from order_lines where order_id = oid) <> 1 then raise exception 'lines not written'; end if;
+
+  -- another restaurant's dish: refused, nothing left behind
+  begin
+    perform create_order(rid, o || '{"idempotency_key":"fn-2"}', jsonb_set(l, '{0,menu_item_id}', to_jsonb(other)));
+  exception when others then get stacked diagnostics caught = message_text; end;
+  if caught is distinct from 'item_unavailable' or exists (select 1 from orders where idempotency_key = 'fn-2') then
+    raise exception 'foreign item accepted: %', caught;
+  end if;
+
+  perform set_order_status(rid, oid, 'in_progress', null);
+  perform set_order_status(rid, oid, 'completed', null);
+  if (select completed_at from orders where id = oid) is null then raise exception 'completed_at unset'; end if;
+  caught := null;
+  begin perform set_order_status(rid, oid, 'cancelled', null);
+  exception when others then get stacked diagnostics caught = message_text; end;
+  if caught is distinct from 'bad_transition' then raise exception 'expected bad_transition, got %', caught; end if;
+  caught := null;
+  begin perform set_order_status((select id from restaurants where slug = 'orders-fn-2'), oid, 'in_progress', null);
+  exception when others then get stacked diagnostics caught = message_text; end;
+  if caught is distinct from 'order_not_found' then raise exception 'cross-tenant status change: %', caught; end if;
+end $$;
+
+-- service calls: one open call per table and kind; closed ones do not block the next
+do $$
+declare rid uuid; dup boolean := false;
+begin
+  insert into restaurants (slug, name) values ('calls-1', 'Calls') returning id into rid;
+  insert into service_calls (restaurant_id, table_number, kind) values (rid, 1, 'waiter');
+  begin insert into service_calls (restaurant_id, table_number, kind) values (rid, 1, 'waiter');
+  exception when unique_violation then dup := true; end;
+  if not dup then raise exception 'two open calls for one table'; end if;
+  update service_calls set status = 'handled' where restaurant_id = rid;
+  insert into service_calls (restaurant_id, table_number, kind) values (rid, 1, 'waiter');
+end $$;
+
+-- printing: accepting an order queues one job per enabled printer, once
+do $$
+declare rid uuid; oid uuid;
+begin
+  insert into restaurants (slug, name) values ('print-1', 'Print') returning id into rid;
+  insert into print_targets (restaurant_id, kind, token_hash) values (rid, 'star', 'h1');
+  insert into print_targets (restaurant_id, kind, token_hash, enabled) values (rid, 'star', 'h2', false);
+  insert into orders (restaurant_id, status, subtotal, currency, source, idempotency_key)
+    values (rid, 'new', 1, 'ILS', 'table', 'print-k') returning id into oid;
+  if exists (select 1 from print_jobs where order_id = oid) then raise exception 'printed before acceptance'; end if;
+  update orders set status = 'in_progress' where id = oid;
+  update orders set status = 'completed', completed_at = now() where id = oid;
+  update orders set status = 'in_progress', completed_at = null where id = oid;
+  if (select count(*) from print_jobs where order_id = oid) <> 1 then raise exception 'expected one print job'; end if;
+end $$;
+
+-- retention: personal details go after 30 days; after 90 the order becomes a daily summary
+do $$
+declare rid uuid; old_id uuid; mid_id uuid; new_id uuid;
+begin
+  insert into restaurants (slug, name) values ('keep-1', 'Retention') returning id into rid;
+  insert into orders (restaurant_id, status, subtotal, total, currency, source, idempotency_key,
+      guest_label, customer_phone, device_id, created_at, completed_at)
+    values (rid, 'completed', 30, 30, 'ILS', 'named', 'k-old', 'Dana', '050', 'd', now() - interval '100 days', now())
+    returning id into old_id;
+  insert into order_lines (order_id, quantity, unit_price, line_total, name_snapshot)
+    values (old_id, 2, 10, 20, 'Hummus'), (old_id, 1, 10, 10, 'Hummus');
+  insert into orders (restaurant_id, status, subtotal, total, currency, source, idempotency_key,
+      guest_label, device_id, created_at)
+    values (rid, 'new', 5, 5, 'ILS', 'named', 'k-mid', 'Noa', 'd', now() - interval '40 days')
+    returning id into mid_id;
+  insert into orders (restaurant_id, status, subtotal, total, currency, source, idempotency_key, guest_label)
+    values (rid, 'new', 5, 5, 'ILS', 'named', 'k-new', 'Gil') returning id into new_id;
+
+  perform purge_old_order_data();
+  perform purge_old_order_data();  -- a second run must not count anything twice
+
+  if exists (select 1 from orders where id = old_id) then raise exception 'old order kept'; end if;
+  if (select guest_label is not null or device_id is not null from orders where id = mid_id) then
+    raise exception 'personal details kept after 30 days'; end if;
+  if (select guest_label from orders where id = new_id) is distinct from 'Gil' then
+    raise exception 'recent order touched'; end if;
+  if (select (orders_count, cancelled_count, revenue) from order_daily_stats where restaurant_id = rid)
+      is distinct from (1, 0, 30::numeric) then raise exception 'daily summary wrong'; end if;
+  if (select (quantity, revenue) from order_daily_items where restaurant_id = rid)
+      is distinct from (3, 30::numeric) then raise exception 'dish summary wrong'; end if;
+end $$;
+
+-- Table visits: a table's orders share one open visit; closing it starts the next.
+do $$
+declare rid uuid := gen_random_uuid(); s1 uuid; s2 uuid; s3 uuid;
+begin
+  insert into restaurants (id, slug, name) values (rid, 'floor-test', 'Floor');
+  insert into orders (restaurant_id, display_number, source, table_number, subtotal, total, currency, idempotency_key)
+    values (rid, 1, 'waiter', 4, 10, 10, 'ILS', gen_random_uuid())
+    returning table_session_id into s1;
+  insert into orders (restaurant_id, display_number, source, table_number, subtotal, total, currency, idempotency_key)
+    values (rid, 2, 'waiter', 4, 10, 10, 'ILS', gen_random_uuid())
+    returning table_session_id into s2;
+  if s1 is null or s1 <> s2 then raise exception 'orders of one table must share a visit'; end if;
+  update table_sessions set closed_at = now() where id = s1;
+  insert into orders (restaurant_id, display_number, source, table_number, subtotal, total, currency, idempotency_key)
+    values (rid, 3, 'waiter', 4, 10, 10, 'ILS', gen_random_uuid())
+    returning table_session_id into s3;
+  if s3 is null or s3 = s1 then raise exception 'a closed visit must not be reused'; end if;
+  delete from restaurants where id = rid;
+end $$;

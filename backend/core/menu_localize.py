@@ -132,6 +132,7 @@ def slim_menu_payload(payload: MenuPayload, locale: str) -> MenuPayload:
             else None
         ),
         served_now=payload.served_now,
+        ordering=payload.ordering,
     )
 
 

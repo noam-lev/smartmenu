@@ -11,12 +11,21 @@ import OwnerMenuButton from "../../components/diner/OwnerMenuButton";
 import ItemBottomSheet from "../../components/ItemBottomSheet";
 import MenuItemCard from "../../components/MenuItemCard";
 import MenuSwitcher from "../../components/diner/MenuSwitcher";
+import CallStaffBar from "../../components/diner/CallStaffBar";
+import OrderCheckout from "../../components/diner/OrderCheckout";
+import StaffCheckout from "../../components/diner/StaffCheckout";
+import { useStaffMode } from "@/hooks/useStaffMode";
+import { fill, ordersMessages } from "@/lib/ordersI18n";
+import { staffQuery, waiterPath } from "@/lib/staffMode";
+import { addedTax } from "../../lib/tax";
+import OrderStatusBanner from "../../components/diner/OrderStatusBanner";
 import SocialLinksFooter from "../../components/SocialLinksFooter";
 import { parseSocialLinksForDisplay } from "../../lib/socialLinks";
 import { useAuthUser } from "../../hooks/useAuthUser";
 import { useTenantLocale } from "../../context/TenantLocaleContext";
 import { useMenuData } from "../../hooks/useMenuData";
 import { useOwnerDrawerQueryParam } from "../../hooks/useOwnerDrawerQueryParam";
+import { useStaffMember } from "../../hooks/useStaffMember";
 import { useOwnerRestaurants } from "../../hooks/useOwnerRestaurants";
 import { mergeRestaurantSettingsIntoPayload } from "../../lib/mergeRestaurantSettings";
 import { tenantHref } from "../../lib/tenantLocale";
@@ -30,9 +39,12 @@ import { getClientOrigin } from "@/lib/siteUrl";
 import {
   getLocalizedText,
   getUiMessage,
+  getUiTemplate,
   isRtlLocale,
 } from "../../utils/i18n";
 import { menuPath } from "@/lib/menuPath";
+import { dinerChannel, parseTableNumber, tableQuery } from "@/lib/ordering";
+import { rememberOrder, rememberedOrders, type PlacedOrder, forgetOrder } from "@/lib/ordersApi";
 
 type DinerPageProps = {
   restaurantSlug?: string;
@@ -86,6 +98,7 @@ export function TenantDinerPage({
   const [activeUpsellRule, setActiveUpsellRule] = useState<UpsellRule | null>(null);
   const [isCartSheetOpen, setIsCartSheetOpen] = useState(false);
   const [cartSheetSession, setCartSheetSession] = useState(0);
+  const [sentNumber, setSentNumber] = useState<number | null>(null);
   const [isOwnerDrawerOpen, setIsOwnerDrawerOpen] = useState(false);
   const [menuPayloadState, setMenuPayloadState] = useState(menuPayload);
 
@@ -96,15 +109,38 @@ export function TenantDinerPage({
   const { userId } = useAuthUser(initialUserId);
   const { restaurants, isLoading: isOwnerLoading } = useOwnerRestaurants(userId, restaurantSlug);
   const hasRestaurants = restaurants.length > 0;
-  useOwnerDrawerQueryParam(setIsOwnerDrawerOpen, Boolean(userId && hasRestaurants));
+  const member = useStaffMember(restaurantSlug, hasRestaurants ? null : userId ?? null);
+  useOwnerDrawerQueryParam(setIsOwnerDrawerOpen, Boolean(userId && (hasRestaurants || member)));
   const hasMounted = useSyncExternalStore(
     () => () => {},
     () => true,
     () => false,
   );
 
+  const tableNumber = useSyncExternalStore(
+    () => () => {},
+    () => parseTableNumber(window.location.search),
+    () => null,
+  );
+  // Waiter mode: ordering is open to staff even where diners only read the menu.
+  const staff = useStaffMode(restaurantSlug, userId ?? null);
+  const staffT = ordersMessages(locale);
+  // Null = view-only menu: no add buttons and no cart.
+  const orderChannel = staff.requested ? null : dinerChannel(menuPayload?.ordering, tableNumber);
+  const canOrder = staff.context !== null || orderChannel !== null;
+
+  // The orders being followed; undefined = not read from this phone's storage yet.
+  const [placedTokens, setPlacedTokens] = useState<string[] | undefined>(undefined);
+  const trackedOrders = placedTokens ?? (hasMounted ? rememberedOrders(restaurantSlug) : []);
+  const dismissOrder = useCallback(
+    (token: string) => setPlacedTokens(forgetOrder(restaurantSlug, token)),
+    [restaurantSlug],
+  );
+
   // One cart per menu: a diner who moves to another menu keeps each cart apart.
-  const cartScope = menuPayload ? cartKey(restaurantSlug, menuPayload.menu.id) : restaurantSlug;
+  const dinerScope = menuPayload ? cartKey(restaurantSlug, menuPayload.menu.id) : restaurantSlug;
+  // A waiter's draft never mixes with a diner cart on the same device.
+  const cartScope = staff.requested ? `staff:${dinerScope}` : dinerScope;
   const { addOrMergeLine, addSelection, cartBucket, setLineQuantity, removeLine, clearCart, syncCartLifecycle } =
     useCartStore(
       useShallow((state) => ({
@@ -142,13 +178,13 @@ export function TenantDinerPage({
     () => parseSocialLinksForDisplay(menuPayload?.restaurant.settings),
     [menuPayload?.restaurant.settings],
   );
-  const hasSocialFooter = socialLinks.length > 0;
+  const hasSocialFooter = socialLinks.length > 0 && !staff.requested;
   const mainBottomPaddingClass =
-    hasSocialFooter && totalItems > 0
+    hasSocialFooter && canOrder && totalItems > 0
       ? "pb-40"
       : hasSocialFooter
         ? "pb-20"
-        : totalItems > 0
+        : canOrder && totalItems > 0
           ? "pb-24"
           : "pb-4";
   const cartBottomClass = hasSocialFooter
@@ -189,6 +225,7 @@ export function TenantDinerPage({
 
   const upsellRule = isUpsellStep ? activeUpsellRule ?? undefined : undefined;
   const currency = menuPayload?.restaurant?.currency || "USD";
+  const tax = addedTax(totalPrice, menuPayload?.restaurant.settings?.tax, currency, getUiMessage("taxLabel", locale));
   const restaurantName = menuPayload
     ? getLocalizedText(menuPayload.restaurant, "name", locale)
     : "";
@@ -302,6 +339,7 @@ export function TenantDinerPage({
           translations: activeUpsellRule.offer_item_snapshot.translations,
           displayUnitPrice:
             activeUpsellRule.discount_price ?? activeUpsellRule.offer_item_snapshot.price,
+          upsell: true,
         });
       }
     }
@@ -316,7 +354,7 @@ export function TenantDinerPage({
       return;
     }
 
-    const stickyNavOffset = 56;
+    const stickyNavOffset = staff.requested ? 104 : 56;
     const targetTop =
       sectionElement.getBoundingClientRect().top + window.scrollY - stickyNavOffset;
 
@@ -327,12 +365,20 @@ export function TenantDinerPage({
   };
 
   const openCartSheet = () => {
+    setSentNumber(null);
     setCartSheetSession((prev) => prev + 1);
     setIsCartSheetOpen(true);
   };
 
   const closeCartSheet = () => {
     setIsCartSheetOpen(false);
+  };
+
+  const handlePlaced = (order: PlacedOrder) => {
+    setPlacedTokens(rememberOrder(restaurantSlug, order.order_token));
+    clearCart(cartScope);
+    closeCartSheet();
+    window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
   const handleStartOver = () => {
@@ -372,8 +418,8 @@ export function TenantDinerPage({
     <div className="min-h-[100dvh] bg-zinc-50">
       <main className={`mx-auto max-w-md bg-white ${mainBottomPaddingClass}`}>
         <header className="border-b border-zinc-200">
-          <div className="h-44 w-full overflow-hidden bg-zinc-100">
-            {menuPayload.restaurant.banner_url ? (
+          <div className={`w-full overflow-hidden bg-zinc-100 ${staff.requested ? "hidden" : "h-44"}`}>
+            {menuPayload.restaurant.banner_url && !staff.requested ? (
               <img
                 src={menuPayload.restaurant.banner_url}
                 alt={`${restaurantName} banner`}
@@ -392,9 +438,9 @@ export function TenantDinerPage({
                 supportedLocales={supportedLocales}
                 onLocaleChange={setLocale}
               />
-              {hasMounted ? (
+              {hasMounted && (!staff.requested || hasRestaurants || member) ? (
                 userId ? (
-                  hasRestaurants ? (
+                  hasRestaurants || member ? (
                     <OwnerMenuButton
                       locale={locale}
                       onClick={() => setIsOwnerDrawerOpen(true)}
@@ -435,10 +481,38 @@ export function TenantDinerPage({
             scheduled={menuPayload.scheduled_menu ?? null}
             parallel={menuPayload.parallel_menus ?? []}
             servedNow={menuPayload.served_now !== false}
+            query={staff.requested ? staffQuery(tableNumber) : tableQuery(tableNumber)}
           />
         </header>
 
+        {!staff.requested && tableNumber && menuPayload.ordering?.waiter_call ? (
+          <CallStaffBar slug={restaurantSlug} tableNumber={tableNumber} locale={locale} />
+        ) : null}
+
+        {(staff.requested ? [] : trackedOrders).map((token) => (
+          <OrderStatusBanner key={token} token={token} locale={locale} onClose={dismissOrder} />
+        ))}
+
         <nav className="sticky top-0 z-20 border-b border-zinc-200 bg-white/95 px-3 py-2 backdrop-blur">
+          {staff.requested ? (
+            <div className="mb-2 flex items-center justify-between gap-2 rounded-xl bg-amber-100 px-3 py-2 text-sm text-amber-900">
+              <span className="font-bold">
+                {!hasMounted || (!staff.context && !staff.refused && userId)
+                  ? staffT.staffMode
+                  : staff.context
+                    ? `${staffT.staffMode}${tableNumber ? ` · ${fill(staffT.table, tableNumber)}` : ""}`
+                    : staffT.staffModeSignIn}
+              </span>
+              <a href={tenantHref(waiterPath(restaurantSlug, tableNumber), locale)} className="shrink-0 font-semibold underline">
+                {staffT.waiterBack}
+              </a>
+            </div>
+          ) : null}
+          {staff.requested && sentNumber ? (
+            <p role="status" className="mb-2 rounded-xl bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-800">
+              {fill(staffT.sentNumber, sentNumber)}
+            </p>
+          ) : null}
           <div className="flex gap-2 overflow-x-auto pb-1">
             {categories.map((category) => {
               const isActive = activeCategoryId === category.id;
@@ -508,17 +582,19 @@ export function TenantDinerPage({
         }}
         onClose={closeSheet}
         onQuantityChange={setQuantity}
+        canOrder={canOrder}
         onPrimaryAdd={handlePrimaryAdd}
         onUpsellDecision={handleUpsellDecision}
       />
 
       <CartSummarySheet
         key={`cart-sheet-${cartSheetSession}`}
-        isOpen={isCartSheetOpen}
+        isOpen={canOrder && isCartSheetOpen}
         locale={locale}
         currency={currency}
         items={cartItems}
         subtotal={totalPrice}
+        tax={tax}
         labels={{
           yourOrder: getUiMessage("yourOrder", locale),
           close: getUiMessage("close", locale),
@@ -527,7 +603,38 @@ export function TenantDinerPage({
           remove: getUiMessage("remove", locale),
           subtotal: getUiMessage("subtotal", locale),
           startOver: getUiMessage("startOver", locale),
+          total: getUiMessage("totalLabel", locale),
         }}
+        footer={
+          staff.context ? (
+            <StaffCheckout
+              slug={restaurantSlug}
+              lines={cartLines}
+              currency={currency}
+              locale={locale}
+              total={tax?.total ?? totalPrice}
+              initialTable={tableNumber}
+              tables={staff.context.tables ? { count: staff.context.table_count } : null}
+              onSent={(number) => {
+                clearCart(cartScope);
+                closeCartSheet();
+                setSentNumber(number);
+              }}
+            />
+          ) : orderChannel ? (
+            <OrderCheckout
+              slug={restaurantSlug}
+              menuId={menuPayload.menu.id}
+              channel={orderChannel}
+              tableNumber={tableNumber}
+              lines={cartLines}
+              currency={currency}
+              locale={locale}
+              total={tax?.total ?? totalPrice}
+              onPlaced={handlePlaced}
+            />
+          ) : null
+        }
         onClose={closeCartSheet}
         onStartOver={handleStartOver}
         onIncrease={(lineId) => {
@@ -549,30 +656,33 @@ export function TenantDinerPage({
 
       {hasSocialFooter ? <SocialLinksFooter locale={locale} links={socialLinks} /> : null}
 
-      {hasMounted && totalItems > 0 ? (
+      {hasMounted && canOrder && totalItems > 0 ? (
         <button
           type="button"
           onClick={openCartSheet}
           className={`fixed left-1/2 z-50 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 rounded-2xl bg-zinc-900 px-4 py-3 text-start text-white shadow-lg active:scale-[0.995] ${cartBottomClass}`}
         >
-          <p className="text-xs font-medium text-zinc-300">
-            {getUiMessage("softOrdering", locale)}
-          </p>
+          {orderChannel === "table" && tableNumber ? (
+            <p className="text-xs font-medium text-zinc-300">
+              {getUiTemplate("tableLabel", locale, { n: String(tableNumber) })}
+            </p>
+          ) : null}
           <p className="text-sm font-semibold">
             {getUiMessage("viewOrder", locale)} ({totalItems}{" "}
             {totalItems === 1
               ? getUiMessage("itemSingular", locale)
               : getUiMessage("itemPlural", locale)}) -{" "}
-            {formatCurrency(totalPrice, currency, locale)}
+            {formatCurrency(tax?.total ?? totalPrice, currency, locale)}
           </p>
         </button>
       ) : null}
 
-      {hasRestaurants ? (
+      {hasRestaurants || member ? (
         <OwnerDrawer
           locale={locale}
           open={isOwnerDrawerOpen}
           onClose={() => setIsOwnerDrawerOpen(false)}
+          staff={!hasRestaurants && member ? { canOrder: member.can_order } : undefined}
           restaurants={restaurants}
           currentSlug={restaurantSlug}
           menuPayload={menuPayloadState ?? menuPayload}

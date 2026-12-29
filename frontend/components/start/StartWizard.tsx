@@ -35,6 +35,8 @@ import {
 } from "../../lib/onboardingApi";
 import { LOCALE_CODES, localeNativeName } from "../../lib/locales";
 import type { Locale } from "../../types/menu";
+import OrderingStyleQuestion from "./OrderingStyleQuestion";
+import { applyChoice, recallChoice, rememberChoice, type OrderingChoice } from "../../lib/orderingStyles";
 import { CURRENCY_CODES, currencyLabel, currencySymbol, suggestCurrency } from "../../lib/currencies";
 import DraftMenuEditor from "../DraftMenuEditor";
 import AuthPanel, { type AuthIntent } from "./AuthPanel";
@@ -94,6 +96,8 @@ export default function StartWizard({ draftId, initialIntent = "signup" }: { dra
   const [terms, setTerms] = useState(false);
   const [termsShake, setTermsShake] = useState(0);
   const [termsMissing, setTermsMissing] = useState(false);
+  const [ordering, setOrdering] = useState<OrderingChoice | null>(null);
+  const [orderingResult, setOrderingResult] = useState<"on" | "failed" | null>(null);
   // photos
   const [files, setFiles] = useState<File[]>([]);
 
@@ -126,6 +130,7 @@ export default function StartWizard({ draftId, initialIntent = "signup" }: { dra
     setSlugOverride(d.slug);
     setLocaleChoice(d.default_locale);
     setCurrencyChoice(d.currency);
+    setOrdering(recallChoice(d.id));
   }, []);
 
   // Load status (and the draft when resuming) once signed in.
@@ -187,11 +192,13 @@ export default function StartWizard({ draftId, initialIntent = "signup" }: { dra
   const submitDetails = () =>
     guarded(async () => {
       if (draft) {
+        rememberChoice(draft.id, ordering);
         applyDraft(await patchDraft(draft.id, { restaurant_name: name, slug, default_locale: locale, currency }));
         setView(1);
         return;
       }
       const d = await createDraft({ restaurant_name: name, slug, default_locale: locale, currency, accept_terms: terms, ui_lang: lang });
+      rememberChoice(d.id, ordering);
       applyDraft(d);
       window.history.replaceState(null, "", `/start/${d.id}`);
     });
@@ -300,7 +307,12 @@ export default function StartWizard({ draftId, initialIntent = "signup" }: { dra
       const unchecked = clean.categories.flatMap((c) => c.items).filter((i) => i.flags?.length || !i.base_price).length;
       if (unchecked && !window.confirm(t.publishUnchecked(unchecked))) return;
       await patchDraft(draft.id, { parsed_menu: clean });
-      setPublished(await publishDraft(draft.id));
+      const result = await publishDraft(draft.id);
+      setPublished(result);
+      // The menu is live either way; a failure here is fixed in the orders settings.
+      applyChoice(draft.id, result.restaurant_slug)
+        .then((on) => setOrderingResult(on ? "on" : null))
+        .catch(() => setOrderingResult("failed"));
     });
 
   // Where "back" goes from this step: always rendered at the top of the card.
@@ -439,6 +451,7 @@ export default function StartWizard({ draftId, initialIntent = "signup" }: { dra
               </label>
             </div>
             <p className="-mt-2 text-xs text-[#795548]">{t.menuLanguageHelp}</p>
+            {!addMode && <OrderingStyleQuestion value={ordering} onChange={setOrdering} lang={lang} />}
             {!draft && (
               <div>
                 <label
@@ -491,7 +504,7 @@ export default function StartWizard({ draftId, initialIntent = "signup" }: { dra
                 </ul>
               </div>
             )}
-            {status && <p className="text-xs text-[#795548]">{t.scansLeft(Math.max(status.parse_limit - status.parses_used, 0), status.parse_limit_period)}</p>}
+            {status && <p className="text-xs text-[#795548]">{t.scansLeft(Math.max(status.parse_limit - status.parses_used, 0), status.parse_limit, status.parse_limit_period)}</p>}
             {hasMenu && (
               <button type="button" onClick={() => setView(3)} className={`${secondary} w-full`}>{t.backToMenu} {forwardArrow}</button>
             )}
@@ -506,13 +519,14 @@ export default function StartWizard({ draftId, initialIntent = "signup" }: { dra
 
         {step === 2 && (
           <div className="space-y-4">
-            {parsing || draft?.status === "uploaded" ? (
-              <ChefLoader messages={t.scanMessages} pages={draft?.image_urls.length} startedAt={draft?.parse_started_at} />
+            {/* "uploaded" means a scan is only about to start, or was refused: no loader once idle. */}
+            {parsing || (busy && draft?.status === "uploaded") ? (
+              <ChefLoader slowMessage={t.scanSlow} messages={t.scanMessages} pages={draft?.image_urls.length} startedAt={draft?.parse_started_at} />
             ) : (
               <>
                 <h1 className="text-lg font-semibold text-espresso">{t.scanTitle}</h1>
                 <p className="text-sm text-terracotta">
-                  {draft?.error === "parse_timeout" ? t.scanTimeout : draft?.error === "parse_empty" ? t.scanEmpty : t.scanFailed}
+                  {draft?.status === "uploaded" ? (error ? null : t.scanNotStarted) : draft?.error === "parse_timeout" ? t.scanTimeout : draft?.error === "parse_empty" ? t.scanEmpty : t.scanFailed}
                 </p>
                 <div className="flex flex-wrap justify-between gap-3">
                   <button type="button" onClick={() => void manualMenu()} disabled={busy} className={secondary}>{t.typeManuallyShort}</button>
@@ -608,7 +622,7 @@ export default function StartWizard({ draftId, initialIntent = "signup" }: { dra
 
         {draft && step <= 3 && draft.status !== "published" && (
           <div className="mt-5 border-t border-ticket-rule pt-3">
-            <DeleteDraft t={t} label={t.deleteDraft} disabled={busy} onDelete={() => removeDraft(draft.id, addMode ? `/${draft.slug}/admin/menus` : "/start")} />
+            <DeleteDraft t={t} label={t.deleteDraft} disabled={busy} onDelete={() => removeDraft(draft.id, addMode ? `/restaurants/${draft.slug}/admin/menus` : "/start")} />
           </div>
         )}
 
@@ -618,11 +632,17 @@ export default function StartWizard({ draftId, initialIntent = "signup" }: { dra
             {published ? (
               <>
                 <p dir="ltr" className="text-sm text-warm-brown">tafrito.com{published.menu_path}</p>
+                {orderingResult && (
+                  <p role="status" className="text-sm text-warm-brown">
+                    {orderingResult === "on" ? t.orderingOn : t.orderingFailed}{" "}
+                    <Link href={`/restaurants/${published.restaurant_slug}/admin/orders`} className="font-semibold underline">{t.orderingOpen}</Link>
+                  </p>
+                )}
                 <div className="flex flex-wrap justify-center gap-3">
                   <Link href={published.menu_path} className={primary}>{t.viewMenu}</Link>
-                  <Link href={`/${published.restaurant_slug}/admin/qr-codes`} className={secondary}>{t.printQr}</Link>
+                  <Link href={`/restaurants/${published.restaurant_slug}/admin/qr-codes`} className={secondary}>{t.printQr}</Link>
                   <Link href={published.admin_path} className={secondary}>{t.manage}</Link>
-                  {chosenPlan && <Link href={`/${published.restaurant_slug}/admin/billing`} className={secondary}>{billingMessages(lang).nav}</Link>}
+                  {chosenPlan && <Link href={`/restaurants/${published.restaurant_slug}/admin/billing`} className={secondary}>{billingMessages(lang).nav}</Link>}
                 </div>
               </>
             ) : (
