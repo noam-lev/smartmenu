@@ -6,7 +6,7 @@ import { useDialogs } from "@/context/DialogProvider";
 import PageTopBar from "@/components/PageTopBar";
 import { useTenantLocale } from "@/context/TenantLocaleContext";
 import { fill, ordersMessages } from "@/lib/ordersI18n";
-import { addStaff, fetchOrderingSettings, fetchTeam, removeStaff, resendStaffInvite, type StaffMember } from "@/lib/ownerOrdersApi";
+import { addStaff, fetchOrderingSettings, fetchTeam, OwnerApiError, removeStaff, resendStaffInvite, type StaffMember, type Team } from "@/lib/ownerOrdersApi";
 import { tenantHref } from "@/lib/tenantLocale";
 
 const card = "rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm";
@@ -16,7 +16,7 @@ export default function TeamPage({ restaurantSlug }: { restaurantSlug: string })
   const { locale, isRtl } = useTenantLocale();
   const t = ordersMessages(locale);
   const { confirm } = useDialogs();
-  const [team, setTeam] = useState<{ staff: StaffMember[]; owners: StaffMember[] } | null>(null);
+  const [team, setTeam] = useState<Team | null>(null);
   const [orderingOff, setOrderingOff] = useState(false);
   const [email, setEmail] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -47,7 +47,8 @@ export default function TeamPage({ restaurantSlug }: { restaurantSlug: string })
       await action();
       await load();
     } catch (e) {
-      setError((e as Error).message);
+      const code = e instanceof OwnerApiError ? e.code : undefined;
+      setError(code === "staff_limit" ? t.staffFull : code === "staff_plan" ? t.staffNoPlan : (e as Error).message);
     } finally {
       setBusy(false);
     }
@@ -61,6 +62,10 @@ export default function TeamPage({ restaurantSlug }: { restaurantSlug: string })
 
   const mailed = (sent: boolean, address: string) =>
     setNotice({ text: fill(sent ? t.inviteSent : t.inviteFailed, address), ok: sent });
+
+  const limit = team?.limit ?? null;
+  const noWaiters = limit === 0;
+  const full = limit !== null && limit > 0 && (team?.staff.length ?? 0) >= limit;
 
   const row = "flex min-h-[44px] items-center justify-between gap-2 text-sm";
 
@@ -96,23 +101,34 @@ export default function TeamPage({ restaurantSlug }: { restaurantSlug: string })
               </li>
             ))}
           </ul>
-          <form
-            className="mt-2 flex gap-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void run(async () => {
-                const added = await addStaff(restaurantSlug, email.trim());
-                mailed(added.invite_sent, added.email);
-                setEmail("");
-              });
-            }}
-          >
-            <input type="email" required dir="ltr" aria-label={t.staffEmail} placeholder={t.staffEmail} value={email} onChange={(e) => setEmail(e.target.value)}
-              className="min-w-0 flex-1 rounded-xl border border-zinc-200 px-3 py-2 text-base" />
-            <button type="submit" disabled={busy} className="rounded-xl bg-zinc-900 px-4 text-sm font-semibold text-white disabled:bg-zinc-300">
-              {t.staffAdd}
-            </button>
-          </form>
+          {noWaiters ? (
+            <p className="mt-2 text-sm text-zinc-700">
+              {t.staffNoPlan}{" "}
+              <a href={tenantHref(`${base}/admin/billing`, locale)} className="font-semibold underline">{t.staffUpgrade}</a>
+            </p>
+          ) : (
+            <form
+              className="mt-2 flex gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void run(async () => {
+                  const added = await addStaff(restaurantSlug, email.trim());
+                  mailed(added.invite_sent, added.email);
+                  setEmail("");
+                });
+              }}
+            >
+              <input type="email" required dir="ltr" aria-label={t.staffEmail} placeholder={t.staffEmail} value={email} onChange={(e) => setEmail(e.target.value)}
+                className="min-w-0 flex-1 rounded-xl border border-zinc-200 px-3 py-2 text-base" />
+              <button type="submit" disabled={busy || full} className="rounded-xl bg-zinc-900 px-4 text-sm font-semibold text-white disabled:bg-zinc-300">
+                {t.staffAdd}
+              </button>
+            </form>
+          )}
+          {limit !== null && limit > 0 ? (
+            <p className="mt-2 text-xs text-zinc-500">{fill(t.staffCount, String(team?.staff.length ?? 0)).replace("{{max}}", String(limit))}</p>
+          ) : null}
+          {full ? <p className="mt-1 text-sm text-amber-700">{t.staffFull}</p> : null}
           {notice ? (
             <p role="status" className={`mt-2 text-sm font-semibold ${notice.ok ? "text-emerald-700" : "text-amber-700"}`}>{notice.text}</p>
           ) : null}

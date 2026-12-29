@@ -4,16 +4,18 @@ import uuid
 
 import pytest
 
-from db.stores import platform_flags
+from db.stores import plan_limits, platform_flags
 from tests.conftest import OWNER_A, auth
 from tests.fakes import FakeSupabase
 
 WAITER = "waiter-1"
+BASE = "/api/owner/alpha"
 
 
 @pytest.fixture(autouse=True)
 def _setup(fake_db: FakeSupabase):
     platform_flags.reset_cache()
+    plan_limits.reset_cache()
     restaurant = next(r for r in fake_db.tables["restaurants"] if r["id"] == "rest-A")
     restaurant["settings"] = {"ordering": {"channels": {"waiter": True}, "table_count": 5}}
     fake_db.add("subscriptions", id="s", restaurant_id="rest-A", plan_tier="pro", status="active")
@@ -21,6 +23,7 @@ def _setup(fake_db: FakeSupabase):
     fake_db.add("restaurant_members", id="m-w", restaurant_id="rest-A", user_id=WAITER, role="staff")
     yield
     platform_flags.reset_cache()
+    plan_limits.reset_cache()
 
 
 def _order(**extra):
@@ -99,3 +102,22 @@ def test_a_waiter_is_emailed_on_add_and_can_be_emailed_again(client, fake_db, mo
     assert client.post(again, headers=auth(OWNER_A)).status_code in (404, 429)
     assert client.post(waiter_url, headers=auth(OWNER_A)).status_code == 404
     assert client.post(waiter_url, headers=auth(WAITER)).status_code == 403
+
+
+@pytest.mark.parametrize(("plan", "allowed"), [("starter", 0), ("free", 5), ("pro", 10), ("enterprise", 100)])
+def test_waiter_limit_follows_the_plan(client, fake_db: FakeSupabase, plan: str, allowed: int) -> None:
+    fake_db.tables["subscriptions"][0]["plan_tier"] = plan
+    for n in range(1, allowed):  # one waiter already exists
+        fake_db.add("restaurant_members", id=f"m-{n}", restaurant_id="rest-A", user_id=f"w-{n}", role="staff")
+    res = client.post(f"{BASE}/staff", json={"email": "one-more@example.com"}, headers=auth(OWNER_A))
+    assert res.status_code == 403
+    assert res.json()["detail"]["code"] == ("staff_limit" if allowed else "staff_plan")
+    listed = client.get(f"{BASE}/staff", headers=auth(OWNER_A)).json()
+    assert listed["limit"] == (None if plan == "enterprise" else allowed)
+
+
+def test_superadmin_can_change_the_waiter_limit(client, fake_db: FakeSupabase) -> None:
+    fake_db.add("platform_settings", key="plan_limits", value={"pro": {"max_waiters": 2}})
+    add = lambda email: client.post(f"{BASE}/staff", json={"email": email}, headers=auth(OWNER_A))  # noqa: E731
+    assert add("second@example.com").status_code == 201
+    assert add("third@example.com").json()["detail"]["code"] == "staff_limit"

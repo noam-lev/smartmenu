@@ -21,6 +21,7 @@ from api.dependencies import (
 )
 from api.routes.orders import OrderLineBody, _refuse, get_menu_reader, get_orders
 from core.config import get_settings
+from core.features import DEFAULT_PLAN_TIER, effective_limit
 from core.locales import FALLBACK_LOCALE
 from core.order_pricing import OrderError
 from core.ordering import Capabilities, ordering_capabilities
@@ -28,6 +29,7 @@ from db.stores.accounts import AccountStore
 from db.stores.admin import AdminStore, UserLookupError
 from db.stores.menu_read import MenuReadStore
 from db.stores.orders import OrderStore
+from db.stores.plan_limits import PlanLimitsStore
 from db.stores.platform_flags import PlatformFlagsStore
 from services.order_service import place_order
 from services.staff_email import app_origin, send_staff_invite
@@ -36,7 +38,6 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["owner"])
 
-MAX_STAFF = 20
 RESEND_AFTER_SECONDS = 60
 _last_invite: dict[tuple[str, str], float] = {}
 
@@ -54,6 +55,18 @@ async def _invite(store: OrderStore, slug: str, user_id: str, email: str, reques
         locale=str((restaurant.get("settings") or {}).get("default_locale") or FALLBACK_LOCALE),
         site=app_origin(settings, request.headers.get("origin")),
     )
+
+
+def get_plan_limits(client: Client = Depends(get_supabase_client)) -> PlanLimitsStore:
+    return PlanLimitsStore(client)
+
+
+async def _waiter_limit(access: RestaurantAccessContext, limits: PlanLimitsStore) -> int | None:
+    """How many waiters this restaurant may have; None for superadmins (exempt)."""
+    if access.get("role") == "superadmin":
+        return None
+    tier = str(access.get("plan_tier") or DEFAULT_PLAN_TIER)
+    return effective_limit(tier, "max_waiters", await limits.overrides())
 
 
 def get_admin(client: Client = Depends(get_supabase_client)) -> AdminStore:
@@ -150,9 +163,13 @@ async def create_staff_order(
 async def list_staff(
     access: RestaurantAccessContext = Depends(verify_restaurant_access),
     admin: AdminStore = Depends(get_admin),
+    limits: PlanLimitsStore = Depends(get_plan_limits),
 ) -> dict[str, Any]:
     members = await admin.list_members(access["restaurant_id"])
+    limit = await _waiter_limit(access, limits)
     return {
+        # Enterprise is unlimited as far as the owner is concerned (the spam cap is not shown).
+        "limit": None if access.get("plan_tier") == "enterprise" else limit,
         "staff": [m for m in members if m["role"] == "staff"],
         "owners": [m for m in members if m["role"] != "staff"],
     }
@@ -166,6 +183,7 @@ async def add_staff(
     access: RestaurantAccessContext = Depends(verify_restaurant_access),
     admin: AdminStore = Depends(get_admin),
     store: OrderStore = Depends(get_orders),
+    limits: PlanLimitsStore = Depends(get_plan_limits),
 ) -> dict[str, Any]:
     """Give an email access to the waiter screen.
 
@@ -174,8 +192,11 @@ async def add_staff(
     """
     restaurant_id = access["restaurant_id"]
     members = await admin.list_members(restaurant_id)
-    if sum(1 for m in members if m["role"] == "staff") >= MAX_STAFF:
-        raise _refuse("staff_limit", f"Up to {MAX_STAFF} waiters.", status.HTTP_403_FORBIDDEN)
+    limit = await _waiter_limit(access, limits)
+    if limit == 0:
+        raise _refuse("staff_plan", "Waiters are not included in this plan.", status.HTTP_403_FORBIDDEN)
+    if limit is not None and sum(1 for m in members if m["role"] == "staff") >= limit:
+        raise _refuse("staff_limit", f"Up to {limit} waiters on this plan.", status.HTTP_403_FORBIDDEN)
     email = str(body.email).lower()
     try:
         user_id = await admin.find_user_id_by_email(email) or await admin.create_user(email)
