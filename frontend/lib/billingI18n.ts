@@ -37,7 +37,7 @@ type Messages = {
   scheduled: string;
   pendingChange: string;
   changeFailed: string;
-  plan: Record<BillingPlan, { name: string; blurb: string }>;
+  plan: Record<BillingPlan, { name: string; features: string[] }>;
   state: Record<BillingState, string>;
 };
 
@@ -80,9 +80,35 @@ const en: Messages = {
   pendingChange: "Scheduled: {{plan}} ({{interval}}) starts on {{date}}.",
   changeFailed: "Could not change the plan. Please try again or use Manage subscription.",
   plan: {
-    starter: { name: "Starter", blurb: "One menu, 2 languages, AI menu scanning." },
-    pro: { name: "Classic", blurb: "Unlimited languages, AI translation and up to 10 menus." },
-    enterprise: { name: "Studio", blurb: "Highest limits for larger or multi-menu venues." },
+    starter: {
+      name: "Starter",
+      features: [
+        "Branded mobile menu",
+        "One menu in 2 languages",
+        "AI menu scanning",
+        "Upsell rules that raise the check",
+      ],
+    },
+    pro: {
+      name: "Classic",
+      features: [
+        "Everything in Starter",
+        "Ordering from the menu, kitchen orders screen and waiter call",
+        "Waiter interface, up to 10 waiters",
+        "Table map, bill and table closing",
+        "Up to 3 menus, switching by time of day",
+        "Unlimited languages with AI translation",
+      ],
+    },
+    enterprise: {
+      name: "Studio",
+      features: [
+        "Everything in Classic",
+        "Unlimited waiters",
+        "Up to 10 menus",
+        "More dishes, categories and menu scans",
+      ],
+    },
   },
   state: {
     unavailable: "Online payment is not available yet. Contact us to upgrade.",
@@ -134,9 +160,35 @@ const he: Messages = {
   pendingChange: "מתוכנן: {{plan}} ({{interval}}) יתחיל ב־{{date}}.",
   changeFailed: "לא הצלחנו לשנות מסלול. נסו שוב או השתמשו בניהול המנוי.",
   plan: {
-    starter: { name: "סטארטר", blurb: "תפריט אחד, 2 שפות, סריקת תפריט ב־AI." },
-    pro: { name: "קלאסיק", blurb: "שפות ללא הגבלה, תרגום ב־AI ועד 10 תפריטים." },
-    enterprise: { name: "סטודיו", blurb: "המגבלות הגבוהות ביותר למקומות גדולים או עם כמה תפריטים." },
+    starter: {
+      name: "סטארטר",
+      features: [
+        "תפריט נייד ממותג",
+        "תפריט אחד ב־2 שפות",
+        "סריקת תפריט ב־AI",
+        "חוקי Upsell להעלאת המכירות",
+      ],
+    },
+    pro: {
+      name: "קלאסיק",
+      features: [
+        "כל מה שיש בסטארטר",
+        "הזמנות מהתפריט, מסך הזמנות במטבח וקריאה למלצר",
+        "ממשק למלצרים, עד 10 מלצרים",
+        "מפת שולחנות, חשבון וסגירת שולחן",
+        "עד 3 תפריטים, עם החלפה לפי שעות היום",
+        "שפות ללא הגבלה עם תרגום ב־AI",
+      ],
+    },
+    enterprise: {
+      name: "סטודיו",
+      features: [
+        "כל מה שיש בקלאסיק",
+        "מלצרים ללא הגבלה",
+        "עד 10 תפריטים",
+        "יותר מנות, קטגוריות וסריקות תפריט",
+      ],
+    },
   },
   state: {
     unavailable: "תשלום אונליין עדיין לא זמין. צרו קשר כדי לשדרג.",

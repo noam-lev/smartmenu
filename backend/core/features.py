@@ -67,7 +67,7 @@ STALE_PARSE_MINUTES: Final[int] = 10
 PLAN_LIMITS: Final[dict[str, dict[str, int | None]]] = {
     "free": {"max_scans": 2, "max_scans_month": 2, "max_items": 150, "max_categories": 25, "max_menus": 1, "max_translations": 200, "max_waiters": 5},
     "starter": {"max_scans": 5, "max_scans_month": 20, "max_items": 300, "max_categories": 40, "max_menus": 1, "max_translations": 200, "max_waiters": 0},
-    "pro": {"max_scans": 10, "max_scans_month": 40, "max_items": 1000, "max_categories": 80, "max_menus": 10, "max_translations": 500, "max_waiters": 10},
+    "pro": {"max_scans": 10, "max_scans_month": 40, "max_items": 1000, "max_categories": 80, "max_menus": 3, "max_translations": 500, "max_waiters": 10},
     "enterprise": {"max_scans": 20, "max_scans_month": 100, "max_items": 3000, "max_categories": 200, "max_menus": 10, "max_translations": 2000, "max_waiters": 100},
 }
 
