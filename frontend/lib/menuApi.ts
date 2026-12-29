@@ -5,6 +5,8 @@ import type {
   MenuCategory,
   MenuInfo,
   MenuItem,
+  MenuItemPatch,
+  SizeInput,
   SlimMenuPayload,
 } from "../types/menu";
 import {
@@ -184,7 +186,7 @@ export async function updateMenuItem(
       | "image_url"
       | "metadata"
     >
-  >,
+  > & { sizes?: SizeInput[] },
 ): Promise<void> {
   const body: Record<string, unknown> = {};
 
@@ -199,6 +201,9 @@ export async function updateMenuItem(
   }
   if (data.translations !== undefined) {
     body.translations = data.translations;
+  }
+  if (data.sizes !== undefined) {
+    body.sizes = data.sizes;
   }
   if (data.is_available !== undefined) {
     body.is_available = data.is_available;
@@ -227,6 +232,7 @@ export async function updateMenuItem(
 export type AutoTranslateMenuItemResult = {
   name: string;
   description: string;
+  sizes?: string[];
 };
 
 export async function autoTranslateMenuItem(
@@ -235,6 +241,7 @@ export async function autoTranslateMenuItem(
     name: string;
     description: string;
     target_locale: Locale;
+    sizes?: string[];
   },
 ): Promise<AutoTranslateMenuItemResult> {
   const response = await fetch(
@@ -256,7 +263,7 @@ export async function autoTranslateMenuItem(
 
 export type TranslateMissingResult = {
   categories: Array<{ id: string; name: string }>;
-  items: Array<{ id: string; name: string; description: string }>;
+  items: Array<{ id: string; name: string; description: string; sizes?: string[] }>;
 };
 
 /** Translate texts that have no translation yet (Pro and up, daily cap). Nothing is saved by this call. */
@@ -265,7 +272,7 @@ export async function translateMissingTexts(
   payload: {
     target_locale: Locale;
     categories: Array<{ id: string; name: string }>;
-    items: Array<{ id: string; name: string; description: string }>;
+    items: Array<{ id: string; name: string; description: string; sizes?: string[] }>;
   },
 ): Promise<TranslateMissingResult> {
   const response = await fetch(
@@ -505,7 +512,7 @@ export async function fetchOwnerRestaurants(
 export async function createMenuItem(
   restaurantSlug: string,
   categoryId: string,
-  data: Partial<MenuItem>,
+  data: MenuItemPatch,
 ): Promise<MenuItem> {
   const name = typeof data.name === "string" ? data.name.trim() : "";
   if (!name) {
@@ -540,6 +547,9 @@ export async function createMenuItem(
   }
   if (data.translations && Object.keys(data.translations).length > 0) {
     body.translations = data.translations;
+  }
+  if (data.sizes?.length) {
+    body.sizes = data.sizes;
   }
 
   const response = await fetch(

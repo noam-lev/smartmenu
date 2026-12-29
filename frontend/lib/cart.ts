@@ -12,6 +12,8 @@ export type CartLine = {
   lineId: string;
   menuItemId: string;
   variantId: string;
+  /** Set only for a dish with sizes. */
+  variantName?: string;
   quantity: number;
   selections: SelectedModifier[];
   configKey: string;

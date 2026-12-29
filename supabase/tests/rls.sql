@@ -710,6 +710,38 @@ begin
   if (select count(*) from print_jobs where order_id = oid) <> 1 then raise exception 'expected one print job'; end if;
 end $$;
 
+-- retention: personal details go after 30 days; after 90 the order becomes a daily summary
+do $$
+declare rid uuid; old_id uuid; mid_id uuid; new_id uuid;
+begin
+  insert into restaurants (slug, name) values ('keep-1', 'Retention') returning id into rid;
+  insert into orders (restaurant_id, status, subtotal, total, currency, source, idempotency_key,
+      guest_label, customer_phone, device_id, created_at, completed_at)
+    values (rid, 'completed', 30, 30, 'ILS', 'named', 'k-old', 'Dana', '050', 'd', now() - interval '100 days', now())
+    returning id into old_id;
+  insert into order_lines (order_id, quantity, unit_price, line_total, name_snapshot)
+    values (old_id, 2, 10, 20, 'Hummus'), (old_id, 1, 10, 10, 'Hummus');
+  insert into orders (restaurant_id, status, subtotal, total, currency, source, idempotency_key,
+      guest_label, device_id, created_at)
+    values (rid, 'new', 5, 5, 'ILS', 'named', 'k-mid', 'Noa', 'd', now() - interval '40 days')
+    returning id into mid_id;
+  insert into orders (restaurant_id, status, subtotal, total, currency, source, idempotency_key, guest_label)
+    values (rid, 'new', 5, 5, 'ILS', 'named', 'k-new', 'Gil') returning id into new_id;
+
+  perform purge_old_order_data();
+  perform purge_old_order_data();  -- a second run must not count anything twice
+
+  if exists (select 1 from orders where id = old_id) then raise exception 'old order kept'; end if;
+  if (select guest_label is not null or device_id is not null from orders where id = mid_id) then
+    raise exception 'personal details kept after 30 days'; end if;
+  if (select guest_label from orders where id = new_id) is distinct from 'Gil' then
+    raise exception 'recent order touched'; end if;
+  if (select (orders_count, cancelled_count, revenue) from order_daily_stats where restaurant_id = rid)
+      is distinct from (1, 0, 30::numeric) then raise exception 'daily summary wrong'; end if;
+  if (select (quantity, revenue) from order_daily_items where restaurant_id = rid)
+      is distinct from (3, 30::numeric) then raise exception 'dish summary wrong'; end if;
+end $$;
+
 -- Table visits: a table's orders share one open visit; closing it starts the next.
 do $$
 declare rid uuid := gen_random_uuid(); s1 uuid; s2 uuid; s3 uuid;
@@ -749,5 +781,41 @@ begin
   if (select header_color from categories where id = a) is not null then
     raise exception 'reset to no color was overwritten';
   end if;
+  delete from restaurants where id = rid;
+end $$;
+
+-- Dish sizes: creation from a draft, owner replace (ids kept, names swappable), tenant check.
+do $$
+declare rid uuid; mid uuid; iid uuid; small_id uuid; large_id uuid;
+begin
+  insert into restaurants (name, slug) values ('Sizes', 'sizes-fn') returning id into rid;
+  insert into menus (restaurant_id, name, slug) values (rid, 'Main', 'main-menu') returning id into mid;
+  perform public._insert_menu_tree(rid, mid, '{"categories":[{"name":"Bakery","items":[
+    {"name":"Bureka","base_price":10,"sizes":[
+      {"name":"Small","price":10,"translations":{"he":{"name":"קטן"}}},{"name":"Large","price":18}]},
+    {"name":"Cookie","base_price":5}]}]}');
+  select id into iid from menu_items where menu_id = mid and name = 'Bureka';
+  if (select count(*) from item_variants where menu_item_id = iid) <> 2 then raise exception 'sizes not inserted'; end if;
+  if (select count(*) from item_variants v join menu_items i on i.id = v.menu_item_id
+      where i.menu_id = mid and i.name = 'Cookie' and v.name = 'Regular') <> 1 then
+    raise exception 'single price must stay Regular';
+  end if;
+  select id into small_id from item_variants where menu_item_id = iid and name = 'Small';
+  select id into large_id from item_variants where menu_item_id = iid and name = 'Large';
+
+  if not public.set_item_variants(rid, iid, jsonb_build_array(
+      jsonb_build_object('id', small_id, 'name', 'Large', 'price', 9),
+      jsonb_build_object('id', large_id, 'name', 'Small', 'price', 20),
+      jsonb_build_object('name', 'Family', 'price', 40)), 0) then raise exception 'set_item_variants failed'; end if;
+  if (select name from item_variants where id = small_id) <> 'Large' then raise exception 'ids not kept on rename'; end if;
+  if (select base_price from menu_items where id = iid) <> 9 then raise exception 'base_price is not the cheapest'; end if;
+
+  if public.set_item_variants(gen_random_uuid(), iid, '[]', 1) then raise exception 'cross-tenant size change'; end if;
+
+  perform public.set_item_variants(rid, iid, '[]', 12);
+  if (select string_agg(name || ':' || price, ',') from item_variants where menu_item_id = iid) <> 'Regular:12' then
+    raise exception 'back to a single price failed';
+  end if;
+  if (select base_price from menu_items where id = iid) <> 12 then raise exception 'base_price after reset'; end if;
   delete from restaurants where id = rid;
 end $$;

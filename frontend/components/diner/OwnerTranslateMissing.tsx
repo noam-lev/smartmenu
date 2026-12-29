@@ -55,12 +55,33 @@ export default function OwnerTranslateMissing({
         await updateCategory(restaurantSlug, translated.id, { locale: target, name: translated.name });
       }
       for (const translated of result.items) {
-        const existing = itemsById.get(translated.id)?.translations ?? {};
+        const item = itemsById.get(translated.id);
+        const existing = item?.translations ?? {};
+        const sizeNames = translated.sizes;
+        // A dish listed only for its sizes keeps the name and description it already has.
+        const named = Boolean(existing[target]?.name?.trim());
         await updateMenuItem(restaurantSlug, translated.id, {
-          translations: {
-            ...existing,
-            [target]: { ...(existing[target] ?? {}), name: translated.name, description: translated.description },
-          },
+          ...(named
+            ? {}
+            : {
+                translations: {
+                  ...existing,
+                  [target]: { ...(existing[target] ?? {}), name: translated.name, description: translated.description },
+                },
+              }),
+          ...(item && sizeNames
+            ? {
+                sizes: item.variants.map((v, i) => ({
+                  id: v.id,
+                  name: v.name,
+                  price: v.price,
+                  translations: {
+                    ...(v.translations ?? {}),
+                    [target]: { name: v.translations?.[target]?.name?.trim() || sizeNames[i] },
+                  },
+                })),
+              }
+            : {}),
         });
       }
       setDoneCount(result.categories.length + result.items.length);

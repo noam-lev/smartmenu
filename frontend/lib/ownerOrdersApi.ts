@@ -128,8 +128,11 @@ export type StaffMember = { user_id: string; email: string | null };
 
 export type StaffContext = { can_order: boolean; table_count: number | null; tables: boolean; role: string };
 
+/** limit: null = no limit to show; 0 = the plan has no waiters. */
+export type Team = { staff: StaffMember[]; owners: StaffMember[]; limit: number | null };
+
 export const fetchTeam = (slug: string) =>
-  call<{ staff: StaffMember[]; owners: StaffMember[] }>(slug, "/staff");
+  call<Team>(slug, "/staff");
 
 export const addStaff = (slug: string, email: string) =>
   call<{ user_id: string; email: string; invite_sent: boolean }>(slug, "/staff", { method: "POST", body: JSON.stringify({ email }) });

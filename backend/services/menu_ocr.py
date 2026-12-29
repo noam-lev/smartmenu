@@ -23,6 +23,7 @@ from typing import Any, TypeVar
 from openai import AsyncOpenAI
 from pydantic import BaseModel, Field
 
+from models.schemas import MAX_ITEM_SIZES
 from services.ai_service import _LOCALE_LABELS
 
 # Under uvicorn's logger so that INFO lines reach the server log (the app sets up no other).
@@ -43,11 +44,17 @@ class EmptyScanError(RuntimeError):
     """The photos were read but no dishes came out of them."""
 
 
+class ScanSize(BaseModel):
+    name: str
+    price: float | None = None
+
+
 class ScanItem(BaseModel):
     original_name: str
     name: str
     description: str | None = None
     price: float | None = None
+    sizes: list[ScanSize] = Field(default_factory=list)
 
 
 class ScanCategory(BaseModel):
@@ -65,6 +72,7 @@ class RecheckItem(BaseModel):
     found: bool
     original_name: str | None = None
     price: float | None = None
+    sizes: list[ScanSize] = Field(default_factory=list)
 
 
 class Recheck(BaseModel):
@@ -83,7 +91,16 @@ _READ_PROMPT = (
     "- `price`: the number printed for the dish, without a currency symbol. If no price is printed "
     "or you cannot read it with certainty, return null. Never guess.\n"
     "- When one price is printed for a whole group of dishes, give it to each of them.\n"
-    "- When a dish has several prices (sizes), return one item per size with the size in both names.\n"
+    "- One dish offered in several sizes or portions at different prices (small/large, S/M/L, glass/bottle, "
+    "half/whole, 100g/200g) is ONE item with `sizes`, never one item per size. This holds however it is "
+    "printed: two prices on the dish's line, price columns under size headings, or separate lines that differ "
+    "only in the size word. Leave the size out of `name` and `original_name`, and set the item's `price` to null.\n"
+    "- Each entry of `sizes` has `name` (the size as the menu labels it, in {language}; if prices are printed "
+    "with no labels, name them Small, Large, or Small, Medium, Large by rising price, in {language}) and "
+    "`price`, from the smallest to the largest. A section's column headings apply to every dish under them; "
+    "a dish with only one price there has no `sizes`.\n"
+    "- A dish with a single price has an empty `sizes`. Paid extras and different fillings or flavours are "
+    "not sizes.\n"
     "- Set `has_unreadable_parts` to true when part of the page is too blurry, dark, cut off or "
     "covered to read.\n"
     "- Do not invent dishes. A page without dishes returns no categories."
@@ -93,7 +110,8 @@ _RECHECK_PROMPT = (
     "You are given one photographed menu page and a list of dishes to look up on it. For each id, "
     "look at the page carefully and report `found` (is this dish printed on the page), "
     "`original_name` (its name exactly as printed) and `price` (the number printed for it, or null "
-    "if there is none or you cannot read it with certainty). Never guess."
+    "if there is none or you cannot read it with certainty). For a dish printed in several sizes, "
+    "leave `price` null and list each size and its price in `sizes`. Never guess."
 )
 
 
@@ -166,6 +184,24 @@ def _price(value: float | None) -> float | None:
     return round(value, 2) if value is not None and value > 0 else None
 
 
+def _prices(item: ScanItem | RecheckItem) -> float | None | tuple[float | None, ...]:
+    """What two reads must agree on: the price, or the price of every size."""
+    if len(item.sizes) > 1:
+        return tuple(sorted((_price(s.price) for s in item.sizes), key=lambda p: p or 0))
+    return _price(item.sizes[0].price if item.sizes else item.price)
+
+
+def _with_prices(item: ScanItem, source: ScanItem | RecheckItem) -> ScanItem:
+    """`item` with the prices of `source`, keeping this read's size names when the count matches."""
+    if len(source.sizes) > 1:
+        sizes = sorted(source.sizes, key=lambda s: _price(s.price) or 0)
+        mine = sorted(item.sizes, key=lambda s: _price(s.price) or 0)
+        if len(mine) == len(sizes):
+            sizes = [ScanSize(name=m.name, price=s.price) for m, s in zip(mine, sizes, strict=True)]
+        return item.model_copy(update={"price": None, "sizes": sizes})
+    return item.model_copy(update={"price": _prices(source), "sizes": []})
+
+
 def _flat(page: ScanPage) -> list[_Item]:
     return [
         _Item(category=cat.name.strip(), data=item)
@@ -190,7 +226,7 @@ def _pair(first: list[_Item], second: list[_Item]) -> list[_Item]:
         for j, candidate in enumerate(second):
             if j in partner:
                 continue
-            score = (similarity(i, j), _price(candidate.data.price) == _price(first[i].data.price))
+            score = (similarity(i, j), _prices(candidate.data) == _prices(first[i].data))
             if score[0] >= ratio_needed and score > best_score:
                 best, best_score = j, score
         if best is not None:
@@ -214,13 +250,13 @@ def _pair(first: list[_Item], second: list[_Item]) -> list[_Item]:
         if item.other is not None:
             slot = i
             continue
-        price = _price(item.data.price)
+        price = _prices(item.data)
         for j, its_slot in slots.items():
             if (
                 j not in partner
                 and its_slot == slot
                 and price is not None
-                and _price(second[j].data.price) == price
+                and _prices(second[j].data) == price
                 and similarity(i, j) >= SAME_LINE_RATIO
             ):
                 partner[j] = i
@@ -254,7 +290,7 @@ def _disputes(item: _Item) -> set[str]:
     if item.other is None:
         return {"single_read"}
     found: set[str] = set()
-    if _price(item.data.price) != _price(item.other.price):
+    if _prices(item.data) != _prices(item.other):
         found.add("price_unclear")
     if _norm(item.data.original_name) != _norm(item.other.original_name):
         found.add("name_unclear")
@@ -266,21 +302,21 @@ def _settle(item: _Item, disputed: set[str], answer: RecheckItem | None) -> None
     if answer is None or not answer.found:
         item.flags.extend(sorted(disputed - set(item.flags)))
         return
-    price = _price(answer.price)
+    price = _prices(answer)
     if "single_read" in disputed:
-        if price != _price(item.data.price):
+        if price != _prices(item.data):
             item.flags.append("single_read")
         return
     assert item.other is not None
     if "name_unclear" in disputed:
         seen = _norm(answer.original_name)
         if seen == _norm(item.other.original_name):
-            item.data = item.other.model_copy(update={"price": item.data.price})
+            item.data = item.other.model_copy(update={"price": item.data.price, "sizes": item.data.sizes})
         elif seen != _norm(item.data.original_name) and "name_unclear" not in item.flags:
             item.flags.append("name_unclear")
     if "price_unclear" in disputed:
-        if price is not None and price in (_price(item.data.price), _price(item.other.price)):
-            item.data = item.data.model_copy(update={"price": price})
+        if price is not None and price in (_prices(item.data), _prices(item.other)):
+            item.data = _with_prices(item.data, answer)
         else:
             item.flags.append("price_unclear")
 
@@ -338,13 +374,20 @@ def _flag_oddities(categories: list[dict[str, Any]]) -> None:
             if price <= 0:
                 if "price_unclear" not in item["flags"]:
                     item["flags"].append("price_missing")
+            elif item.get("sizes") and any(s["price"] <= 0 for s in item["sizes"]):
+                if "price_unclear" not in item["flags"]:
+                    item["flags"].append("price_missing")
             elif median and not median / OUTLIER_FACTOR <= price <= median * OUTLIER_FACTOR:
                 item["flags"].append("price_outlier")
             by_name.setdefault(_norm(item["name"]), []).append(item)
     for items in by_name.values():
-        if len({i["base_price"] for i in items}) > 1:
+        if len({_listed_prices(i) for i in items}) > 1:
             for item in items:
                 item["flags"].append("duplicate")
+
+
+def _listed_prices(item: dict[str, Any]) -> tuple[float, ...]:
+    return tuple(s["price"] for s in item.get("sizes") or []) or (item["base_price"],)
 
 
 def _build_menu(pages: list[tuple[int, list[_Item]]]) -> list[dict[str, Any]]:
@@ -355,10 +398,21 @@ def _build_menu(pages: list[tuple[int, list[_Item]]]) -> list[dict[str, Any]]:
             category = categories.setdefault(
                 _norm(name), {"name": name, "translations": {}, "items": []}
             )
+            sizes = [
+                {"name": s.name.strip(), "price": _price(s.price) or 0, "translations": {}}
+                for s in found.data.sizes[:MAX_ITEM_SIZES]
+            ]
+            sizes.sort(key=lambda s: s["price"] or float("inf"))
+            if len(sizes) > 1:
+                price = min((s["price"] for s in sizes if s["price"]), default=0)
+            else:  # a single size is just the price
+                price = (sizes[0]["price"] if sizes else 0) or _price(found.data.price) or 0
+                sizes = []
             item = {
                 "name": found.data.name.strip() or found.data.original_name.strip(),
                 "description": (found.data.description or "").strip() or None,
-                "base_price": _price(found.data.price) or 0,
+                "base_price": price,
+                "sizes": sizes,
                 "translations": {},
                 "page": number,
                 "flags": list(found.flags),
@@ -367,7 +421,7 @@ def _build_menu(pages: list[tuple[int, list[_Item]]]) -> list[dict[str, Any]]:
             if any(
                 i["page"] != number
                 and _norm(i["name"]) == _norm(item["name"])
-                and i["base_price"] == item["base_price"]
+                and _listed_prices(i) == _listed_prices(item)
                 for i in category["items"]
             ):
                 continue

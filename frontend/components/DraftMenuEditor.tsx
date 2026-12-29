@@ -3,7 +3,7 @@
 import { useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, ImagePlus, Plus, Trash2, X } from "lucide-react";
 import { isRtlCode, localeNativeName } from "../lib/locales";
-import type { DraftCategory, DraftItem, DraftMenu } from "../lib/onboardingApi";
+import type { DraftCategory, DraftItem, DraftMenu, DraftSize } from "../lib/onboardingApi";
 import { clearFlags, itemFlags } from "../lib/scanFlags";
 import type { Locale } from "../types/menu";
 
@@ -20,6 +20,12 @@ const TEXT = {
     price: "Price",
     removeCategory: "Remove category",
     removeItem: "Remove item",
+    addSizes: "Several sizes",
+    addSize: "Add size",
+    size: "Size",
+    small: "Small",
+    large: "Large",
+    removeSize: "Remove size",
     up: "Move up",
     down: "Move down",
     photo: "Add photo",
@@ -50,6 +56,12 @@ const TEXT = {
     price: "מחיר",
     removeCategory: "מחיקת קטגוריה",
     removeItem: "מחיקת מנה",
+    addSizes: "כמה גדלים",
+    addSize: "הוספת גודל",
+    size: "גודל",
+    small: "קטן",
+    large: "גדול",
+    removeSize: "הסרת גודל",
     up: "הזזה למעלה",
     down: "הזזה למטה",
     photo: "הוספת תמונה",
@@ -78,6 +90,22 @@ function blankItem(): DraftItem {
 
 function blankCategory(): DraftCategory {
   return { name: "", translations: {}, items: [blankItem()] };
+}
+
+/** New sizes, keeping `base_price` at the cheapest; one size left is just the dish's price. */
+function withSizes(item: DraftItem, sizes: DraftSize[]): DraftItem {
+  if (sizes.length < 2) return { ...item, sizes: [], base_price: sizes[0]?.price ?? item.base_price };
+  const priced = sizes.map((s) => s.price).filter((p) => p > 0);
+  return { ...item, sizes, base_price: priced.length ? Math.min(...priced) : 0 };
+}
+
+/** "Small" / "Large" in the menu's language when we know the words, else left to type. */
+function firstSizes(item: DraftItem, source: Locale): DraftSize[] {
+  const words = source === "he" || source === "en" ? TEXT[source] : null;
+  return [
+    { name: words?.small ?? "", price: item.base_price, translations: {} },
+    { name: words?.large ?? "", price: 0, translations: {} },
+  ];
 }
 
 function move<T>(list: T[], from: number, to: number): T[] {
@@ -348,7 +376,8 @@ export default function DraftMenuEditor({
                             onClear={() => updateItem(ci, ii, (it) => ({ ...it, image_url: null }))}
                           />
                         )}
-                        <div className={`grid min-w-0 flex-1 gap-2 ${single ? "sm:grid-cols-[1fr_6rem]" : "sm:grid-cols-[1fr_1fr_6rem]"}`}>
+                        <div className="min-w-0 flex-1 space-y-2">
+                        <div className={`grid min-w-0 gap-2 ${single ? "sm:grid-cols-[1fr_6rem]" : "sm:grid-cols-[1fr_1fr_6rem]"}`}>
                           {languages.map((code) => (
                             <div key={code} className="space-y-1.5">
                               <input
@@ -372,22 +401,99 @@ export default function DraftMenuEditor({
                               />
                             </div>
                           ))}
-                          <label className="flex items-center gap-1 sm:self-start">
-                            <span className="sr-only">{t.price}</span>
-                            <input
-                              type="number"
-                              inputMode="decimal"
-                              step="0.01"
-                              min={0}
-                              dir="ltr"
-                              value={Number.isFinite(item.base_price) ? item.base_price : 0}
-                              onChange={(e) =>
-                                updateItem(ci, ii, (it) => clearFlags({ ...it, base_price: Number(e.target.value || 0) }, "price"))
-                              }
-                              className={`${input} font-semibold`}
-                            />
-                            {currencySymbol && <span className="text-sm text-zinc-500">{currencySymbol}</span>}
-                          </label>
+                          {item.sizes?.length ? (
+                            <div />
+                          ) : (
+                            <div className="space-y-1 sm:self-start">
+                              <label className="flex items-center gap-1">
+                                <span className="sr-only">{t.price}</span>
+                                <input
+                                  type="number"
+                                  inputMode="decimal"
+                                  step="0.01"
+                                  min={0}
+                                  dir="ltr"
+                                  value={Number.isFinite(item.base_price) ? item.base_price : 0}
+                                  onChange={(e) =>
+                                    updateItem(ci, ii, (it) => clearFlags({ ...it, base_price: Number(e.target.value || 0) }, "price"))
+                                  }
+                                  className={`${input} font-semibold`}
+                                />
+                                {currencySymbol && <span className="text-sm text-zinc-500">{currencySymbol}</span>}
+                              </label>
+                              <button
+                                type="button"
+                                onClick={() => updateItem(ci, ii, (it) => withSizes(it, firstSizes(it, source)))}
+                                className="whitespace-nowrap text-[11px] font-medium text-zinc-500 underline underline-offset-2 hover:text-zinc-900"
+                              >
+                                {t.addSizes}
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                        {item.sizes?.length ? (
+                          <div className="space-y-1.5 border-s-2 border-zinc-200 ps-2">
+                            {item.sizes.map((size, si) => {
+                              const setSize = (patch: Partial<DraftSize>, field: "price" | "name" | null) =>
+                                updateItem(ci, ii, (it) => {
+                                  const next = withSizes(
+                                    it,
+                                    (it.sizes ?? []).map((s, i) => (i === si ? { ...s, ...patch } : s)),
+                                  );
+                                  return field ? clearFlags(next, field) : next;
+                                });
+                              return (
+                                <div key={si} className="flex items-center gap-1.5">
+                                  {languages.map((code) => (
+                                    <input
+                                      key={code}
+                                      value={code === source ? size.name : size.translations[code]?.name ?? ""}
+                                      dir={isRtlCode(code) ? "rtl" : "ltr"}
+                                      onChange={(e) =>
+                                        code === source
+                                          ? setSize({ name: e.target.value }, null)
+                                          : setSize({ translations: { ...size.translations, [code]: { name: e.target.value } } }, null)
+                                      }
+                                      placeholder={single ? t.size : `${t.size} (${localeNativeName(code)})`}
+                                      aria-label={t.size}
+                                      maxLength={100}
+                                      className={`${input} min-w-0 py-1.5`}
+                                    />
+                                  ))}
+                                  <input
+                                    type="number"
+                                    inputMode="decimal"
+                                    step="0.01"
+                                    min={0}
+                                    dir="ltr"
+                                    value={Number.isFinite(size.price) ? size.price : 0}
+                                    onChange={(e) => setSize({ price: Number(e.target.value || 0) }, "price")}
+                                    aria-label={t.price}
+                                    className={`${input} !w-20 shrink-0 py-1.5 font-semibold`}
+                                  />
+                                  {currencySymbol && <span className="text-sm text-zinc-500">{currencySymbol}</span>}
+                                  <button
+                                    type="button"
+                                    onClick={() => updateItem(ci, ii, (it) => withSizes(it, (it.sizes ?? []).filter((_, i) => i !== si)))}
+                                    className={`${iconBtn} hover:bg-red-50 hover:text-red-600`}
+                                    aria-label={t.removeSize}
+                                  >
+                                    <X className="h-3.5 w-3.5" />
+                                  </button>
+                                </div>
+                              );
+                            })}
+                            {item.sizes.length < 12 && (
+                              <button
+                                type="button"
+                                onClick={() => updateItem(ci, ii, (it) => withSizes(it, [...(it.sizes ?? []), { name: "", price: 0, translations: {} }]))}
+                                className="flex items-center gap-1 text-xs font-medium text-zinc-600 hover:text-zinc-900"
+                              >
+                                <Plus className="h-3 w-3" /> {t.addSize}
+                              </button>
+                            )}
+                          </div>
+                        ) : null}
                         </div>
                         <div className="flex shrink-0 flex-col">
                           <button type="button" disabled={ii === 0} onClick={() => updateCategory(ci, (c) => ({ ...c, items: move(c.items, ii, ii - 1) }))} className={iconBtn} aria-label={t.up}>
