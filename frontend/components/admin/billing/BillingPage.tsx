@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { Check } from "lucide-react";
 import PageTopBar from "../../PageTopBar";
 import { useAuthUser } from "../../../hooks/useAuthUser";
 import { useTenantLocale } from "../../../context/TenantLocaleContext";
@@ -33,6 +34,19 @@ function yearlyOriginal(prices: PlanPrices | null, plan: BillingPlan, currency: 
   const monthly = prices?.[plan]?.month?.[currency];
   if (!monthly || monthly * 12 <= yearly) return null;
   return formatPrice(monthly * 12, currency, locale);
+}
+
+function PlanFeatures({ features }: { features: string[] }) {
+  return (
+    <ul className="mt-2 flex-1 space-y-1.5 text-sm text-zinc-600">
+      {features.map((feature) => (
+        <li key={feature} className="flex gap-2">
+          <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" aria-hidden />
+          <span>{feature}</span>
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 export default function BillingPage({ restaurantSlug }: { restaurantSlug: string }) {
@@ -259,7 +273,7 @@ export default function BillingPage({ restaurantSlug }: { restaurantSlug: string
                         className={`flex flex-col rounded-2xl border bg-white p-4 shadow-sm ${direction === "current" ? "border-emerald-500 ring-2 ring-emerald-200" : "border-zinc-200"}`}
                       >
                         <h3 className="text-lg font-bold text-zinc-900">{t.plan[plan].name}</h3>
-                        <p className="mt-2 flex-1 text-sm text-zinc-600">{t.plan[plan].blurb}</p>
+                        <PlanFeatures features={t.plan[plan].features} />
                         {options && currency ? (
                           <p className="mt-3 text-2xl font-bold text-zinc-900">
                             {interval === "year" && yearlyOriginal(prices, plan, currency, options[currency], locale) ? (
@@ -343,7 +357,7 @@ export default function BillingPage({ restaurantSlug }: { restaurantSlug: string
                       className={`flex flex-col rounded-2xl border bg-white p-4 shadow-sm ${highlight === plan ? "border-emerald-500 ring-2 ring-emerald-200" : "border-zinc-200"}`}
                     >
                       <h2 className="text-lg font-bold text-zinc-900">{t.plan[plan].name}</h2>
-                      <p className="mt-2 flex-1 text-sm text-zinc-600">{t.plan[plan].blurb}</p>
+                      <PlanFeatures features={t.plan[plan].features} />
                       {(() => {
                         const options = prices?.[plan]?.[interval];
                         const currency = pickCurrency(options, Intl.DateTimeFormat().resolvedOptions().timeZone);
