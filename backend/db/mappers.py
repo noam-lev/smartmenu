@@ -235,10 +235,7 @@ def _build_menu_item(item: dict[str, Any], restaurant_id: str) -> MenuItemRespon
         tags=_as_string_list(metadata.get("tags")),
         metadata=metadata,
         translations=_as_optional_dict(item.get("translations")),
-        variants=[
-            _build_variant(variant)
-            for variant in _as_list(item.get("item_variants"))
-        ],
+        variants=[_build_variant(variant) for variant in _sorted_variants(item.get("item_variants"))],
         modifier_groups=_build_modifier_groups(item, restaurant_id),
         upsell_rules=[
             rule
@@ -251,11 +248,17 @@ def _build_menu_item(item: dict[str, Any], restaurant_id: str) -> MenuItemRespon
     )
 
 
+def _sorted_variants(rows: Any) -> list[dict[str, Any]]:
+    """Sizes from cheapest to most expensive; the first one is the default everywhere."""
+    return sorted(_as_list(rows), key=lambda v: (_to_float(v.get("price")), str(v.get("name") or "")))
+
+
 def _build_variant(variant: dict[str, Any]) -> VariantResponse:
     return VariantResponse(
         id=str(variant.get("id") or ""),
         name=str(variant.get("name") or ""),
         price=_to_float(variant.get("price")),
+        translations=_as_optional_dict(variant.get("translations")),
     )
 
 

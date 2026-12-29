@@ -53,7 +53,7 @@
 * **UX Principle:** Minimize friction. A diner should be able to view a dish -> select it -> and add it to the cart in under 3 taps.
 
 ## 4. Strategic Architectural Decisions
-1.  **"Trojan Horse" Variants:** The DB includes an `item_variants` table for future scalability. However, for the MVP, the UI assumes there is exactly one variant per item (named "Regular"). The UI completely ignores the variant selection process, but the server maintains data integrity behind the scenes.
+1.  **Sizes are variants:** a dish that comes in several sizes (small/large, glass/bottle) is ONE item with one `item_variants` row per size (per-language names in `translations`); `base_price` is the cheapest, the first size in every list. A dish with one price has a single "Regular" variant (or none) and the UI shows no size choice. The owner replaces sizes through `set_item_variants` (one transaction).
 2.  **Upsell Trigger:** Upsell rules are triggered at the **Item** level (not the Variant level in the MVP). The rule includes an `offer_item_snapshot` to prevent additional client-side network lookups when the pop-up triggers.
 3.  **Cart Management (Soft Ordering):** The cart is managed 100% client-side using `Zustand` (Local Storage, persist **v6**). Lines are keyed by `configKey` = `menuItemId|variantId|sorted(optionIds)` so the same dish with different modifier choices stays separate. The server is entirely unaware of the cart until the order submission phase.
 4.  **Translations:** Managed strictly server-side. The DB stores a `translations` (JSONB) column in the items table, and the server injects the correct strings based on the client's locale to minimize payload weight.

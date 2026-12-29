@@ -826,6 +826,20 @@
             "title": "Name",
             "type": "string"
           },
+          "sizes": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/SizePayload"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sizes"
+          },
           "translations": {
             "anyOf": [
               {
@@ -917,6 +931,20 @@
               }
             ],
             "title": "Name"
+          },
+          "sizes": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/SizePayload"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sizes"
           },
           "translations": {
             "anyOf": [
@@ -2354,6 +2382,45 @@
         "title": "RestaurantResponse",
         "type": "object"
       },
+      "SizePayload": {
+        "description": "One size of a dish as the owner edits it; `id` is set for a size that already exists.",
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "price": {
+            "minimum": 0.0,
+            "title": "Price",
+            "type": "number"
+          },
+          "translations": {
+            "additionalProperties": true,
+            "title": "Translations",
+            "type": "object"
+          }
+        },
+        "required": [
+          "name",
+          "price"
+        ],
+        "title": "SizePayload",
+        "type": "object"
+      },
       "StaffBody": {
         "additionalProperties": false,
         "properties": {
@@ -2523,6 +2590,14 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "sizes": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 12,
+            "title": "Sizes",
+            "type": "array"
           },
           "target_locale": {
             "title": "Target Locale",
@@ -2763,6 +2838,18 @@
           "price": {
             "title": "Price",
             "type": "number"
+          },
+          "translations": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Translations"
           }
         },
         "required": [
@@ -7839,9 +7926,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "type": "string"
-                  },
+                  "additionalProperties": true,
                   "title": "Response Translate Menu Item Api Owner  Restaurant Slug  Translate Post",
                   "type": "object"
                 }

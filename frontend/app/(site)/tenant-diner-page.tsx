@@ -32,7 +32,7 @@ import { tenantHref } from "../../lib/tenantLocale";
 import { useCartStore } from "../../store/cartStore";
 import { createClient as createSupabaseBrowserClient } from "../../utils/supabase/client";
 import { cartKey, type SelectedModifier } from "../../lib/cart";
-import { resolveVariantPrice } from "../../lib/itemPricing";
+import { resolveVariantPrice, sizeName } from "../../lib/itemPricing";
 import type { MenuCategory, MenuItem, SlimMenuPayload, UpsellRule } from "../../types/menu";
 import { formatCurrency } from "../../utils/currency";
 import { getClientOrigin } from "@/lib/siteUrl";
@@ -288,20 +288,20 @@ export function TenantDinerPage({
     return () => observer.disconnect();
   }, [categories]);
 
-  const handlePrimaryAdd = (selections: SelectedModifier[]) => {
+  const handlePrimaryAdd = (selections: SelectedModifier[], variantId: string) => {
     if (!selectedItem) {
       return;
     }
 
-    const primaryVariant = selectedItem.variants[0];
     addOrMergeLine({
       restaurantSlug: cartScope,
       menuItemId: selectedItem.id,
-      variantId: primaryVariant?.id ?? "",
+      variantId,
+      variantName: sizeName(selectedItem, variantId, locale),
       quantity,
       name: selectedItem.name,
       translations: selectedItem.translations,
-      variantPrice: resolveVariantPrice(selectedItem),
+      variantPrice: resolveVariantPrice(selectedItem, variantId),
       selections,
     });
 
@@ -331,6 +331,9 @@ export function TenantDinerPage({
     if (accept && activeUpsellRule) {
       const offerItemId = activeUpsellRule.offer_item_snapshot.id;
       if (itemAvailabilityById.get(offerItemId) === true) {
+        // An offered dish with sizes is added in its smallest one.
+        const offered = categories.flatMap((c) => c.items).find((i) => i.id === offerItemId);
+        const variantId = offered?.variants[0]?.id ?? "";
         addSelection({
           restaurantSlug: cartScope,
           itemId: offerItemId,
@@ -339,6 +342,8 @@ export function TenantDinerPage({
           translations: activeUpsellRule.offer_item_snapshot.translations,
           displayUnitPrice:
             activeUpsellRule.discount_price ?? activeUpsellRule.offer_item_snapshot.price,
+          variantId,
+          variantName: offered ? sizeName(offered, variantId, locale) : undefined,
           upsell: true,
         });
       }

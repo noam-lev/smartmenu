@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
-import type { Locale, MenuItem, TranslationsMap } from "../types/menu";
+import type { Locale, MenuItem, MenuItemPatch, SizeInput, TranslationsMap } from "../types/menu";
 import { useUiStore } from "../store/uiStore";
 import { getLocalizedText, getUiMessage, isRtlLocale } from "../utils/i18n";
 import ModifiersTab from "./ModifiersTab";
@@ -15,7 +15,7 @@ import {
 import { autoTranslateMenuItem, deleteOwnerImage, uploadOwnerImage } from "../lib/menuApi";
 import { hasRenderableImage } from "../utils/media";
 import { useLockBodyScroll } from "../hooks/useLockBodyScroll";
-import ItemTranslationsTab from "./ItemTranslationsTab";
+import ItemTranslationsTab, { type SizeRow } from "./ItemTranslationsTab";
 import {
   buildItemTranslationsPatch,
   mergeItemTranslationPatches,
@@ -68,7 +68,7 @@ export type EditItemDrawerProps = {
   onRefreshMenu?: () => Promise<void>;
   isOpen: boolean;
   onClose: () => void;
-  onSave: (updatedData: Partial<MenuItem>) => Promise<void>;
+  onSave: (updatedData: MenuItemPatch) => Promise<void>;
 };
 
 function buildPatchFromForm(
@@ -149,7 +149,26 @@ function buildPatchFromForm(
   return patch;
 }
 
-function placeholderMenuItem(tempId: string, patch: Partial<MenuItem>): MenuItem {
+/** The sizes to save, or null when something is missing or two share a name. */
+function sizesFromRows(rows: SizeRow[], defaultLocale: Locale): SizeInput[] | null {
+  const sizes = rows.map((row) => {
+    const translations: TranslationsMap = {};
+    for (const [code, name] of Object.entries(row.translations)) {
+      if (code !== defaultLocale && name?.trim()) translations[code as Locale] = { name: name.trim() };
+    }
+    return {
+      ...(row.id ? { id: row.id } : {}),
+      name: row.name.trim(),
+      price: row.price.trim() === "" ? NaN : Number(row.price),
+      translations,
+    };
+  });
+  const names = new Set(sizes.map((s) => s.name.toLocaleLowerCase()));
+  const complete = sizes.every((s) => s.name && Number.isFinite(s.price) && s.price >= 0);
+  return sizes.length >= 2 && complete && names.size === sizes.length ? sizes : null;
+}
+
+function placeholderMenuItem(tempId: string, patch: MenuItemPatch): MenuItem {
   return {
     id: tempId,
     name: patch.name ?? "",
@@ -160,7 +179,7 @@ function placeholderMenuItem(tempId: string, patch: Partial<MenuItem>): MenuItem
     image_url: patch.image_url ?? null,
     metadata: patch.metadata,
     translations: patch.translations,
-    variants: [],
+    variants: (patch.sizes ?? []).map((size, i) => ({ ...size, id: `${tempId}-${i}` })),
     upsell_rules: [],
   };
 }
@@ -188,6 +207,10 @@ export default function EditItemDrawer({
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [basePrice, setBasePrice] = useState("");
+  // Empty = one price; otherwise the dish's sizes, replacing the price field.
+  const [sizes, setSizes] = useState<SizeRow[]>([]);
+  const [sizesError, setSizesError] = useState(false);
+  const newSizeKey = useRef(0);
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [isImageUploading, setIsImageUploading] = useState(false);
   const [isImageRemoving, setIsImageRemoving] = useState(false);
@@ -217,6 +240,8 @@ export default function EditItemDrawer({
       setName("");
       setDescription("");
       setBasePrice("");
+      setSizes([]);
+      setSizesError(false);
       setImageUrl(null);
       setImageError(null);
       setIsImageUploading(false);
@@ -229,6 +254,20 @@ export default function EditItemDrawer({
     setName(getLocalizedText(item, "name", locale));
     setDescription(getLocalizedText(item, "description", locale));
     setBasePrice(String(item.base_price ?? ""));
+    setSizesError(false);
+    setSizes(
+      (item.variants?.length ?? 0) > 1
+        ? item.variants.map((v) => ({
+            key: v.id,
+            id: v.id,
+            name: v.name,
+            price: String(v.price),
+            translations: Object.fromEntries(
+              Object.entries(v.translations ?? {}).map(([code, fields]) => [code, fields?.name ?? ""]),
+            ),
+          }))
+        : [],
+    );
     setImageUrl(item.image_url ?? null);
     setImageError(null);
     setIsImageUploading(false);
@@ -304,11 +343,22 @@ export default function EditItemDrawer({
     setAutoTranslateErrorLocale(null);
 
     try {
+      const sizeNames = sizes.map((s) => s.name.trim());
       const result = await autoTranslateMenuItem(restaurantSlug, {
         name: sourceName,
         description: sourceDescription,
         target_locale: targetLocale,
+        ...(sizeNames.length && sizeNames.every(Boolean) ? { sizes: sizeNames } : {}),
       });
+      if (result.sizes) {
+        const translated = result.sizes;
+        setSizes((rows) =>
+          rows.map((row, i) => ({
+            ...row,
+            translations: { ...row.translations, [targetLocale]: translated[i] ?? "" },
+          })),
+        );
+      }
       setTranslationFields((prev) => ({
         ...prev,
         [targetLocale]: {
@@ -336,7 +386,17 @@ export default function EditItemDrawer({
       return;
     }
 
-    const parsedPrice = Number(basePrice);
+    let nextSizes: SizeInput[] | null = null;
+    if (sizes.length) {
+      nextSizes = sizesFromRows(sizes, restaurantDefaultLocale);
+      if (!nextSizes) {
+        setSizesError(true);
+        setActiveTab("general");
+        return;
+      }
+    }
+
+    const parsedPrice = nextSizes ? Math.min(...nextSizes.map((s) => s.price)) : Number(basePrice);
     if (!Number.isFinite(parsedPrice) || parsedPrice < 0) {
       return;
     }
@@ -370,9 +430,13 @@ export default function EditItemDrawer({
       restaurantDefaultLocale,
     );
 
+    // `sizes` is sent only for a dish that has or had them ([] = back to one price).
+    const hadSizes = (item?.variants?.length ?? 0) > 1;
+    const withSizes: MenuItemPatch = nextSizes || hadSizes ? { ...patch, sizes: nextSizes ?? [] } : patch;
+
     setIsSaving(true);
     try {
-      await onSave(patch);
+      await onSave(withSizes);
     } finally {
       setIsSaving(false);
     }
@@ -535,7 +599,93 @@ export default function EditItemDrawer({
                     className="mt-1 w-full resize-y rounded-xl border border-zinc-200 bg-white px-3 py-2 text-sm leading-5 text-zinc-900 shadow-sm outline-none focus:border-zinc-400"
                   />
                 </div>
-                <div>
+                <label className="flex items-center gap-2 text-sm font-semibold text-zinc-700">
+                  <input
+                    type="checkbox"
+                    className="h-4 w-4 accent-zinc-900"
+                    checked={sizes.length > 0}
+                    disabled={isSaving}
+                    onChange={(event) => {
+                      setSizesError(false);
+                      if (event.target.checked) {
+                        setSizes(
+                          [basePrice, ""].map((price) => ({
+                            key: `new-${(newSizeKey.current += 1)}`,
+                            name: "",
+                            price,
+                            translations: {},
+                          })),
+                        );
+                      } else {
+                        setBasePrice(sizes[0]?.price ?? basePrice);
+                        setSizes([]);
+                      }
+                    }}
+                  />
+                  {getUiMessage("itemHasSizes", locale)}
+                </label>
+                {sizes.length > 0 ? (
+                  <div className="space-y-2">
+                    {sizes.map((size) => (
+                      <div key={size.key} className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          value={size.name}
+                          aria-label={getUiMessage("sizeName", locale)}
+                          placeholder={getUiMessage("sizeName", locale)}
+                          dir={isRtlLocale(restaurantDefaultLocale) ? "rtl" : "ltr"}
+                          maxLength={100}
+                          onChange={(event) =>
+                            setSizes((rows) =>
+                              rows.map((r) => (r.key === size.key ? { ...r, name: event.target.value } : r)),
+                            )
+                          }
+                          className="min-w-0 flex-1 rounded-xl border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-900 shadow-sm outline-none focus:border-zinc-400"
+                        />
+                        <input
+                          type="number"
+                          inputMode="decimal"
+                          min={0}
+                          step="any"
+                          value={size.price}
+                          aria-label={getUiMessage("fieldBasePrice", locale)}
+                          placeholder={getUiMessage("fieldBasePrice", locale)}
+                          onChange={(event) =>
+                            setSizes((rows) =>
+                              rows.map((r) => (r.key === size.key ? { ...r, price: event.target.value } : r)),
+                            )
+                          }
+                          className="w-24 rounded-xl border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-900 shadow-sm outline-none focus:border-zinc-400"
+                        />
+                        <button
+                          type="button"
+                          aria-label={getUiMessage("sizeRemove", locale)}
+                          disabled={isSaving || sizes.length <= 2}
+                          onClick={() => setSizes((rows) => rows.filter((r) => r.key !== size.key))}
+                          className="shrink-0 px-1.5 text-lg text-zinc-400 hover:text-red-600 disabled:opacity-30"
+                        >
+                          ×
+                        </button>
+                      </div>
+                    ))}
+                    {sizes.length < 12 ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSizes((rows) => [
+                            ...rows,
+                            { key: `new-${(newSizeKey.current += 1)}`, name: "", price: "", translations: {} },
+                          ])
+                        }
+                        className="text-xs font-semibold text-zinc-700"
+                      >
+                        + {getUiMessage("sizeAdd", locale)}
+                      </button>
+                    ) : null}
+                    {sizesError ? <p className="text-xs text-red-600">{getUiMessage("sizesError", locale)}</p> : null}
+                  </div>
+                ) : null}
+                <div hidden={sizes.length > 0}>
                   <label htmlFor="edit-item-price" className="text-xs font-semibold text-zinc-600">
                     {getUiMessage("fieldBasePrice", locale)}
                   </label>
@@ -635,6 +785,14 @@ export default function EditItemDrawer({
                   }));
                 }}
                 onAutoTranslate={handleAutoTranslate}
+                sizes={sizes}
+                onSizeChange={(key, code, name) =>
+                  setSizes((rows) =>
+                    rows.map((r) =>
+                      r.key === key ? { ...r, translations: { ...r.translations, [code]: name } } : r,
+                    ),
+                  )
+                }
               />
             ) : null}
 

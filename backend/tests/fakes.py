@@ -188,6 +188,8 @@ class FakeSupabase:
             return SimpleNamespace(execute=lambda: _Result(self._duplicate_menu(**(params or {}))))
         if name == "set_default_menu":
             return SimpleNamespace(execute=lambda: _Result(self._set_default(**(params or {}))))
+        if name == "set_item_variants":
+            return SimpleNamespace(execute=lambda: _Result(self._set_item_variants(**(params or {}))))
         return SimpleNamespace(execute=lambda: _Result(None))
 
     # Simplified copies of 20260624120000_orders_functions.sql.
@@ -234,6 +236,24 @@ class FakeSupabase:
                 raise RpcError("bad_transition")
             row["status"] = p_status
             row["updated_at"] = datetime.now(UTC).isoformat()
+
+    def _set_item_variants(
+        self, p_restaurant_id: str, p_item_id: str, p_sizes: list[dict[str, Any]], p_price: Any
+    ) -> bool:
+        """Simplified copy of set_item_variants (20260630120000_item_sizes.sql)."""
+        item = next((i for i in self.tables.get("menu_items", [])
+                     if i["id"] == p_item_id and i.get("restaurant_id") == p_restaurant_id), None)
+        if item is None:
+            return False
+        sizes = p_sizes or [{"name": "Regular", "price": p_price or 0}]
+        self.tables["item_variants"] = [
+            v for v in self.tables.get("item_variants", []) if v["menu_item_id"] != p_item_id
+        ]
+        for size in sizes:
+            self.add("item_variants", id=size.get("id") or self.new_id("item_variants"), menu_item_id=p_item_id,
+                     name=size["name"], price=size["price"], translations=size.get("translations") or {})
+        item["base_price"] = min(size["price"] for size in sizes)
+        return True
 
     # Simplified copies of the SQL functions in 20260616120000_multi_menu_functions.sql
     # (the real ones are tested in supabase/tests/rls.sql).

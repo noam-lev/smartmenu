@@ -17,12 +17,15 @@ export type ScanFlag =
   | "duplicate";
 
 /** The wizard's menu: the source language on `name`/`description`, other languages in `translations`. */
+export type DraftSize = { name: string; price: number; translations: Partial<Record<Locale, DraftText>> };
 export type DraftItem = {
   name: string;
   description: string | null;
   base_price: number;
   image_url?: string | null;
   translations: Partial<Record<Locale, DraftText>>;
+  /** A dish in several sizes; `base_price` is then the cheapest one. */
+  sizes?: DraftSize[];
   /** 1-based number of the menu photo the dish was read from. */
   page?: number | null;
   flags?: ScanFlag[];
