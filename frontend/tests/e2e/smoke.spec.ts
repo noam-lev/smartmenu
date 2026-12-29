@@ -133,6 +133,8 @@ test.describe("diner ordering", () => {
 
     await expect(page.getByText("Order #5")).toBeVisible();
     await expect(page.getByText("Being prepared")).toBeVisible();
+    await page.getByRole("button", { name: "Dismiss" }).click();
+    await expect(page.getByText("Being prepared")).toBeHidden();
     expect(sent).toMatchObject({ channel: "table", table_number: 4, lines: [{ item_id: "i1", quantity: 1 }] });
     expect(JSON.stringify(sent)).not.toContain("price");
   });
