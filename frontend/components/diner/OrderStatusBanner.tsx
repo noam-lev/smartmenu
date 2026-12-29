@@ -14,7 +14,11 @@ const STATUS_KEYS: Record<OrderStatusInfo["status"], UiMessageKey> = {
   cancelled: "orderStatusCancelled",
 };
 
-/** The diner's last order, followed until it is done or dismissed. */
+/**
+ * The diner's last order, followed until it is done or dismissed. Closing it
+ * before it is done only hides it: it comes back when the status changes, so
+ * the diner still hears that the food is ready.
+ */
 export default function OrderStatusBanner({
   token, locale, onClose,
 }: {
@@ -23,6 +27,7 @@ export default function OrderStatusBanner({
   onClose: (token: string) => void;
 }) {
   const [order, setOrder] = useState<OrderStatusInfo | null>(null);
+  const [hiddenStatus, setHiddenStatus] = useState<OrderStatusInfo["status"] | null>(null);
   const done = order?.status === "completed" || order?.status === "cancelled";
 
   useEffect(() => {
@@ -53,7 +58,7 @@ export default function OrderStatusBanner({
     };
   }, [token, onClose]);
 
-  if (!order) return null;
+  if (!order || order.status === hiddenStatus) return null;
 
   return (
     <div
@@ -68,11 +73,13 @@ export default function OrderStatusBanner({
         </p>
         <p className="text-sm">{getUiMessage(STATUS_KEYS[order.status], locale)}</p>
       </div>
-      {done ? (
-        <button type="button" onClick={() => onClose(token)} className="shrink-0 text-sm font-semibold underline">
-          {getUiMessage("orderDismiss", locale)}
-        </button>
-      ) : null}
+      <button
+        type="button"
+        onClick={() => (done ? onClose(token) : setHiddenStatus(order.status))}
+        className="shrink-0 text-sm font-semibold underline"
+      >
+        {getUiMessage("orderDismiss", locale)}
+      </button>
     </div>
   );
 }
