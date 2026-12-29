@@ -702,6 +702,7 @@ export function TafritoLandingPage({ initialLocale }: { initialLocale: LandingLo
       </header>
 
       <main className="pt-20">
+        {/* Clip sideways: the camera glow/beam on the paper menu are wider than the viewport and would add a horizontal scrollbar. */}
         <section className="flex min-h-[calc(100vh-80px)] flex-col items-center overflow-x-clip bg-kraft lg:flex-row">
           <div className="relative z-10 mx-auto flex w-full max-w-[1400px] flex-col items-center justify-between ps-8 pe-8 lg:flex-row lg:ps-12 lg:pe-12">
             <div className="flex w-full flex-col items-start py-16 lg:w-[45%] lg:py-24">
