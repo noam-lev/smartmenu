@@ -96,7 +96,7 @@ const en: Messages = {
         "Ordering from the menu, kitchen orders screen and waiter call",
         "Waiter interface, up to 10 waiters",
         "Table map, bill and table closing",
-        "Up to 10 menus, switching by time of day",
+        "Up to 3 menus, switching by time of day",
         "Unlimited languages with AI translation",
       ],
     },
@@ -105,6 +105,7 @@ const en: Messages = {
       features: [
         "Everything in Classic",
         "Unlimited waiters",
+        "Up to 10 menus",
         "More dishes, categories and menu scans",
       ],
     },
@@ -175,7 +176,7 @@ const he: Messages = {
         "הזמנות מהתפריט, מסך הזמנות במטבח וקריאה למלצר",
         "ממשק למלצרים, עד 10 מלצרים",
         "מפת שולחנות, חשבון וסגירת שולחן",
-        "עד 10 תפריטים, עם החלפה לפי שעות היום",
+        "עד 3 תפריטים, עם החלפה לפי שעות היום",
         "שפות ללא הגבלה עם תרגום ב־AI",
       ],
     },
@@ -184,6 +185,7 @@ const he: Messages = {
       features: [
         "כל מה שיש בקלאסיק",
         "מלצרים ללא הגבלה",
+        "עד 10 תפריטים",
         "יותר מנות, קטגוריות וסריקות תפריט",
       ],
     },
