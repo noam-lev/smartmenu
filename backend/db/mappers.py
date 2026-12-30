@@ -230,6 +230,7 @@ def _build_menu_item(item: dict[str, Any], restaurant_id: str) -> MenuItemRespon
         description=str(item.get("description") or ""),
         base_price=_to_float(item.get("base_price")),
         is_available=bool(item.get("is_available")),
+        is_visible=item.get("is_visible") is not False,
         sort_order=int(item.get("sort_order") or 0),
         image_url=_as_optional_string(item.get("image_url")),
         tags=_as_string_list(metadata.get("tags")),
@@ -298,6 +299,7 @@ def _build_upsell_rule(
         return None
 
     return UpsellRuleResponse(
+        offer_hidden=offer_item.get("is_visible") is False,
         id=rule_id,
         offer_item_snapshot=OfferItemSnapshotResponse(
             id=str(snapshot.get("id") or ""),

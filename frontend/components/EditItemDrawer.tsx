@@ -211,6 +211,7 @@ export default function EditItemDrawer({
   const [sizes, setSizes] = useState<SizeRow[]>([]);
   const [sizesError, setSizesError] = useState(false);
   const newSizeKey = useRef(0);
+  const [isHidden, setIsHidden] = useState(false);
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [isImageUploading, setIsImageUploading] = useState(false);
   const [isImageRemoving, setIsImageRemoving] = useState(false);
@@ -242,6 +243,7 @@ export default function EditItemDrawer({
       setBasePrice("");
       setSizes([]);
       setSizesError(false);
+      setIsHidden(false);
       setImageUrl(null);
       setImageError(null);
       setIsImageUploading(false);
@@ -255,6 +257,7 @@ export default function EditItemDrawer({
     setDescription(getLocalizedText(item, "description", locale));
     setBasePrice(String(item.base_price ?? ""));
     setSizesError(false);
+    setIsHidden(item.is_visible === false);
     setSizes(
       (item.variants?.length ?? 0) > 1
         ? item.variants.map((v) => ({
@@ -434,9 +437,12 @@ export default function EditItemDrawer({
     const hadSizes = (item?.variants?.length ?? 0) > 1;
     const withSizes: MenuItemPatch = nextSizes || hadSizes ? { ...patch, sizes: nextSizes ?? [] } : patch;
 
+    // Sent only when changed, so saving other fields never touches visibility.
+    const visibilityChanged = item !== null && isHidden !== (item.is_visible === false);
+
     setIsSaving(true);
     try {
-      await onSave(withSizes);
+      await onSave(visibilityChanged ? { ...withSizes, is_visible: !isHidden } : withSizes);
     } finally {
       setIsSaving(false);
     }
@@ -700,6 +706,21 @@ export default function EditItemDrawer({
                     className="mt-1 w-full rounded-xl border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-900 shadow-sm outline-none focus:border-zinc-400"
                   />
                 </div>
+                {!isCreateMode ? (
+                  <div>
+                    <label className="flex items-center gap-2 text-sm font-semibold text-zinc-700">
+                      <input
+                        type="checkbox"
+                        className="h-4 w-4 accent-zinc-900"
+                        checked={isHidden}
+                        disabled={isSaving}
+                        onChange={(event) => setIsHidden(event.target.checked)}
+                      />
+                      {getUiMessage("itemHide", locale)}
+                    </label>
+                    <p className="mt-1 text-xs text-zinc-500">{getUiMessage("itemHideHint", locale)}</p>
+                  </div>
+                ) : null}
                 <DietaryIconPicker
                   locale={locale}
                   selected={selectedDietaryIcons}

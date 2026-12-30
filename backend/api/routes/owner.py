@@ -95,6 +95,7 @@ class MenuItemPatchPayload(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     is_available: bool | None = None
+    is_visible: bool | None = None
     name: str | None = None
     description: str | None = None
     base_price: float | None = Field(default=None, ge=0)

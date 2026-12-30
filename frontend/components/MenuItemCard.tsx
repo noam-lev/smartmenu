@@ -53,11 +53,12 @@ export default function MenuItemCard({
   const dietaryIcons = parseDietaryIcons(item.metadata);
   const imageUrl = hasRenderableImage(item.image_url) ? item.image_url : null;
   const hasImage = hasLoadableImage(imageUrl);
+  const isHidden = item.is_visible === false;
   const cardContent = (
     <div className="flex items-start gap-3">
       <div className="min-w-0 flex-1">
         <div className="flex items-start justify-between gap-3">
-          <div className="flex min-w-0 flex-1 items-center gap-2">
+          <div className={`flex min-w-0 flex-1 items-center gap-2 ${isHidden ? "opacity-40 grayscale" : ""}`}>
             <p className="min-w-0 text-[17px] font-semibold leading-5 text-zinc-900">
               {itemName}
             </p>
@@ -155,13 +156,18 @@ export default function MenuItemCard({
             )
           ) : null}
         </div>
-        <p className="mt-1 line-clamp-2 text-sm leading-5 text-zinc-500">
+        <p className={`mt-1 line-clamp-2 text-sm leading-5 text-zinc-500 ${isHidden ? "opacity-40" : ""}`}>
           {itemDescription}
         </p>
         <div className="mt-2 flex items-center gap-2">
-          <span className="text-sm font-semibold text-zinc-900">
+          <span className={`text-sm font-semibold ${isHidden ? "text-zinc-400" : "text-zinc-900"}`}>
             {formattedPrice}
           </span>
+          {isHidden ? (
+            <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-xs font-medium text-zinc-500">
+              {getUiMessage("itemHiddenBadge", locale)}
+            </span>
+          ) : null}
           {!item.is_available ? (
             <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-xs font-medium text-zinc-500">
               {unavailableLabel}
@@ -199,7 +205,9 @@ export default function MenuItemCard({
       </div>
 
       {hasImage && imageUrl ? (
-        <div className="relative h-20 w-20 shrink-0 overflow-hidden rounded-xl bg-zinc-100">
+        <div
+          className={`relative h-20 w-20 shrink-0 overflow-hidden rounded-xl bg-zinc-100 ${isHidden ? "opacity-40 grayscale" : ""}`}
+        >
           <img
             src={imageUrl}
             alt={itemName}
@@ -254,7 +262,8 @@ export default function MenuItemCard({
           onClick?.();
         }
       }}
-      className="group w-full cursor-pointer border-b border-zinc-200 bg-white px-4 py-3 text-start transition-transform duration-100 active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400 focus-visible:ring-inset"
+      aria-disabled={isHidden || undefined}
+      className={`group w-full ${isHidden ? "cursor-default bg-zinc-50" : "cursor-pointer bg-white"} border-b border-zinc-200 px-4 py-3 text-start transition-transform duration-100 active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400 focus-visible:ring-inset`}
     >
       {cardContent}
     </div>

@@ -31,8 +31,11 @@ class SupabaseDAL(Store, MenuRepository):
         menu_slug: str | None = None,
         *,
         scheduled: bool = False,
+        include_hidden: bool = False,
     ) -> MenuPayload | None:
-        return await self._menu_read.get_fat_menu_by_slug(slug, menu_slug, scheduled=scheduled)
+        return await self._menu_read.get_fat_menu_by_slug(
+            slug, menu_slug, scheduled=scheduled, include_hidden=include_hidden
+        )
 
     async def diagnose_menu_not_found_reason(self, slug: str) -> str:
         return await self._menu_read.diagnose_not_found_reason(slug)
