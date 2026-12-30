@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { createClient } from "../../utils/supabase/client";
 import { getAuthCallbackUrl, signInWithGoogle } from "../auth/googleSignIn";
+import { track } from "../../lib/posthogClient";
 import { START_TEXT, type StartText } from "../../lib/startI18n";
 import type { StartLang } from "../../lib/startLang";
 import Turnstile, { TURNSTILE_SITE_KEY } from "./Turnstile";
@@ -82,6 +83,7 @@ export default function AuthPanel({
   const google = async () => {
     setError(null);
     setGoogleBusy(true);
+    if (isSignup) track("signup_started", { method: "google" });
     try {
       // On success the browser navigates to Google; keep the spinner until then.
       await signInWithGoogle(nextPath);
@@ -95,7 +97,10 @@ export default function AuthPanel({
     e.preventDefault();
     void run(
       () => supabase.auth.signInWithOtp({ email, options: { emailRedirectTo: redirectTo, shouldCreateUser: !staff, ...captchaOpts } }),
-      () => setSent("link"),
+      () => {
+        setSent("link");
+        if (isSignup && !staff) track("signup_started", { method: "email_code" });
+      },
     );
   };
 
@@ -105,6 +110,7 @@ export default function AuthPanel({
       async () => {
         const { error: err } = await supabase.auth.verifyOtp({ email, token: code.trim(), type: "email" });
         if (!err) {
+          if (isSignup && !staff) track("signup_email_verified");
           navigating.current = true;
           window.location.assign(nextPath);
         }
@@ -132,7 +138,10 @@ export default function AuthPanel({
           }
           return { error: err };
         },
-        () => setSent("signup"),
+        () => {
+          setSent("signup");
+          track("signup_started", { method: "password" });
+        },
       );
     } else {
       void run(

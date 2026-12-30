@@ -819,3 +819,68 @@ begin
   if (select base_price from menu_items where id = iid) <> 12 then raise exception 'base_price after reset'; end if;
   delete from restaurants where id = rid;
 end $$;
+
+-- menu analytics: only whole days older than 30 are rolled up, and nothing is counted twice
+do $$
+declare rid uuid; old_at timestamptz := date_trunc('day', now() - interval '40 days') + interval '10 hours';
+begin
+  insert into restaurants (slug, name) values ('views-1', 'Views') returning id into rid;
+  insert into events (restaurant_id, event_type, locale, source, visitor, lcp_ms, created_at) values
+    (rid, 'menu_viewed', 'he', 'qr', 'a', 1200, old_at),
+    (rid, 'menu_viewed', 'en', 'link', 'a', null, old_at),
+    (rid, 'menu_viewed', 'he', 'qr', 'b', 800, now());
+  if rollup_menu_events() <> 2 then raise exception 'expected 2 rolled up'; end if;
+  if rollup_menu_events() <> 0 then raise exception 'rolled up twice'; end if;
+  if (select count from menu_daily_stats where restaurant_id = rid and metric = 'visitors') <> 1
+     or (select count from menu_daily_stats where restaurant_id = rid and metric = 'event' and key = 'menu_viewed') <> 2
+     or (select count from menu_daily_stats where restaurant_id = rid and metric = 'lcp_sum') <> 1200
+     or (select count(*) from events where restaurant_id = rid) <> 1
+  then raise exception 'wrong menu rollup'; end if;
+end $$;
+
+-- owner statistics: the last days of one restaurant, its own rows only
+do $$
+declare rid uuid; other uuid; menu uuid; item uuid; s jsonb;
+begin
+  insert into restaurants (slug, name) values ('stats-1', 'Stats') returning id into rid;
+  insert into restaurants (slug, name) values ('stats-2', 'Other') returning id into other;
+  insert into menus (restaurant_id, name) values (rid, 'Main') returning id into menu;
+  insert into menu_items (restaurant_id, menu_id, name, base_price, translations)
+    values (rid, menu, 'Hummus', 10, '{"he": {"name": "חומוס"}}') returning id into item;
+  insert into events (restaurant_id, event_type, item_id, locale, source, visitor, table_number, created_at) values
+    (rid, 'menu_viewed', null, 'he', 'table', 'a', 4, now()),
+    (rid, 'menu_viewed', null, 'en', 'qr', 'a', null, now()),
+    (rid, 'item_opened', item, 'he', 'qr', 'a', null, now()),
+    (rid, 'menu_viewed', null, 'he', 'qr', 'b', null, now() - interval '20 days'),
+    (other, 'menu_viewed', null, 'he', 'qr', 'c', null, now());
+  insert into orders (restaurant_id, display_number, source, subtotal, total, currency, idempotency_key, status, guest_label)
+    values (rid, 1, 'named', 30, 30, 'ILS', 'stats-a', 'in_progress', 'x'),
+           (rid, 2, 'named', 50, 50, 'ILS', 'stats-b', 'cancelled', 'y');
+  s := menu_stats(rid, 7, 'he');
+  if (s->>'views')::int <> 2 or (s->>'visitors')::int <> 1 or jsonb_array_length(s->'daily') <> 7
+     or s->'dishes'->0->>'name' <> 'חומוס' or (s->'tables'->0->>'key')::int <> 4
+     or (s->>'orders')::int <> 1 or (s->'revenue'->0->>'total')::numeric <> 30
+  then raise exception 'wrong stats: %', s; end if;
+  if (menu_stats(rid, 30)->>'views')::int <> 3 then raise exception 'wrong 30 day stats'; end if;
+  delete from restaurants where id in (rid, other);
+end $$;
+
+-- platform statistics: trials, paying plans and activity
+do $$
+declare rid uuid; paid uuid; s jsonb;
+begin
+  insert into restaurants (slug, name) values ('biz-trial', 'Biz trial') returning id into rid;
+  insert into restaurants (slug, name) values ('biz-paid', 'Biz paid') returning id into paid;
+  insert into subscriptions (restaurant_id, plan_tier, status, current_period_end)
+    values (rid, 'free', 'trialing', now() + interval '3 days');
+  insert into subscriptions (restaurant_id, plan_tier, status, payment_provider, billing_interval, cancel_at_period_end)
+    values (paid, 'pro', 'active', 'polar', 'month', true);
+  insert into events (restaurant_id, event_type) values (paid, 'menu_viewed');
+  s := platform_stats();
+  if not (s->'trials_ending') @> '[{"slug": "biz-trial"}]'
+     or not (s->'plans') @> '[{"plan": "pro", "provider": "polar", "interval": "month"}]'
+     or (s->>'canceling')::int < 1
+     or not (s->'top') @> '[{"slug": "biz-paid", "views": 1}]'
+  then raise exception 'wrong platform stats: %', s; end if;
+  delete from restaurants where id in (rid, paid);
+end $$;

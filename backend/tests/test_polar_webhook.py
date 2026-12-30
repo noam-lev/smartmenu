@@ -225,3 +225,21 @@ def test_first_failed_payment_emails_owner_once(client, fake_db, polar, monkeypa
     _post(client, "subscription.active", _sub(modified_at="2026-12-21T12:00:00Z"), "evt-4")
     _post(client, "subscription.past_due", _sub(status="past_due", modified_at="2026-12-21T13:00:00Z"), "evt-5")
     assert sent == ["rest-A", "rest-A"]
+
+
+def test_applied_events_are_reported_under_the_owner(client, fake_db, polar, monkeypatch):
+    from services import analytics
+
+    sent = []
+    monkeypatch.setattr(analytics, "enabled", lambda: True)
+    monkeypatch.setattr(analytics, "capture", lambda user, event, props=None: sent.append((user, event, props)))
+    owner = next(
+        m["user_id"] for m in fake_db.tables["restaurant_members"]
+        if m["restaurant_id"] == "rest-A" and m["role"] == "owner"
+    )
+    _post(client, "subscription.created", _sub(), msg_id="evt-a")
+    _post(client, "subscription.active", _sub(), msg_id="evt-b")
+    _post(client, "subscription.active", _sub(), msg_id="evt-b")  # duplicate delivery
+    assert sent == [
+        (owner, "subscription_activated", {"restaurant_id": "rest-A", "plan": "pro", "billing_interval": "month"})
+    ]

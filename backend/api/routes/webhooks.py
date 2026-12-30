@@ -11,11 +11,42 @@ from supabase import Client
 from api.dependencies import get_supabase_client
 from core.config import get_settings
 from db.stores.billing import BillingStore
-from services import billing
+from services import analytics, billing
 from services.billing_email import notify_payment_failed
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["webhooks"])
+
+
+# Polar event -> product event. `created` and `updated` also fire for changes nobody cares about.
+_ANALYTICS_EVENTS = {
+    "subscription.active": "subscription_activated",
+    "subscription.canceled": "subscription_canceled",
+    "subscription.uncanceled": "subscription_resumed",
+    "subscription.revoked": "subscription_ended",
+    "subscription.past_due": "payment_failed",
+}
+
+
+async def _report(
+    store: BillingStore, event_type: str, restaurant_id: str | None, subscription_id: str, fields: dict
+) -> None:
+    """Send the billing event under the owner's user id. Never fails the webhook."""
+    event = _ANALYTICS_EVENTS.get(event_type)
+    if not event or not analytics.enabled():
+        return
+    try:
+        found = await store.owner_of_subscription(restaurant_id, subscription_id)
+        if found is None:
+            return
+        owner_id, restaurant_id = found
+        analytics.capture(owner_id, event, {
+            "restaurant_id": restaurant_id,
+            "plan": fields.get("plan_tier"),
+            "billing_interval": fields.get("billing_interval"),
+        })
+    except Exception:
+        logger.warning("Billing event %s was not reported", event_type, exc_info=True)
 
 
 @router.post("/polar")
@@ -56,4 +87,6 @@ async def polar_webhook(request: Request, client: Client = Depends(get_supabase_
         logger.error("Polar subscription %s has no restaurant_id metadata and no known row: payment NOT applied", data.get("id"))
     if failed_for:
         await notify_payment_failed(client, failed_for)
+    if result == "applied":
+        await _report(store, event_type, billing.restaurant_id_of(data), str(data.get("id") or ""), fields)
     return {"result": result}

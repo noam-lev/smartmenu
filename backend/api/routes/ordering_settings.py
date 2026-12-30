@@ -29,6 +29,7 @@ from db.stores.accounts import AccountStore
 from db.stores.orders import OrderStore
 from db.stores.platform_flags import PlatformFlagsStore
 from db.stores.tax_countries import TaxCountriesStore
+from services import analytics
 
 owner_router = APIRouter(tags=["owner"])
 superadmin_router = APIRouter(tags=["superadmin"])
@@ -152,6 +153,14 @@ async def put_ordering_settings(
             "country": body.country or None,
         },
     )
+    prefs = body.ordering
+    analytics.capture(access["user_id"], "ordering_settings_saved", {
+        "restaurant_id": access["restaurant_id"],
+        "enabled": any(prefs.channels.model_dump().values()),
+        **{f"channel_{name}": on for name, on in prefs.channels.model_dump().items()},
+        "waiter_call": prefs.waiter_call,
+        "auto_accept": prefs.auto_accept,
+    })
     return await _view(access["restaurant_id"], store, accounts, client, countries)
 
 

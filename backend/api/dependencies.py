@@ -18,6 +18,7 @@ from db.stores.accounts import AccountStore
 from db.stores.menus import MenuStore
 from db.stores.base import Store
 from db.supabase_dal import SupabaseDAL
+from services import analytics
 
 logger = logging.getLogger(__name__)
 
@@ -96,6 +97,7 @@ def _build_access_context(
 
 
 async def get_current_user(
+    request: Request,
     authorization: str | None = Header(default=None),
     supabase_client: Client = Depends(get_supabase_client),
 ) -> str:
@@ -134,6 +136,7 @@ async def get_current_user(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
+    request.state.user_id = user_id  # read when a refusal is reported (main.py)
     return user_id
 
 
@@ -283,6 +286,7 @@ class FeatureAccessChecker:
             ) from None
 
         if not allowed:
+            analytics.capture(access["user_id"], "limit_hit", {"limit": "forbidden_plan", "feature": self.feature_name})
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=f"Upgrade your plan to access: {self.feature_name}",

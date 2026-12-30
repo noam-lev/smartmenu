@@ -12,6 +12,7 @@ class MenuRepository(ABC):
         menu_slug: str | None = None,
         *,
         scheduled: bool = False,
+        include_hidden: bool = False,
     ) -> MenuPayload | None:
         """Fetch the complete diner menu payload by restaurant slug."""
         raise NotImplementedError

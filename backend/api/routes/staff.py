@@ -8,31 +8,37 @@ import time
 import uuid
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 from supabase import Client
 
 from api.dependencies import (
     RestaurantAccessContext,
     get_accounts,
+    get_db,
     get_supabase_client,
     verify_restaurant_access,
     verify_staff_access,
 )
 from api.routes.orders import OrderLineBody, _refuse, get_menu_reader, get_orders
 from core.config import get_settings
+from core.exceptions import MenuNotFoundError
 from core.features import DEFAULT_PLAN_TIER, effective_limit
 from core.locales import FALLBACK_LOCALE
+from core.menu_localize import resolve_effective_locale, slim_menu_payload
 from core.order_pricing import OrderError
 from core.ordering import Capabilities, ordering_capabilities
+from db.repository import MenuRepository
 from db.stores.accounts import AccountStore
 from db.stores.admin import AdminStore, UserLookupError
 from db.stores.menu_read import MenuReadStore
 from db.stores.orders import OrderStore
 from db.stores.plan_limits import PlanLimitsStore
 from db.stores.platform_flags import PlatformFlagsStore
+from models.schemas import MenuPayload
 from services.order_service import place_order
 from services.staff_email import app_origin, send_staff_invite
+from services import analytics
 
 logger = logging.getLogger(__name__)
 
@@ -114,6 +120,21 @@ async def staff_context(
     """What the waiter screen needs to know before it shows anything."""
     _, caps = await _capabilities(restaurant_slug, store, accounts, client)
     return {"can_order": caps.waiter, "table_count": caps.table_count, "tables": caps.tables, "role": access["role"]}
+
+
+@router.get("/{restaurant_slug}/staff-menu", response_model=MenuPayload)
+async def staff_menu(
+    restaurant_slug: str,
+    lang: str | None = Query(default=None),
+    menu: str | None = Query(default=None),
+    _access: RestaurantAccessContext = Depends(verify_staff_access),
+    db: MenuRepository = Depends(get_db),
+) -> MenuPayload:
+    """The menu page as owners and waiters see it: hidden dishes included, flagged is_visible=False."""
+    payload = await db.get_fat_menu_by_slug(restaurant_slug, menu, scheduled=True, include_hidden=True)
+    if payload is None:
+        raise MenuNotFoundError(code=await db.diagnose_menu_not_found_reason(restaurant_slug))
+    return slim_menu_payload(payload, resolve_effective_locale(lang, payload.restaurant.default_locale))
 
 
 @router.post("/{restaurant_slug}/staff-orders", status_code=status.HTTP_201_CREATED)
@@ -204,6 +225,8 @@ async def add_staff(
         raise _refuse("lookup_failed", "Could not add this address.", status.HTTP_502_BAD_GATEWAY) from exc
     if not await admin.add_member(restaurant_id, user_id, "staff"):
         raise _refuse("already_member", "This person already has access.", status.HTTP_409_CONFLICT)
+    waiters = sum(1 for m in members if m["role"] == "staff") + 1
+    analytics.capture(access["user_id"], "waiter_added", {"restaurant_id": restaurant_id, "waiters": waiters})
     sent = await _invite(store, restaurant_slug, user_id, email, request)
     return {"user_id": user_id, "email": email, "invite_sent": sent}
 

@@ -530,6 +530,13 @@
               }
             ],
             "title": "Ui Lang"
+          },
+          "utm": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Utm",
+            "type": "object"
           }
         },
         "required": [
@@ -785,6 +792,116 @@
         "title": "MenuDuplicatePayload",
         "type": "object"
       },
+      "MenuEvent": {
+        "properties": {
+          "category_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Id"
+          },
+          "item_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item Id"
+          },
+          "locale": {
+            "default": "",
+            "maxLength": 8,
+            "title": "Locale",
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "menu_viewed",
+              "item_opened",
+              "category_viewed",
+              "language_changed",
+              "cart_item_added"
+            ],
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "title": "MenuEvent",
+        "type": "object"
+      },
+      "MenuEventBatch": {
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/MenuEvent"
+            },
+            "maxItems": 30,
+            "minItems": 1,
+            "title": "Events",
+            "type": "array"
+          },
+          "lcp_ms": {
+            "anyOf": [
+              {
+                "maximum": 120000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lcp Ms"
+          },
+          "menu_id": {
+            "format": "uuid",
+            "title": "Menu Id",
+            "type": "string"
+          },
+          "source": {
+            "default": "link",
+            "enum": [
+              "qr",
+              "table",
+              "link"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "table": {
+            "anyOf": [
+              {
+                "maximum": 9999.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Table"
+          }
+        },
+        "required": [
+          "menu_id",
+          "events"
+        ],
+        "title": "MenuEventBatch",
+        "type": "object"
+      },
       "MenuItemCreateRequest": {
         "description": "Validated body for creating a menu item under a category.",
         "properties": {
@@ -921,6 +1038,17 @@
             ],
             "title": "Is Available"
           },
+          "is_visible": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Visible"
+          },
           "name": {
             "anyOf": [
               {
@@ -989,6 +1117,11 @@
           },
           "is_available": {
             "title": "Is Available",
+            "type": "boolean"
+          },
+          "is_visible": {
+            "default": true,
+            "title": "Is Visible",
             "type": "boolean"
           },
           "metadata": {
@@ -2868,6 +3001,51 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/diner/events/{restaurant_slug}": {
+      "post": {
+        "operationId": "record_menu_events_api_diner_events__restaurant_slug__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "restaurant_slug",
+            "required": true,
+            "schema": {
+              "title": "Restaurant Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MenuEventBatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Record Menu Events",
+        "tags": [
+          "diner"
+        ]
+      }
+    },
     "/api/diner/menus/{restaurant_slug}": {
       "get": {
         "operationId": "get_diner_menu_api_diner_menus__restaurant_slug__get",
@@ -7599,6 +7777,97 @@
         ]
       }
     },
+    "/api/owner/{restaurant_slug}/staff-menu": {
+      "get": {
+        "description": "The menu page as owners and waiters see it: hidden dishes included, flagged is_visible=False.",
+        "operationId": "staff_menu_api_owner__restaurant_slug__staff_menu_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "restaurant_slug",
+            "required": true,
+            "schema": {
+              "title": "Restaurant Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "lang",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Lang"
+            }
+          },
+          {
+            "in": "query",
+            "name": "menu",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Menu"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MenuPayload"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Staff Menu",
+        "tags": [
+          "owner"
+        ]
+      }
+    },
     "/api/owner/{restaurant_slug}/staff-orders": {
       "post": {
         "operationId": "create_staff_order_api_owner__restaurant_slug__staff_orders_post",
@@ -7797,6 +8066,91 @@
           }
         },
         "summary": "Resend Invite",
+        "tags": [
+          "owner"
+        ]
+      }
+    },
+    "/api/owner/{restaurant_slug}/stats": {
+      "get": {
+        "operationId": "get_stats_api_owner__restaurant_slug__stats_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "restaurant_slug",
+            "required": true,
+            "schema": {
+              "title": "Restaurant Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": "30",
+              "enum": [
+                "7",
+                "30"
+              ],
+              "title": "Days",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "locale",
+            "required": false,
+            "schema": {
+              "default": "he",
+              "maxLength": 8,
+              "title": "Locale",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Stats Api Owner  Restaurant Slug  Stats Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Stats",
         "tags": [
           "owner"
         ]
@@ -9664,6 +10018,57 @@
         "summary": "Refund Preview",
         "tags": [
           "superadmin-restaurants"
+        ]
+      }
+    },
+    "/api/superadmin/stats": {
+      "get": {
+        "operationId": "get_platform_stats_api_superadmin_stats_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Platform Stats Api Superadmin Stats Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Platform Stats",
+        "tags": [
+          "superadmin"
         ]
       }
     },

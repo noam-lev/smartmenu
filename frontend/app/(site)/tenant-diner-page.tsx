@@ -10,6 +10,7 @@ import OwnerDrawer from "../../components/diner/OwnerDrawer";
 import OwnerMenuButton from "../../components/diner/OwnerMenuButton";
 import ItemBottomSheet from "../../components/ItemBottomSheet";
 import MenuItemCard from "../../components/MenuItemCard";
+import { useStaffMenu } from "@/hooks/useStaffMenu";
 import MenuSwitcher from "../../components/diner/MenuSwitcher";
 import CallStaffBar from "../../components/diner/CallStaffBar";
 import OrderCheckout from "../../components/diner/OrderCheckout";
@@ -21,6 +22,7 @@ import { addedTax } from "../../lib/tax";
 import OrderStatusBanner from "../../components/diner/OrderStatusBanner";
 import SocialLinksFooter from "../../components/SocialLinksFooter";
 import { parseSocialLinksForDisplay } from "../../lib/socialLinks";
+import { useDinerBeacon } from "@/hooks/useDinerBeacon";
 import { useAuthUser } from "../../hooks/useAuthUser";
 import { useTenantLocale } from "../../context/TenantLocaleContext";
 import { useMenuData } from "../../hooks/useMenuData";
@@ -66,11 +68,19 @@ export function TenantDinerPage({
     );
     setActiveCategoryId(sortedCategories[0]?.id ?? "");
   }, []);
-  const { menuPayload, isMenuLoading, menuError } = useMenuData(
+  const { userId, isLoading: isAuthLoading } = useAuthUser(initialUserId);
+  const {
+    menuPayload: publicPayload,
+    isMenuLoading,
+    menuError,
+    requestedLang,
+  } = useMenuData(
     restaurantSlug,
     { onMenuLoaded: handleMenuLoaded },
     menuSlug,
   );
+  // Team members also get the hidden dishes, shown pale and not orderable.
+  const menuPayload = useStaffMenu(publicPayload, restaurantSlug, userId ?? null, requestedLang, menuSlug);
   const actualMenuSlug = menuPayload?.menu.slug;
   // The address bar keeps the URL the diner arrived on. Old links, QR codes and "current"
   // follow the schedule, so rewriting them to the menu shown now would pin it for later visits.
@@ -85,7 +95,7 @@ export function TenantDinerPage({
     const map = new Map<string, boolean>();
     for (const category of categories) {
       for (const item of category.items) {
-        map.set(item.id, item.is_available);
+        map.set(item.id, item.is_available && item.is_visible !== false);
       }
     }
     return map;
@@ -106,11 +116,13 @@ export function TenantDinerPage({
     setMenuPayloadState(menuPayload);
   }, [menuPayload]);
 
-  const { userId } = useAuthUser(initialUserId);
   const { restaurants, isLoading: isOwnerLoading } = useOwnerRestaurants(userId, restaurantSlug);
   const hasRestaurants = restaurants.length > 0;
   const member = useStaffMember(restaurantSlug, hasRestaurants ? null : userId ?? null);
   useOwnerDrawerQueryParam(setIsOwnerDrawerOpen, Boolean(userId && (hasRestaurants || member)));
+  // Signed-in people are owners and staff: their own visits are not counted.
+  const record = useDinerBeacon(restaurantSlug, menuPayload?.menu.id, locale, !isAuthLoading && !userId);
+
   const hasMounted = useSyncExternalStore(
     () => () => {},
     () => true,
@@ -241,10 +253,11 @@ export function TenantDinerPage({
   };
 
   const openItemSheet = (item: MenuItem) => {
-    if (!item.is_available) {
+    if (!item.is_available || item.is_visible === false) {
       return;
     }
 
+    record("item_opened", { item_id: item.id });
     setSelectedItem(item);
     setIsUpsellStep(false);
     setActiveUpsellRule(null);
@@ -274,6 +287,7 @@ export function TenantDinerPage({
           activeEntry.target.getAttribute("data-category-id") ?? "";
         if (nextCategoryId) {
           setActiveCategoryId(nextCategoryId);
+          record("category_viewed", { category_id: nextCategoryId });
         }
       },
       {
@@ -286,13 +300,14 @@ export function TenantDinerPage({
     sections.forEach((section) => observer.observe(section));
 
     return () => observer.disconnect();
-  }, [categories]);
+  }, [categories, record]);
 
   const handlePrimaryAdd = (selections: SelectedModifier[], variantId: string) => {
     if (!selectedItem) {
       return;
     }
 
+    record("cart_item_added", { item_id: selectedItem.id });
     addOrMergeLine({
       restaurantSlug: cartScope,
       menuItemId: selectedItem.id,

@@ -1,13 +1,15 @@
 import logging
 
-from fastapi import FastAPI, Request, status
+from fastapi import FastAPI, HTTPException, Request, status
+from fastapi.exception_handlers import http_exception_handler
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 
-from api.routes import diner, floor, internal, marketing, onboarding, ordering_settings, orders, printing, owner, owner_billing, owner_menus, service_calls, superadmin, superadmin_flags, superadmin_plan_limits, superadmin_restaurants, staff, webhooks
+from api.routes import diner, diner_events, floor, internal, marketing, onboarding, ordering_settings, orders, printing, owner, owner_billing, owner_menus, owner_stats, service_calls, superadmin, superadmin_flags, superadmin_plan_limits, superadmin_restaurants, superadmin_stats, staff, webhooks
 from core.config import Settings, get_settings
 from core.exceptions import CustomHTTPException
 from core.timing import TimingMiddleware
+from services import analytics
 
 logger = logging.getLogger(__name__)
 
@@ -95,6 +97,17 @@ async def custom_http_exception_handler(
     )
 
 
+@app.exception_handler(HTTPException)
+async def limit_reporting_exception_handler(request: Request, exc: HTTPException) -> Response:
+    """Counts the times a signed-in user ran into a plan limit, then answers as usual."""
+    detail = exc.detail if isinstance(exc.detail, dict) else {}
+    code = detail.get("reason") or detail.get("code")
+    user_id = getattr(request.state, "user_id", None)
+    if user_id and code in analytics.PLAN_LIMIT_CODES:
+        analytics.capture(user_id, "limit_hit", {"limit": code})
+    return await http_exception_handler(request, exc)
+
+
 @app.exception_handler(Exception)
 async def unhandled_exception_handler(
     request: Request,
@@ -113,9 +126,11 @@ async def health_check() -> dict[str, str]:
 
 
 app.include_router(diner.router, prefix="/api/diner")
+app.include_router(diner_events.router, prefix="/api/diner")
 app.include_router(orders.diner_router, prefix="/api/diner")
 app.include_router(orders.owner_router, prefix="/api/owner")
 app.include_router(ordering_settings.owner_router, prefix="/api/owner")
+app.include_router(owner_stats.router, prefix="/api/owner")
 app.include_router(staff.router, prefix="/api/owner")
 app.include_router(printing.owner_router, prefix="/api/owner")
 app.include_router(printing.printer_router, prefix="/api/print")
@@ -132,6 +147,7 @@ app.include_router(superadmin.router, prefix="/api/superadmin")
 app.include_router(superadmin_restaurants.router, prefix="/api/superadmin")
 app.include_router(superadmin_plan_limits.router, prefix="/api/superadmin")
 app.include_router(superadmin_flags.router, prefix="/api/superadmin")
+app.include_router(superadmin_stats.router, prefix="/api/superadmin")
 app.include_router(ordering_settings.superadmin_router, prefix="/api/superadmin")
 app.include_router(webhooks.router, prefix="/api/webhooks")
 

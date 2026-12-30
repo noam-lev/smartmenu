@@ -184,7 +184,7 @@ class ItemStore(Store):
         response = (
             self._client.table("menu_items")
             .select(
-                "id,name,description,base_price,is_available,image_url,metadata,translations"
+                "id,name,description,base_price,is_available,is_visible,image_url,metadata,translations"
             )
             .eq("id", item_id)
             .eq("restaurant_id", restaurant_id)
@@ -207,6 +207,7 @@ class ItemStore(Store):
             "description": str(row.get("description") or ""),
             "base_price": _to_float(row.get("base_price")),
             "is_available": bool(row.get("is_available")),
+            "is_visible": row.get("is_visible") is not False,
             "image_url": image_out,
             "tags": _as_string_list(metadata.get("tags")),
             "metadata": metadata if metadata else None,
@@ -296,6 +297,7 @@ class ItemStore(Store):
                 description,
                 base_price,
                 is_available,
+                is_visible,
                 sort_order,
                 image_url,
                 metadata,
@@ -335,6 +337,7 @@ class ItemStore(Store):
             "description": str(row.get("description") or ""),
             "base_price": _to_float(row.get("base_price")),
             "is_available": bool(row.get("is_available")),
+            "is_visible": row.get("is_visible") is not False,
             "sort_order": int(row.get("sort_order") or 0),
             "image_url": image_out,
             "tags": _as_string_list(metadata.get("tags")),

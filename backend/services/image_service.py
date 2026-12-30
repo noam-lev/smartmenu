@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import os
 import uuid
+from urllib.parse import urlparse
 
 import cloudinary
 import cloudinary.uploader
@@ -13,6 +14,9 @@ logger = logging.getLogger(__name__)
 
 _configured = False
 _LEGACY_ROOT = "smartmenu"
+# Folders next to the restaurant folders that hold many owners' images. A restaurant
+# with one of these slugs must not get delete rights over them.
+SHARED_FOLDERS = frozenset({"drafts", "onboarding"})
 
 
 def folder_root() -> str:
@@ -38,12 +42,23 @@ def draft_folder(draft_id: str) -> str:
 
 
 def url_in_restaurant_scope(url: str, slug: str) -> bool:
-    """True if the URL lives in this restaurant's folder, in the current
-    environment root or the legacy ``smartmenu/`` root (images uploaded before
-    the per-environment split keep working)."""
+    """True if the image that ``delete_image`` would destroy for this URL lives in
+    this restaurant's folder, in the current environment root or the legacy
+    ``smartmenu/`` root (images uploaded before the per-environment split).
+
+    Checks the public_id itself, never the raw URL: the folder name can appear in
+    a query string while the path points at another restaurant's image."""
     slug = slug.lower()
-    return any(
-        f"/{root}/{slug}/" in url for root in (folder_root(), _LEGACY_ROOT)
+    if slug in SHARED_FOLDERS:
+        return False
+    parsed = urlparse(url)
+    if parsed.scheme != "https" or parsed.netloc != "res.cloudinary.com":
+        return False
+    public_id = _extract_public_id(url)
+    if not public_id:
+        return False
+    return public_id.startswith(
+        tuple(f"{root}/{slug}/" for root in (folder_root(), _LEGACY_ROOT))
     )
 
 
@@ -141,8 +156,6 @@ def _extract_public_id(url: str) -> str | None:
 
     We need to strip the version prefix and file extension.
     """
-    from urllib.parse import urlparse
-
     parsed = urlparse(url)
     path = parsed.path  # e.g. /image/upload/v1234567890/smartmenu/slug/abc.jpg
 
