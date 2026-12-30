@@ -16,6 +16,7 @@ import type { SuperadminLang } from "../../../lib/superadminI18n";
 
 const NAV_ITEMS = [
   { href: "/superadmin", labelKey: "nav.dashboard", end: true },
+  { href: "/superadmin/business", labelKey: "nav.business", end: false },
   { href: "/superadmin/restaurants", labelKey: "nav.restaurants", end: false },
   { href: "/superadmin/onboarding", labelKey: "nav.onboarding", end: false },
 ] as const;
