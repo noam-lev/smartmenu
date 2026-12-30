@@ -30,6 +30,18 @@ def format_amount(cents: int, currency: str) -> str:
     return f"{symbol}{number}" if symbol else f"{number} {currency.upper()}"
 
 
+def discounted(cents: int, discount: Any, currency: str) -> int:
+    """`cents` after a Polar discount (percentage in basis points, or a fixed amount per currency)."""
+    if not isinstance(discount, dict):
+        return cents
+    if discount.get("basis_points"):
+        return cents - cents * int(discount["basis_points"]) // 10_000
+    off = (discount.get("amounts") or {}).get(currency)
+    if off is None and discount.get("currency") == currency:
+        off = discount.get("amount")
+    return max(0, cents - int(off or 0))
+
+
 async def _next_charge(client: PolarClient, subscription_id: str, settings: Settings) -> tuple[str, str] | None:
     """(plan, price) of the first charge, honouring a plan change waiting for the end of the trial."""
     live = await client.get_subscription(subscription_id)
@@ -42,6 +54,8 @@ async def _next_charge(client: PolarClient, subscription_id: str, settings: Sett
     cents: Any = live.get("amount")
     if pending:
         cents = (await client.get_product_prices(product_id)).get(currency)
+        if isinstance(cents, int):  # `amount` already includes a coupon; a list price does not
+            cents = discounted(cents, live.get("discount"), currency)
     if product is None or not isinstance(cents, int):
         return None
     return product[0], format_amount(cents, currency)

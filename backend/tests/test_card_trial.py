@@ -13,7 +13,7 @@ from api.routes import owner_billing
 from core.config import get_settings
 from db.stores.billing import BillingStore
 from services import billing
-from services.card_trial_reminder import run_card_reminders
+from services.card_trial_reminder import discounted, run_card_reminders
 from services.email import build_email
 from services.polar_client import PolarClient
 from tests.conftest import OWNER_A, auth
@@ -193,3 +193,9 @@ def test_pay_now_with_another_plan_schedules_it_before_ending_the_trial(client, 
     assert _post(client, "pay-now", {"plan": "pro"}).json() == {"result": "charged"}
     patches = [json.loads(q.content) for q in SEEN if q.method == "PATCH"]
     assert patches == [{"product_id": "prod-pro-m", "proration_behavior": "next_period"}, {"trial_end": "now"}]
+
+
+def test_reminder_price_keeps_the_coupon():
+    assert discounted(5900, {"basis_points": 5000}, "usd") == 2950
+    assert discounted(5900, {"amounts": {"usd": 1000}}, "usd") == 4900
+    assert discounted(5900, None, "usd") == 5900
