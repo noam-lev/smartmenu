@@ -36,6 +36,7 @@ def scan_summary(menu: dict[str, Any], seconds: float) -> dict[str, Any]:
         "failed_pages": len(menu.get("failed_pages") or []),
         "unclear_pages": len(menu.get("unclear_pages") or []),
         "dishes": len(dishes),
+        "sized": sum(1 for d in dishes if d.get("sizes")),
         "flagged": sum(1 for d in dishes if d.get("flags")),
         "flags": dict(Counter(flag for d in dishes for flag in d.get("flags") or [])),
     }

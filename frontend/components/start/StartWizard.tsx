@@ -129,6 +129,11 @@ export default function StartWizard({ draftId, initialIntent = "signup" }: { dra
   const forwardArrow = rtl ? "←" : "→";
   const hasMenu = Boolean(draft?.parsed_menu) && draft?.status === "parsed";
 
+  const atRestaurantLimit = Boolean(status && !status.can_create && !draft);
+  useEffect(() => {
+    if (atRestaurantLimit) track("limit_hit", { limit: "restaurant_limit" });
+  }, [atRestaurantLimit]);
+
   const signedIn = Boolean(userId);
   useEffect(() => {
     if (!signedIn || !loaded) return;

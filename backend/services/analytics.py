@@ -25,6 +25,14 @@ def _client() -> Posthog | None:
     return Posthog(settings.posthog_key, host=settings.posthog_host, disable_geoip=True)
 
 
+# Refusals an upgrade would lift. Abuse caps (per IP, platform wide) are not listed.
+PLAN_LIMIT_CODES = frozenset({
+    "plan_limit", "forbidden_plan", "restaurant_limit", "menu_limit", "languages_limit",
+    "staff_plan", "staff_limit", "printer_limit", "trial_parse_limit", "monthly_parse_limit",
+    "daily_parse_limit", "translate_daily_limit",
+})
+
+
 def enabled() -> bool:
     return bool(get_settings().posthog_key)
 

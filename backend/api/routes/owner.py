@@ -47,6 +47,7 @@ from models.schemas import (
     SourceMenu,
     check_sizes,
 )
+from services import analytics
 
 logger = logging.getLogger(__name__)
 from services.ai_service import translate_menu_item_fields, translate_source_menu
@@ -81,6 +82,7 @@ async def _enforce_plan_limit(
     limit = effective_limit(str(access.get("plan_tier") or DEFAULT_PLAN_TIER), key, await limits.overrides())
     count = await (limits.count_items if kind == "items" else limits.count_categories)(access["restaurant_id"])
     if count >= limit:
+        analytics.capture(access["user_id"], "limit_hit", {"limit": f"{kind}_limit"})
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=f"Plan limit reached: up to {limit} {kind} on your plan. Upgrade to add more.",
