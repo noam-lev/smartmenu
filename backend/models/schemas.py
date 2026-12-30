@@ -65,6 +65,8 @@ class UpsellRuleResponse(BaseModel):
     custom_message: str
     discount_price: float | None = None
     translations: dict[str, Any] | None = None
+    # Server-side only: the offered dish is hidden, so the offer must not be shown.
+    offer_hidden: bool = Field(default=False, exclude=True)
 
 
 class ModifierOptionResponse(BaseModel):
@@ -98,6 +100,8 @@ class MenuItemResponse(BaseModel):
     description: str
     base_price: float
     is_available: bool
+    # False = hidden dish: owners and waiters only, never sent to diners.
+    is_visible: bool = True
     sort_order: int = 0
     image_url: str | None = None
     tags: list[str] = Field(default_factory=list)

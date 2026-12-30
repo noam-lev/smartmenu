@@ -109,6 +109,20 @@ export async function fetchDinerMenu(
   return response.json() as Promise<SlimMenuPayload>;
 }
 
+/** The menu page as owners and waiters see it (hidden dishes included); null for anyone else. */
+export async function fetchStaffMenu(
+  slug: string,
+  lang?: Locale,
+  menuSlug?: string | null,
+): Promise<SlimMenuPayload | null> {
+  const url = buildApiUrl(`/api/owner/${encodeURIComponent(slug)}/staff-menu`, {
+    lang,
+    menu: menuSlug ?? undefined,
+  });
+  const response = await fetch(url, { headers: await getOwnerAuthHeaders(false) });
+  return response.ok ? ((await response.json()) as SlimMenuPayload) : null;
+}
+
 /** Owner admin menu — full multilingual tree (requires auth). */
 /** `menuSlug` omitted = the restaurant's default menu (never the schedule-selected one). */
 export async function fetchOwnerMenu(
@@ -183,6 +197,7 @@ export async function updateMenuItem(
       | "base_price"
       | "translations"
       | "is_available"
+      | "is_visible"
       | "image_url"
       | "metadata"
     >
@@ -207,6 +222,9 @@ export async function updateMenuItem(
   }
   if (data.is_available !== undefined) {
     body.is_available = data.is_available;
+  }
+  if (data.is_visible !== undefined) {
+    body.is_visible = data.is_visible;
   }
   if (data.image_url !== undefined) {
     body.image_url = data.image_url;

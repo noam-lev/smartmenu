@@ -159,6 +159,7 @@ def _slim_menu_item(item: MenuItemResponse, locale: str) -> MenuItemResponse:
         ),
         base_price=item.base_price,
         is_available=item.is_available,
+        is_visible=item.is_visible,
         sort_order=item.sort_order,
         image_url=item.image_url,
         tags=item.tags,
