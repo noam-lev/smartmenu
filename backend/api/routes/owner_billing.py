@@ -329,15 +329,13 @@ async def pay_now(
         live = await client.get_subscription(str(sub_id))
         if live.get("status") != "trialing":
             raise HTTPException(status_code=409, detail="There is no trial to end.")
-        if live.get("pending_update"):
-            await client.clear_pending_update(str(sub_id))
         if live.get("product_id") != target_id:
-            # Applying another product now ends a trial by itself when that product has none.
-            result = await client.change_plan(str(sub_id), product_id=target_id, charge_now=True)
-        else:
-            result = live
-        if result.get("status") == "trialing":
-            result = await client.end_trial(str(sub_id))
+            # Scheduled first, then the trial is ended: the first charge is then the new plan's full price.
+            # (Changing the product "now" during a trial ended it without charging, in the sandbox.)
+            await client.change_trial_plan(str(sub_id), product_id=target_id)
+        elif live.get("pending_update"):
+            await client.clear_pending_update(str(sub_id))
+        result = await client.end_trial(str(sub_id))
     except PolarError as exc:
         logger.warning("Pay now failed for %s: %s %s", access.get("restaurant_id"), exc, exc.detail)
         raise HTTPException(status_code=502, detail=str(exc)) from None

@@ -186,3 +186,10 @@ def test_reminder_goes_once_a_week_before_with_the_pending_plan_price(client, fa
     assert asyncio.run(run())["card_reminders"] == 1
     assert sent[0][2:] == ("pro", "$1")  # the mocked price of the pending plan
     assert asyncio.run(run())["card_reminders"] == 0
+
+
+def test_pay_now_with_another_plan_schedules_it_before_ending_the_trial(client, fake_db, polar):
+    _card_trial(fake_db)
+    assert _post(client, "pay-now", {"plan": "pro"}).json() == {"result": "charged"}
+    patches = [json.loads(q.content) for q in SEEN if q.method == "PATCH"]
+    assert patches == [{"product_id": "prod-pro-m", "proration_behavior": "next_period"}, {"trial_end": "now"}]
