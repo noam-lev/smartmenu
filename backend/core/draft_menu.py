@@ -69,6 +69,15 @@ def coerce_menu(raw: dict[str, Any] | None, source: str) -> dict[str, Any]:
                     "name": iname,
                     "description": idesc or None,
                     "base_price": item.get("base_price") or 0,
+                    "sizes": [
+                        {
+                            "name": _text(size.get("name")),
+                            "price": size.get("price") or 0,
+                            "translations": _clean_translations(size.get("translations"), source, with_description=False),
+                        }
+                        for size in item.get("sizes") or []
+                        if isinstance(size, dict)
+                    ],
                     "image_url": item.get("image_url"),
                     "translations": translations,
                     "page": item.get("page"),
@@ -135,12 +144,24 @@ def to_spec_categories(menu: dict[str, Any], source: str) -> list[dict[str, Any]
             name = base(_text(item.get("name")), tr)
             desc = _text(item.get("description"))
             en = tr.get("en") or {}
+            sizes = [
+                {
+                    "name": base(_text(size.get("name")), size.get("translations") or {}),
+                    "price": size.get("price") or 0,
+                    "translations": size.get("translations") or {},
+                }
+                for size in item.get("sizes") or []
+            ]
+            price = item.get("base_price") or 0
+            if sizes:  # one size is just a price; several are billed by size, "from" the cheapest
+                price = min(s["price"] for s in sizes)
             items.append(
                 {
                     "name": name,
                     "description": desc,
                     "translations": tr,
-                    "base_price": item.get("base_price") or 0,
+                    "base_price": price,
+                    "sizes": sizes if len(sizes) > 1 else [],
                     "name_he": name,
                     "name_en": _text(en.get("name")),
                     "description_he": desc,
@@ -173,6 +194,11 @@ def merge_translation(menu: dict[str, Any], translated: dict[str, Any], target: 
         if name:
             mine.setdefault("translations", {})[target] = {"name": name}
         for mi, ti in zip(mine.get("items") or [], theirs.get("items") or [], strict=True):
+            size_names = ti.get("sizes") or []
+            if len(size_names) == len(mi.get("sizes") or []):
+                for size, translated_name in zip(mi.get("sizes") or [], size_names, strict=True):
+                    if _text(translated_name):
+                        size.setdefault("translations", {})[target] = {"name": _text(translated_name)}
             mi.setdefault("translations", {})[target] = {
                 "name": _text(ti.get("name")) or _text((mi.get("translations") or {}).get(target, {}).get("name")),
                 "description": _text(ti.get("description")),

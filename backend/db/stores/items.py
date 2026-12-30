@@ -12,6 +12,7 @@ from db.mappers import (
     _as_optional_string,
     _as_string_list,
     _first,
+    _sorted_variants,
     _to_float,
 )
 from db.stores.base import Store
@@ -47,13 +48,15 @@ class ItemStore(Store):
         description = fields.get("description")
         dietary_icons = fields.get("dietary_icons")
         metadata = merge_dietary_icons_into_metadata({}, dietary_icons)
+        sizes = fields.get("sizes") or []
+        base_price = min(float(s["price"]) for s in sizes) if sizes else float(fields["base_price"])
         row = {
             "restaurant_id": restaurant_id,
             "menu_id": menu_id,
             "category_id": category_id,
             "name": fields["name"],
             "description": description if isinstance(description, str) else "",
-            "base_price": float(fields["base_price"]),
+            "base_price": base_price,
             "image_url": _as_optional_string(fields.get("image_url")),
             "is_available": True,
             "is_visible": True,
@@ -69,6 +72,9 @@ class ItemStore(Store):
         item_id = str(inserted.get("id") or "")
         if not item_id:
             return None
+
+        if sizes:
+            await self._run(self._set_sizes, item_id, restaurant_id, sizes, base_price)
 
         return await self._run(self._fetch_menu_item_owner_snapshot_full, item_id)
 
@@ -89,6 +95,9 @@ class ItemStore(Store):
         restaurant_id: str,
     ) -> dict[str, Any] | None:
         patch_fields = dict(fields)
+        sizes = patch_fields.pop("sizes", None)
+        if sizes:  # base_price follows the cheapest size
+            patch_fields.pop("base_price", None)
         if "dietary_icons" in patch_fields:
             dietary_icons = patch_fields.pop("dietary_icons")
             current_meta = self._fetch_menu_item_metadata(item_id, restaurant_id) or {}
@@ -97,17 +106,36 @@ class ItemStore(Store):
                 dietary_icons,
             )
 
-        response = (
-            self._client.table("menu_items")
-            .update(patch_fields)
-            .eq("id", item_id)
-            .eq("restaurant_id", restaurant_id)
-            .execute()
-        )
-        updated = _first(response.data or []) if response.data else None
+        updated: dict[str, Any] | None = None
+        if patch_fields:
+            response = (
+                self._client.table("menu_items")
+                .update(patch_fields)
+                .eq("id", item_id)
+                .eq("restaurant_id", restaurant_id)
+                .execute()
+            )
+            updated = _first(response.data or []) if response.data else None
+            if updated is None:
+                return None
+        if sizes is not None:
+            price = patch_fields.get("base_price", (updated or {}).get("base_price"))
+            if not self._set_sizes(item_id, restaurant_id, sizes, price):
+                return None
+            return updated or {"id": item_id}
         if updated is not None and "base_price" in patch_fields:
             self._sync_single_variant_price(item_id, patch_fields["base_price"])
         return updated
+
+    def _set_sizes(
+        self, item_id: str, restaurant_id: str, sizes: list[dict[str, Any]], price: Any
+    ) -> bool:
+        """Replace the item's sizes (empty list: back to a single price) in one transaction."""
+        response = self._client.rpc(
+            "set_item_variants",
+            {"p_restaurant_id": restaurant_id, "p_item_id": item_id, "p_sizes": sizes, "p_price": price},
+        ).execute()
+        return bool(response.data)
 
     def _sync_single_variant_price(self, item_id: str, base_price: Any) -> None:
         """Keep a lone variant's price equal to base_price (owners edit base only).
@@ -272,11 +300,7 @@ class ItemStore(Store):
                 image_url,
                 metadata,
                 translations,
-                item_variants(
-                    id,
-                    name,
-                    price
-                )
+                item_variants(*)
                 """
             )
             .eq("id", item_id)
@@ -288,14 +312,14 @@ class ItemStore(Store):
             return None
 
         metadata = _as_dict(row.get("metadata"))
-        variants_raw = _as_list(row.get("item_variants"))
         variants = [
             {
                 "id": str(v.get("id") or ""),
                 "name": str(v.get("name") or ""),
                 "price": _to_float(v.get("price")),
+                "translations": _as_optional_dict(v.get("translations")),
             }
-            for v in variants_raw
+            for v in _sorted_variants(row.get("item_variants"))
         ]
 
         image_val = row.get("image_url")

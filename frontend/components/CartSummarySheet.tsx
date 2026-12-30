@@ -128,6 +128,9 @@ export default function CartSummarySheet({
                       <p className="truncate text-sm font-semibold text-zinc-900">
                         {getLocalizedText(line, "name", locale)}
                       </p>
+                      {line.variantName ? (
+                        <p className="mt-1 text-xs text-zinc-500">{line.variantName}</p>
+                      ) : null}
                       {line.selections.length > 0 ? (
                         <ul className="mt-1 space-y-0.5 text-xs text-zinc-500">
                           {line.selections.map((modifier) => (

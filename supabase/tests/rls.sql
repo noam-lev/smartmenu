@@ -761,3 +761,61 @@ begin
   if s3 is null or s3 = s1 then raise exception 'a closed visit must not be reused'; end if;
   delete from restaurants where id = rid;
 end $$;
+
+-- Categories created without a color get one, each different; a chosen color and a
+-- later reset to no color are kept.
+do $$
+declare rid uuid; mid uuid; a uuid; n int;
+begin
+  insert into restaurants (name, slug) values ('Colors', 'auto-color') returning id into rid;
+  insert into menus (restaurant_id, name, slug) values (rid, 'Main', 'main-menu') returning id into mid;
+  insert into categories (menu_id, name) values (mid, 'A') returning id into a;
+  insert into categories (menu_id, name) values (mid, 'B'), (mid, 'C');
+  select count(distinct header_color) into n from categories where menu_id = mid;
+  if n <> 3 then raise exception 'expected 3 different colors, got %', n; end if;
+  insert into categories (menu_id, name, header_color) values (mid, 'D', '#112233');
+  if (select header_color from categories where menu_id = mid and name = 'D') <> '#112233' then
+    raise exception 'chosen color overwritten';
+  end if;
+  update categories set header_color = null where id = a;
+  if (select header_color from categories where id = a) is not null then
+    raise exception 'reset to no color was overwritten';
+  end if;
+  delete from restaurants where id = rid;
+end $$;
+
+-- Dish sizes: creation from a draft, owner replace (ids kept, names swappable), tenant check.
+do $$
+declare rid uuid; mid uuid; iid uuid; small_id uuid; large_id uuid;
+begin
+  insert into restaurants (name, slug) values ('Sizes', 'sizes-fn') returning id into rid;
+  insert into menus (restaurant_id, name, slug) values (rid, 'Main', 'main-menu') returning id into mid;
+  perform public._insert_menu_tree(rid, mid, '{"categories":[{"name":"Bakery","items":[
+    {"name":"Bureka","base_price":10,"sizes":[
+      {"name":"Small","price":10,"translations":{"he":{"name":"קטן"}}},{"name":"Large","price":18}]},
+    {"name":"Cookie","base_price":5}]}]}');
+  select id into iid from menu_items where menu_id = mid and name = 'Bureka';
+  if (select count(*) from item_variants where menu_item_id = iid) <> 2 then raise exception 'sizes not inserted'; end if;
+  if (select count(*) from item_variants v join menu_items i on i.id = v.menu_item_id
+      where i.menu_id = mid and i.name = 'Cookie' and v.name = 'Regular') <> 1 then
+    raise exception 'single price must stay Regular';
+  end if;
+  select id into small_id from item_variants where menu_item_id = iid and name = 'Small';
+  select id into large_id from item_variants where menu_item_id = iid and name = 'Large';
+
+  if not public.set_item_variants(rid, iid, jsonb_build_array(
+      jsonb_build_object('id', small_id, 'name', 'Large', 'price', 9),
+      jsonb_build_object('id', large_id, 'name', 'Small', 'price', 20),
+      jsonb_build_object('name', 'Family', 'price', 40)), 0) then raise exception 'set_item_variants failed'; end if;
+  if (select name from item_variants where id = small_id) <> 'Large' then raise exception 'ids not kept on rename'; end if;
+  if (select base_price from menu_items where id = iid) <> 9 then raise exception 'base_price is not the cheapest'; end if;
+
+  if public.set_item_variants(gen_random_uuid(), iid, '[]', 1) then raise exception 'cross-tenant size change'; end if;
+
+  perform public.set_item_variants(rid, iid, '[]', 12);
+  if (select string_agg(name || ':' || price, ',') from item_variants where menu_item_id = iid) <> 'Regular:12' then
+    raise exception 'back to a single price failed';
+  end if;
+  if (select base_price from menu_items where id = iid) <> 12 then raise exception 'base_price after reset'; end if;
+  delete from restaurants where id = rid;
+end $$;

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 
 from openai import AsyncOpenAI
@@ -79,6 +80,7 @@ async def translate_menu_item_fields(
     name: str,
     description: str,
     target_locale: str,
+    sizes: list[str] | None = None,
 ) -> MenuItemTranslationResult:
     api_key = os.getenv("OPENAI_API_KEY")
     if not api_key:
@@ -96,6 +98,12 @@ async def translate_menu_item_fields(
                     f"Translate the following menu item into {target_label}.\n\n"
                     f"Name: {name.strip()}\n"
                     f"Description: {description.strip() or '(empty)'}"
+                    + (
+                        "\nAlso translate these size names into `sizes`, same order and count: "
+                        + json.dumps(sizes, ensure_ascii=False)
+                        if sizes
+                        else ""
+                    )
                 ),
             },
         ],
@@ -208,7 +216,7 @@ async def fill_missing_language(menu: ParsedMenu, source_locale: str) -> ParsedM
 
 _TRANSLATE_MENU_NOTE = (
     "You will receive a restaurant menu as JSON written in {source}. Translate every category name, "
-    "item name and item description into {target} with a professional culinary translation. "
+    "item name, item description and size name into {target} with a professional culinary translation. "
     "Return the SAME structure: same categories, same items, same order, same prices. "
     "Never change, drop, add or reorder anything. Keep well-known dish names (for example Shakshuka, "
     "Hummus, Schnitzel) in their original form. Leave empty descriptions empty."

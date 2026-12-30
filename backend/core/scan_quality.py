@@ -22,8 +22,10 @@ def _text(value: Any) -> str:
     return " ".join(str(value or "").split())
 
 
-def _price(item: dict[str, Any]) -> float:
-    return round(float(item.get("base_price") or 0), 2)
+def _price(item: dict[str, Any]) -> tuple[float, ...]:
+    """The dish's price, followed by the price of every size."""
+    prices = [item.get("base_price"), *(size.get("price") for size in item.get("sizes") or [])]
+    return tuple(round(float(p or 0), 2) for p in prices)
 
 
 def scan_summary(menu: dict[str, Any], seconds: float) -> dict[str, Any]:

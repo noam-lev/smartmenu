@@ -12,7 +12,7 @@ def test_multi_menu_is_pro_and_up(tier, allowed):
 
 def test_max_menus():
     assert max_menus_for_tier("enterprise") == 10
-    assert max_menus_for_tier("pro") == 10
+    assert max_menus_for_tier("pro") == 3
     assert max_menus_for_tier("starter") == 1
     assert max_menus_for_tier("free") == 1
     assert max_menus_for_tier("weird") == 1

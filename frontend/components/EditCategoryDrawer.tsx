@@ -275,6 +275,7 @@ export default function EditCategoryDrawer({
               onChange={setHeaderColor}
               previewLabel={name.trim() || getUiMessage("categoryNameLabel", locale)}
               disabled={isSaving}
+              isNew={isCreateMode}
             />
           </div>
 

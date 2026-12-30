@@ -19,6 +19,17 @@ type ItemTranslationsTabProps = {
   autoTranslateErrorLocale: Locale | null;
   uiLocale: Locale;
   disabled?: boolean;
+  sizes?: SizeRow[];
+  onSizeChange?: (key: string, code: Locale, name: string) => void;
+};
+
+/** A size as typed in the drawer; `name` is in the restaurant's default language. */
+export type SizeRow = {
+  key: string;
+  id?: string;
+  name: string;
+  price: string;
+  translations: Partial<Record<string, string>>;
 };
 
 function localeColumnLabel(code: Locale, uiLocale: Locale): string {
@@ -44,6 +55,8 @@ export default function ItemTranslationsTab({
   autoTranslateErrorLocale,
   uiLocale,
   disabled = false,
+  sizes = [],
+  onSizeChange,
 }: ItemTranslationsTabProps) {
   if (supportedLocales.length <= 1) {
     return (
@@ -149,6 +162,23 @@ export default function ItemTranslationsTab({
                     className="mt-1 w-full resize-y rounded-xl border border-zinc-200 bg-white px-3 py-2.5 text-sm leading-5 text-zinc-900 shadow-sm outline-none focus:border-zinc-400 disabled:opacity-60"
                   />
                 </div>
+
+                {!isDefault
+                  ? sizes.map((size) => (
+                      <input
+                        key={size.key}
+                        type="text"
+                        value={size.translations[code] ?? ""}
+                        placeholder={size.name}
+                        aria-label={`${getUiMessage("sizeName", uiLocale)}: ${size.name}`}
+                        maxLength={100}
+                        onChange={(event) => onSizeChange?.(size.key, code, event.target.value)}
+                        disabled={disabled || isTranslating}
+                        autoComplete="off"
+                        className="w-full rounded-xl border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-900 shadow-sm outline-none focus:border-zinc-400 disabled:opacity-60"
+                      />
+                    ))
+                  : null}
               </div>
             </section>
           );

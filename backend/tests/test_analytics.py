@@ -90,3 +90,12 @@ def test_publish_works_before_the_migration_ran(client, monkeypatch, events) -> 
 def test_capture_is_off_without_a_key() -> None:
     assert not analytics.enabled()
     analytics.capture("user", "anything")
+
+
+def test_edit_counts_sees_a_changed_size_price() -> None:
+    def menu(large: int) -> dict:
+        sizes = [{"name": "S", "price": 10}, {"name": "L", "price": large}]
+        return {"categories": [{"items": [{"name": "Coffee", "base_price": 10, "sizes": sizes}]}]}
+
+    assert edit_counts(menu(14), menu(16))["repriced"] == 1
+    assert edit_counts(menu(14), menu(14))["repriced"] == 0
