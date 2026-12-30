@@ -24,7 +24,13 @@ export function dinerSource(search: string): DinerSource {
   return params.get("src") === "qr" ? "qr" : "link";
 }
 
-export function createDinerBeacon(slug: string, menuId: string, source: DinerSource) {
+/** The table whose QR code was scanned, if the link names one. */
+export function dinerTable(search: string): number | null {
+  const table = Number(new URLSearchParams(search).get("table"));
+  return Number.isInteger(table) && table >= 1 && table <= 9999 ? table : null;
+}
+
+export function createDinerBeacon(slug: string, menuId: string, source: DinerSource, table: number | null = null) {
   let queue: DinerEvent[] = [];
   let timer: ReturnType<typeof setTimeout> | null = null;
   let lcp: number | null = null;
@@ -51,7 +57,7 @@ export function createDinerBeacon(slug: string, menuId: string, source: DinerSou
         method: "POST",
         keepalive: true,
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ menu_id: menuId, source, events, ...(carriesLcp ? { lcp_ms: lcp } : {}) }),
+        body: JSON.stringify({ menu_id: menuId, source, events, ...(table ? { table } : {}), ...(carriesLcp ? { lcp_ms: lcp } : {}) }),
       }).catch(() => undefined);
     }
   };

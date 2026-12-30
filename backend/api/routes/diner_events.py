@@ -45,6 +45,7 @@ class MenuEventBatch(BaseModel):
     menu_id: uuid.UUID
     source: Literal["qr", "table", "link"] = "link"
     lcp_ms: int | None = Field(default=None, ge=0, le=120_000)
+    table: int | None = Field(default=None, ge=1, le=9999)
     events: list[MenuEvent] = Field(min_length=1, max_length=30)
 
 
@@ -98,6 +99,7 @@ async def record_menu_events(
                 "category_id": str(e.category_id) if e.category_id else None,
                 "locale": e.locale or None,
                 "source": body.source,
+                "table_number": body.table,
                 "visitor": visitor,
                 "lcp_ms": body.lcp_ms if e.type == "menu_viewed" else None,
             }

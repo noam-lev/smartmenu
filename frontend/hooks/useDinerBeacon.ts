@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef } from "react";
-import { createDinerBeacon, dinerSource, type DinerEventType } from "@/lib/dinerBeacon";
+import { createDinerBeacon, dinerSource, dinerTable, type DinerEventType } from "@/lib/dinerBeacon";
 import { isStaffRequest } from "@/lib/staffMode";
 
 type Ids = { item_id?: string; category_id?: string };
@@ -17,7 +17,7 @@ export function useDinerBeacon(slug: string, menuId: string | undefined, locale:
 
   useEffect(() => {
     if (!enabled || !menuId || isStaffRequest(window.location.search)) return;
-    const created = createDinerBeacon(slug, menuId, dinerSource(window.location.search));
+    const created = createDinerBeacon(slug, menuId, dinerSource(window.location.search), dinerTable(window.location.search));
     beacon.current = created;
     seenCategories.current = new Set();
     created.add({ type: "menu_viewed", locale: viewedLocale.current });
