@@ -864,3 +864,23 @@ begin
   if (menu_stats(rid, 30)->>'views')::int <> 3 then raise exception 'wrong 30 day stats'; end if;
   delete from restaurants where id in (rid, other);
 end $$;
+
+-- platform statistics: trials, paying plans and activity
+do $$
+declare rid uuid; paid uuid; s jsonb;
+begin
+  insert into restaurants (slug, name) values ('biz-trial', 'Biz trial') returning id into rid;
+  insert into restaurants (slug, name) values ('biz-paid', 'Biz paid') returning id into paid;
+  insert into subscriptions (restaurant_id, plan_tier, status, current_period_end)
+    values (rid, 'free', 'trialing', now() + interval '3 days');
+  insert into subscriptions (restaurant_id, plan_tier, status, payment_provider, billing_interval, cancel_at_period_end)
+    values (paid, 'pro', 'active', 'polar', 'month', true);
+  insert into events (restaurant_id, event_type) values (paid, 'menu_viewed');
+  s := platform_stats();
+  if not (s->'trials_ending') @> '[{"slug": "biz-trial"}]'
+     or not (s->'plans') @> '[{"plan": "pro", "provider": "polar", "interval": "month"}]'
+     or (s->>'canceling')::int < 1
+     or not (s->'top') @> '[{"slug": "biz-paid", "views": 1}]'
+  then raise exception 'wrong platform stats: %', s; end if;
+  delete from restaurants where id in (rid, paid);
+end $$;

@@ -599,3 +599,24 @@ export async function saveTaxCountries(countries: TaxCountry[]): Promise<TaxCoun
   if (!response.ok) throw new Error(readDetailFromBody(raw));
   return (JSON.parse(raw) as { countries: TaxCountry[] }).countries;
 }
+
+export type PlatformStats = {
+  restaurants: { total: number; new_30d: number };
+  active_7d: number;
+  active_30d: number;
+  trials: number;
+  trials_ending: { name: string; slug: string; ends_at: string }[];
+  plans: { plan: string; provider: string; interval: string | null; count: number }[];
+  canceling: number;
+  past_due: number;
+  canceled_30d: number;
+  scans: { plan: string; ok: number; failed: number }[];
+  top: { name: string; slug: string; plan: string; views: number; orders: number }[];
+};
+
+export async function fetchPlatformStats(): Promise<PlatformStats> {
+  const response = await superadminApiFetch("/api/superadmin/stats");
+  const raw = await response.text();
+  if (!response.ok) throw new Error(readDetailFromBody(raw));
+  return JSON.parse(raw) as PlatformStats;
+}

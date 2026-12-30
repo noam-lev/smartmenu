@@ -166,6 +166,7 @@ class FakeSupabase:
         self.auth.admin = _AuthAdmin()  # type: ignore[attr-defined]
         self.rpc_calls: list[tuple[str, Any]] = []
         self.menu_stats: dict[str, Any] = {}
+        self.platform_stats: dict[str, Any] = {}
         self._ids = itertools.count(1)
 
     def new_id(self, table: str) -> str:
@@ -177,6 +178,8 @@ class FakeSupabase:
         self.rpc_calls.append((name, params))
         if name == "menu_stats":  # the SQL is tested in supabase/tests/rls.sql
             return SimpleNamespace(execute=lambda: _Result(self.menu_stats))
+        if name == "platform_stats":
+            return SimpleNamespace(execute=lambda: _Result(self.platform_stats))
         if name == "create_order":
             return SimpleNamespace(execute=lambda: _Result(self._create_order(**(params or {}))))
         if name == "set_order_status":
