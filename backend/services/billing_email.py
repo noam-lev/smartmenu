@@ -1,9 +1,10 @@
-"""Email to the owner when a subscription payment fails (best effort, never breaks the webhook)."""
+"""Emails to the owner about their subscription (best effort, never breaks the webhook)."""
 
 from __future__ import annotations
 
 import asyncio
 import logging
+from datetime import datetime
 
 from supabase import Client
 
@@ -15,10 +16,11 @@ from services.lead_notification import _post_resend
 logger = logging.getLogger(__name__)
 
 
-async def notify_payment_failed(client: Client, restaurant_id: str) -> None:
+async def notify_owner(client: Client, restaurant_id: str, kind: str, period_end: str | None = None) -> None:
+    """Send template `kind` to the restaurant's owners; every button leads to the billing page."""
     settings = get_settings()
     if not settings.resend_api_key:
-        logger.warning("RESEND_API_KEY not set: payment-failed email not sent")
+        logger.warning("RESEND_API_KEY not set: %s email not sent", kind)
         return
     try:
         store = LifecycleStore(client)
@@ -31,7 +33,12 @@ async def notify_payment_failed(client: Client, restaurant_id: str) -> None:
         )
         site = settings.lead_site_url.rstrip("/")
         mail = build_email(
-            "payment_failed", locale, name=rows["name"], site=site, cta_url=f"{site}/restaurants/{rows['slug']}/admin/billing"
+            kind,
+            locale,
+            name=rows["name"],
+            site=site,
+            cta_url=f"{site}/restaurants/{rows['slug']}/admin/billing",
+            date=datetime.fromisoformat(period_end) if period_end else None,
         )
         await asyncio.to_thread(
             _post_resend,
@@ -46,4 +53,4 @@ async def notify_payment_failed(client: Client, restaurant_id: str) -> None:
             },
         )
     except Exception:
-        logger.exception("Payment-failed email failed for restaurant %s", restaurant_id)
+        logger.exception("%s email failed for restaurant %s", kind, restaurant_id)
