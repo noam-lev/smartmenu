@@ -11,7 +11,7 @@ export const PRIVACY_HE: Section[] = [
     "המסעדה: שם, כתובת אינטרנט, שפה, מטבע, תמונות התפריט, התפריט המפוענח, מחירים, תמונות שתעלו.",
     "פעולות בחשבון: סריקה (משך, מספר תמונות ומנות, הצלחה או כישלון), מספר התיקונים לפני הפרסום, פרסום תפריט, הגדרות ההזמנות והוספת מלצרים, הגעה למגבלת תוכנית, שינויים במנוי וקישור הקמפיין שדרכו נרשמתם (אם היה). האירועים נשלחים ל־PostHog עם מזהה חשבון, בלי שם, דוא״ל או תוכן התפריט.",
     "שימוש ואבטחה: כתובת IP, מועדי סריקה, ונתוני טכניים (דפדפן, מכשיר, יומני שרת) לצורך מניעת ניצול לרעה, מכסות ותפעול.",
-    "סועדים שצופים בתפריט: איננו מבקשים מהם להתחבר ואיננו יוצרים להם פרופיל. נאסף מידע טכני בסיסי (למשל IP ויומני שרת) הנדרש לתפעול ולאבטחה.",
+    "סועדים שצופים בתפריט: איננו מבקשים מהם להתחבר ואיננו יוצרים להם פרופיל. כדי להראות למסעדה סטטיסטיקה אנחנו סופרים צפיות בתפריט, מנות וקטגוריות שנצפו, שפה, מקור ההגעה (קוד QR או קישור) וזמן הטעינה, בלי עוגיות ובלי לשמור כתובת IP: מבקרים מופרדים באמצעות טביעה מוצפנת שמתחלפת בכל יום. הרשומות הגולמיות נמחקות אחרי 30 יום ונשארים רק סיכומים יומיים. נאסף מידע טכני בסיסי (למשל IP ויומני שרת) הנדרש לתפעול ולאבטחה.",
     "הזמנות וקריאות למלצר: כשסועד שולח הזמנה נשמרים פרטי ההזמנה, מספר השולחן, שם וטלפון אם נמסרו והערות, וכן מזהה מכשיר אקראי וטביעה מוצפנת (hash) של כתובת ה־IP לצורך מניעת הטרדה. המידע מוצג לצוות המסעדה, ואנחנו מעבדים אותו עבורה.",
   ]},
   { h: "3. למה אנחנו משתמשים במידע", p: [
@@ -63,7 +63,7 @@ export const PRIVACY_EN: Section[] = [
     "Restaurant: name, web address, language, currency, menu photos, the parsed menu, prices, and images you upload.",
     "Account activity: scans (duration, number of photos and dishes, success or failure), how many corrections were made before publishing, menu publishing, ordering settings and waiters added, plan limits reached, subscription changes and the campaign link you signed up through (if any). These events are sent to PostHog with an account ID, without your name, email or menu content.",
     "Usage and security: IP address, scan timestamps, and technical data (browser, device, server logs) for abuse prevention, quotas and operations.",
-    "Diners viewing a menu: we do not ask them to sign in and do not build profiles. Basic technical data (such as IP and server logs) is processed for operation and security.",
+    "Diners viewing a menu: we do not ask them to sign in and do not build profiles. To show the restaurant its statistics we count menu views, the dishes and categories looked at, the language, how the menu was reached (QR code or link) and load time, without cookies and without storing IP addresses: visitors are told apart by a hash that changes every day. Raw records are deleted after 30 days and only daily totals remain. Basic technical data (such as IP and server logs) is processed for operation and security.",
     "Orders and waiter calls: when a diner sends an order we store its contents, the table number, the name and phone number if given, any notes, a random device identifier and a hash of the IP address to prevent abuse. The restaurant's staff see it, and we process it on the restaurant's behalf.",
   ]},
   { h: "3. Why we use it", p: [

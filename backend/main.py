@@ -5,7 +5,7 @@ from fastapi.exception_handlers import http_exception_handler
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 
-from api.routes import diner, floor, internal, marketing, onboarding, ordering_settings, orders, printing, owner, owner_billing, owner_menus, service_calls, superadmin, superadmin_flags, superadmin_plan_limits, superadmin_restaurants, staff, webhooks
+from api.routes import diner, diner_events, floor, internal, marketing, onboarding, ordering_settings, orders, printing, owner, owner_billing, owner_menus, service_calls, superadmin, superadmin_flags, superadmin_plan_limits, superadmin_restaurants, staff, webhooks
 from core.config import Settings, get_settings
 from core.exceptions import CustomHTTPException
 from core.timing import TimingMiddleware
@@ -126,6 +126,7 @@ async def health_check() -> dict[str, str]:
 
 
 app.include_router(diner.router, prefix="/api/diner")
+app.include_router(diner_events.router, prefix="/api/diner")
 app.include_router(orders.diner_router, prefix="/api/diner")
 app.include_router(orders.owner_router, prefix="/api/owner")
 app.include_router(ordering_settings.owner_router, prefix="/api/owner")

@@ -819,3 +819,21 @@ begin
   if (select base_price from menu_items where id = iid) <> 12 then raise exception 'base_price after reset'; end if;
   delete from restaurants where id = rid;
 end $$;
+
+-- menu analytics: only whole days older than 30 are rolled up, and nothing is counted twice
+do $$
+declare rid uuid; old_at timestamptz := date_trunc('day', now() - interval '40 days') + interval '10 hours';
+begin
+  insert into restaurants (slug, name) values ('views-1', 'Views') returning id into rid;
+  insert into events (restaurant_id, event_type, locale, source, visitor, lcp_ms, created_at) values
+    (rid, 'menu_viewed', 'he', 'qr', 'a', 1200, old_at),
+    (rid, 'menu_viewed', 'en', 'link', 'a', null, old_at),
+    (rid, 'menu_viewed', 'he', 'qr', 'b', 800, now());
+  if rollup_menu_events() <> 2 then raise exception 'expected 2 rolled up'; end if;
+  if rollup_menu_events() <> 0 then raise exception 'rolled up twice'; end if;
+  if (select count from menu_daily_stats where restaurant_id = rid and metric = 'visitors') <> 1
+     or (select count from menu_daily_stats where restaurant_id = rid and metric = 'event' and key = 'menu_viewed') <> 2
+     or (select count from menu_daily_stats where restaurant_id = rid and metric = 'lcp_sum') <> 1200
+     or (select count(*) from events where restaurant_id = rid) <> 1
+  then raise exception 'wrong menu rollup'; end if;
+end $$;
