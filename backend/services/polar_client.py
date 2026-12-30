@@ -78,6 +78,9 @@ class PolarClient:
             "metadata": {"restaurant_id": restaurant_id},
             "success_url": success_url,
             "return_url": return_url,
+            # Asks for business name, full address and (optional) tax ID, so invoices carry them.
+            # Polar does not let the tax ID change after the order is placed.
+            "is_business_customer": True,
         }
         if customer_email:
             body["customer_email"] = customer_email

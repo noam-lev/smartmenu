@@ -13,6 +13,8 @@ type Messages = {
   choose: string;
   redirecting: string;
   manage: string;
+  receipts: string;
+  invoiceNote: string;
   pastDueBanner: string;
   pastDueAction: string;
   processing: string;
@@ -54,6 +56,9 @@ const en: Messages = {
   choose: "Choose plan",
   redirecting: "Opening checkout…",
   manage: "Manage subscription",
+  receipts: "Receipts and invoices",
+  invoiceNote:
+    "Receipts and invoices are issued by Polar, our payment provider. Enter your business name and tax ID on the payment page: the tax ID cannot be added after you pay.",
   pastDueBanner: "Your last payment failed. Update your payment details to keep your plan.",
   pastDueAction: "Update payment",
   processing: "Payment received. Activating your plan…",
@@ -134,6 +139,9 @@ const he: Messages = {
   choose: "בחירת מסלול",
   redirecting: "פותח את דף התשלום…",
   manage: "ניהול המנוי",
+  receipts: "קבלות וחשבוניות",
+  invoiceNote:
+    "הקבלות והחשבוניות מונפקות על ידי Polar, ספק תשלומים זר, ואינן חשבונית מס ישראלית. עוסק מורשה? העבירו אותן לרואה החשבון. את שם העסק ומספר העוסק ממלאים בעמוד התשלום, ואי אפשר להוסיף את המספר אחרי התשלום.",
   pastDueBanner: "החיוב האחרון נכשל. עדכנו את פרטי התשלום כדי לשמור על המסלול.",
   pastDueAction: "עדכון תשלום",
   processing: "התשלום התקבל. מפעיל את המסלול…",

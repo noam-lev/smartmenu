@@ -58,6 +58,11 @@ def test_checkout_returns_polar_url_and_sends_restaurant_metadata(client, fake_d
     assert body["success_url"] == "https://app.example/restaurants/alpha/admin?billing=success"
 
 
+def test_checkout_asks_for_business_details(client, fake_db, polar):
+    _checkout(client)
+    assert json.loads(SEEN[-1].content)["is_business_customer"] is True
+
+
 def test_checkout_picks_yearly_product(client, fake_db, polar):
     _checkout(client, interval="year")
     assert json.loads(SEEN[0].content)["products"] == ["prod-pro-y"]

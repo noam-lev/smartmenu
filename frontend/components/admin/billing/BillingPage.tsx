@@ -234,6 +234,19 @@ export default function BillingPage({ restaurantSlug }: { restaurantSlug: string
                   {busy === "portal" ? t.redirecting : t.manage}
                 </button>
               ) : null}
+              {summary.managed_by_provider ? (
+                <button
+                  type="button"
+                  disabled={busy !== null}
+                  onClick={() => void go("receipts", () => openPortal(restaurantSlug))}
+                  className="ms-2 mt-3 rounded-xl border border-zinc-300 px-4 py-2 text-sm font-semibold text-zinc-700 disabled:opacity-60"
+                >
+                  {busy === "receipts" ? t.redirecting : t.receipts}
+                </button>
+              ) : null}
+              {summary.billing_enabled || summary.managed_by_provider ? (
+                <p className="mt-3 text-xs text-zinc-500">{t.invoiceNote}</p>
+              ) : null}
             </section>
 
             {changeNote ? <p className="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800">{changeNote}</p> : null}
