@@ -12,7 +12,7 @@ from api.dependencies import get_supabase_client
 from core.config import get_settings
 from db.stores.billing import BillingStore
 from services import analytics, billing
-from services.billing_email import notify_payment_failed
+from services.billing_email import notify_owner
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["webhooks"])
@@ -49,6 +49,27 @@ async def _report(
         logger.warning("Billing event %s was not reported", event_type, exc_info=True)
 
 
+async def _email_owner(
+    store: BillingStore,
+    client: Client,
+    restaurant_id: str,
+    before: dict | None,
+    fields: dict,
+    polar_status: str,
+) -> None:
+    """Send the email this change calls for, once. Never fails the webhook."""
+    kind = billing.owner_notice(before, fields, polar_status)
+    if not kind:
+        return
+    try:
+        if not await store.claim_event(billing.notice_key(kind, fields), "email"):
+            return
+    except Exception:
+        logger.exception("Could not record the %s email for restaurant %s", kind, restaurant_id)
+        return
+    await notify_owner(client, restaurant_id, kind, fields.get("current_period_end"))
+
+
 @router.post("/polar")
 async def polar_webhook(request: Request, client: Client = Depends(get_supabase_client)) -> dict[str, str]:
     settings = get_settings()
@@ -76,7 +97,7 @@ async def polar_webhook(request: Request, client: Client = Depends(get_supabase_
     if not await store.claim_event(event_id, event_type):
         return {"result": "duplicate"}
     try:
-        result, failed_for = await store.apply_subscription_detail(
+        result, restaurant_id, before = await store.apply_subscription_detail(
             billing.restaurant_id_of(data), str(data.get("id") or ""), fields
         )
     except Exception:
@@ -85,8 +106,8 @@ async def polar_webhook(request: Request, client: Client = Depends(get_supabase_
         raise HTTPException(status_code=500, detail="Processing failed.") from None
     if result == "unknown":
         logger.error("Polar subscription %s has no restaurant_id metadata and no known row: payment NOT applied", data.get("id"))
-    if failed_for:
-        await notify_payment_failed(client, failed_for)
+    if result == "applied" and restaurant_id:
+        await _email_owner(store, client, restaurant_id, before, fields, str(data.get("status") or "").lower())
     if result == "applied":
         await _report(store, event_type, billing.restaurant_id_of(data), str(data.get("id") or ""), fields)
     return {"result": result}

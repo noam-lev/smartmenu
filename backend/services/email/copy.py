@@ -181,3 +181,9 @@ for _kind, _bodies in BODIES.items():
         _subject, _heading, _ = TEMPLATES[_kind][_loc]
         TEMPLATES[_kind][_loc] = (_subject, _heading, _body)
 TEMPLATES["payment_failed"] = dict(PAYMENT_FAILED)
+
+from services.email.copy_subscription import SUBSCRIPTION_LABELS, SUBSCRIPTION_TEMPLATES  # noqa: E402
+
+for _loc, _labels in SUBSCRIPTION_LABELS.items():
+    COMMON[_loc].update(_labels)
+TEMPLATES.update(SUBSCRIPTION_TEMPLATES)

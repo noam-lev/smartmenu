@@ -213,10 +213,11 @@ def test_revoked_paid_restaurant_enters_normal_grace_ladder(client, fake_db, pol
 def test_first_failed_payment_emails_owner_once(client, fake_db, polar, monkeypatch):
     sent: list[str] = []
 
-    async def fake_notify(_client, restaurant_id):
-        sent.append(restaurant_id)
+    async def fake_notify(_client, restaurant_id, kind, _end=None):
+        if kind == "payment_failed":
+            sent.append(restaurant_id)
 
-    monkeypatch.setattr("api.routes.webhooks.notify_payment_failed", fake_notify)
+    monkeypatch.setattr("api.routes.webhooks.notify_owner", fake_notify)
     _post(client, "subscription.active", _sub())
     _post(client, "subscription.past_due", _sub(status="past_due", modified_at="2026-12-21T10:00:00Z"), "evt-2")
     _post(client, "subscription.past_due", _sub(status="past_due", modified_at="2026-12-21T11:00:00Z"), "evt-3")
@@ -243,3 +244,60 @@ def test_applied_events_are_reported_under_the_owner(client, fake_db, polar, mon
     assert sent == [
         (owner, "subscription_activated", {"restaurant_id": "rest-A", "plan": "pro", "billing_interval": "month"})
     ]
+
+
+# --- owner emails ------------------------------------------------------------------------
+
+
+@pytest.fixture
+def mails(monkeypatch):
+    sent: list[str] = []
+
+    async def fake_notify(_client, _restaurant_id, kind, _end=None):
+        sent.append(kind)
+
+    monkeypatch.setattr("api.routes.webhooks.notify_owner", fake_notify)
+    return sent
+
+
+def _at(hour):
+    return f"2026-12-21T{hour:02d}:00:00Z"
+
+
+def test_active_email_once_across_created_active_updated(client, fake_db, polar, mails):
+    for i, event in enumerate(("subscription.created", "subscription.active", "subscription.updated")):
+        _post(client, event, _sub(), f"evt-{i}")
+    assert mails == ["subscription_active"]
+
+
+def test_card_trial_sends_no_active_email(client, fake_db, polar, mails):
+    _post(client, "subscription.created", _sub(status="trialing"))
+    _post(client, "subscription.active", _sub(modified_at=_at(2)), "evt-2")
+    assert mails == []
+
+
+def test_cancel_then_end_emails(client, fake_db, polar, mails):
+    _post(client, "subscription.active", _sub())
+    canceled = _sub(cancel_at_period_end=True, modified_at=_at(1))
+    _post(client, "subscription.canceled", canceled, "evt-2")
+    _post(client, "subscription.updated", canceled, "evt-3")
+    _post(client, "subscription.revoked", _sub(status="canceled", modified_at=_at(2)), "evt-4")
+    _post(client, "subscription.updated", _sub(status="canceled", modified_at=_at(2)), "evt-5")
+    assert mails == ["subscription_active", "subscription_canceling", "subscription_ended"]
+
+
+def test_dunning_runs_out(client, fake_db, polar, mails):
+    _post(client, "subscription.active", _sub())
+    _post(client, "subscription.past_due", _sub(status="past_due", modified_at=_at(1)), "evt-2")
+    _post(client, "subscription.revoked", _sub(status="unpaid", modified_at=_at(2)), "evt-3")
+    assert mails == ["subscription_active", "payment_failed", "subscription_ended_unpaid"]
+    assert (_row(fake_db)["plan_tier"], _row(fake_db)["status"]) == ("free", "grace")
+
+
+def test_date_is_written_for_the_reader():
+    from services.email import build_email
+
+    end = datetime(2027, 1, 5, tzinfo=UTC)
+    for locale, expected in (("en", "5 January 2027"), ("he", "05.01.2027"), ("ja", "2027年1月5日")):
+        mail = build_email("subscription_canceling", locale, name="X", site="https://t.example", date=end)
+        assert expected in mail.subject and "{date}" not in mail.text + mail.html
