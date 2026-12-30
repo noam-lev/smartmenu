@@ -7,7 +7,7 @@ from typing import Any
 
 from core.features import (
     DEFAULT_PLAN_TIER,
-    max_menus_for_tier,
+    effective_limit,
     plan_meets_feature,
 )
 from db.cleanup import rollback_restaurant
@@ -39,9 +39,10 @@ class RestaurantStore(Store):
         user_id: str,
         is_superadmin: bool,
         current_slug: str | None = None,
+        limit_overrides: dict[str, dict[str, int]] | None = None,
     ) -> list[dict[str, Any]]:
         return await self._run(
-            self._list_restaurants_for_user_sync, user_id, is_superadmin, current_slug
+            self._list_restaurants_for_user_sync, user_id, is_superadmin, current_slug, limit_overrides
         )
 
     async def patch_settings(
@@ -162,6 +163,7 @@ class RestaurantStore(Store):
         user_id: str,
         is_superadmin: bool,
         current_slug: str | None = None,
+        limit_overrides: dict[str, dict[str, int]] | None = None,
     ) -> list[dict[str, Any]]:
         if is_superadmin:
             if not current_slug:
@@ -232,7 +234,9 @@ class RestaurantStore(Store):
                 "slug": str(restaurant.get("slug") or ""),
                 "role": member_role,
                 "multi_menu": is_superadmin or plan_meets_feature(plan_tier, "multi_menu"),
-                "max_menus": max_menus_for_tier("enterprise" if is_superadmin else plan_tier),
+                "max_menus": effective_limit(
+                    "enterprise" if is_superadmin else plan_tier, "max_menus", limit_overrides or {}
+                ),
                 "menus": [
                     {
                         "id": str(m.get("id") or ""),

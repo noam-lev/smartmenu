@@ -10,7 +10,7 @@ import {
 import { useSuperadminLang } from "@/context/SuperadminLangContext";
 import { useFadingStatus } from "@/hooks/useFadingStatus";
 
-/** Edit the item/category/scan/translate limits per plan. Empty field = code default. */
+/** Edit the limits of each plan. Empty field = code default. */
 export default function PlanLimitsCard() {
   const { t } = useSuperadminLang();
   const [data, setData] = useState<PlanLimitsResponse | null>(null);
@@ -79,7 +79,8 @@ export default function PlanLimitsCard() {
                         type="number"
                         min={1}
                         dir="ltr"
-                        className="w-full rounded-lg border border-zinc-300 bg-white px-2 py-1.5 text-sm"
+                        disabled={tier.locked?.includes(k)}
+                        className="w-full rounded-lg border border-zinc-300 bg-white px-2 py-1.5 text-sm disabled:bg-zinc-100 disabled:text-zinc-400"
                         value={draft[tier.tier]?.[k] ?? ""}
                         onChange={(e) =>
                           setDraft((d) => ({

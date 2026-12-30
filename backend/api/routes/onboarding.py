@@ -34,9 +34,9 @@ from api.dependencies import (
 from core import features as q
 from core.currencies import DEFAULT_CURRENCY, SUPPORTED_CURRENCIES
 from core.draft_menu import coerce_menu, merge_translation, to_spec_categories, used_languages
-from core.features import DEFAULT_PLAN_TIER, effective_limit, max_menus_for_tier, plan_meets_feature
+from core.features import DEFAULT_PLAN_TIER, effective_limit, plan_meets_feature
 from core.scan_quality import edit_counts, scan_summary
-from core.locales import SUPPORTED_LOCALES, max_languages_for_tier, restaurant_languages
+from core.locales import SUPPORTED_LOCALES, restaurant_languages
 from db.stores.accounts import AccountStore
 from db.stores.menus import MenuError, MenuStore
 from db.stores.plan_limits import PlanLimitsStore
@@ -387,6 +387,7 @@ async def _add_menu_access(
     user_id: str,
     accounts: AccountStore,
     menus: MenuStore,
+    client: Client,
 ) -> tuple[dict[str, Any], int]:
     """Access context and menu limit for adding a menu: the user must have access to the
     restaurant, the plan must include several menus, and there must be room for one more."""
@@ -394,7 +395,7 @@ async def _add_menu_access(
     tier = "enterprise" if access.get("role") == "superadmin" else str(access.get("plan_tier") or DEFAULT_PLAN_TIER)
     if not plan_meets_feature(tier, "multi_menu"):
         raise _err(403, "forbidden_plan", "Several menus are available on the Pro plan and up.")
-    max_menus = max_menus_for_tier(tier)
+    max_menus = effective_limit(tier, "max_menus", await PlanLimitsStore(client).overrides())
     if len(await menus.list_menus(access["restaurant_id"])) >= max_menus:
         raise _err(403, "menu_limit", "This restaurant reached its number of menus.")
     return access, max_menus
@@ -408,8 +409,9 @@ async def create_add_menu_draft(
     store: OnboardingStore = Depends(get_onboarding_store),
     accounts: AccountStore = Depends(get_accounts),
     menus: MenuStore = Depends(get_menus),
+    client: Client = Depends(get_supabase_client),
 ) -> dict[str, Any]:
-    access, _ = await _add_menu_access(payload.restaurant_slug, request, user_id, accounts, menus)
+    access, _ = await _add_menu_access(payload.restaurant_slug, request, user_id, accounts, menus, client)
     if await store.open_draft_count(user_id) >= q.MAX_OPEN_DRAFTS:
         raise _err(403, "draft_limit", "Finish or delete an existing draft first.")
     basics = await store.restaurant_basics(access["restaurant_id"]) or {}
@@ -513,8 +515,9 @@ async def translate_draft(
         raise _err(400, "invalid_locale", "Unsupported menu language.")
     menu = _draft_menu(draft)
     languages = used_languages(menu, source)
-    if target not in languages and len(languages) + 1 > max_languages_for_tier(DEFAULT_PLAN_TIER):
-        raise _err(403, "languages_limit", "Your plan allows up to 2 languages.")
+    max_languages = effective_limit(DEFAULT_PLAN_TIER, "max_languages", await PlanLimitsStore(client).overrides())
+    if target not in languages and len(languages) + 1 > max_languages:
+        raise _err(403, "languages_limit", f"Your plan allows up to {max_languages} languages.")
     if draft.get("target_restaurant_id"):
         basics = await store.restaurant_basics(str(draft["target_restaurant_id"])) or {}
         if target not in restaurant_languages(basics.get("settings"))[1]:
@@ -732,10 +735,13 @@ async def publish_draft(
             403, "plan_limit",
             f"The free plan allows up to {max_items} items in {max_categories} categories. Remove some and try again.",
         )
-    if not draft.get("target_restaurant_id") and len(used_languages(menu.model_dump(), source)) > max_languages_for_tier(
-        DEFAULT_PLAN_TIER
+    if not draft.get("target_restaurant_id") and len(used_languages(menu.model_dump(), source)) > effective_limit(
+        DEFAULT_PLAN_TIER, "max_languages", limits
     ):
-        raise _err(403, "languages_limit", "Your plan allows up to 2 languages.")
+        raise _err(
+            403, "languages_limit",
+            f"Your plan allows up to {effective_limit(DEFAULT_PLAN_TIER, 'max_languages', limits)} languages.",
+        )
     # The SQL create function keys item photos by "<category index>-<item index>" over this list.
     item_images = {
         f"{ci}-{ii}": item.image_url
@@ -745,7 +751,8 @@ async def publish_draft(
     }
     if draft.get("target_restaurant_id"):
         result = await _publish_added_menu(
-            draft, menu, item_images, request, user_id, store, accounts, menus
+            draft, menu, item_images, request, user_id, store, accounts, menus,
+            client,
         )
         await _report_publish(store, user_id, draft_id, "menu_published", result, menu)
         return result
@@ -825,10 +832,11 @@ async def _publish_added_menu(
     store: OnboardingStore,
     accounts: AccountStore,
     menus: MenuStore,
+    client: Client,
 ) -> dict[str, Any]:
     """Publish a draft that adds a menu to an existing restaurant (one DB transaction)."""
     slug = str(draft["slug"])
-    access, max_menus = await _add_menu_access(slug, request, user_id, accounts, menus)
+    access, max_menus = await _add_menu_access(slug, request, user_id, accounts, menus, client)
     if str(access["restaurant_id"]) != str(draft["target_restaurant_id"]):
         raise _err(403, "wrong_restaurant", "This draft belongs to another restaurant.")
     locale = _source_of(draft)
