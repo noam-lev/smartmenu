@@ -39,6 +39,28 @@ def test_scope_allows_current_and_legacy_only(monkeypatch):
     assert not svc.url_in_restaurant_scope(base + "xsmartmenu/alpha/a.jpg", "alpha")
 
 
+def test_scope_checks_the_image_that_would_be_deleted(monkeypatch):
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    base = "https://res.cloudinary.com/x/image/upload/v1/"
+    mine = "/smartmenu-prod/alpha/"
+    victim = base + "smartmenu-prod/bravo/a.jpg"
+    for url in (
+        victim + "?x=" + mine,
+        victim + "#" + mine,
+        base + "smartmenu-prod/bravo" + mine + "a.jpg",
+        "https://evil.example/x/image/upload/v1" + mine + "a.jpg",
+        "https://res.cloudinary.com" + mine + "a.jpg",
+    ):
+        assert not svc.url_in_restaurant_scope(url, "alpha"), url
+
+
+@pytest.mark.parametrize("slug", ["drafts", "onboarding", "Drafts"])
+def test_shared_folders_are_never_a_restaurants_scope(monkeypatch, slug):
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    url = f"https://res.cloudinary.com/x/image/upload/v1/smartmenu-prod/{slug.lower()}/d1/a.jpg"
+    assert not svc.url_in_restaurant_scope(url, slug)
+
+
 def test_no_route_hardcodes_the_legacy_folder():
     routes = Path(__file__).resolve().parents[1] / "api" / "routes"
     offenders = [p.name for p in routes.rglob("*.py") if re.search(r"""["']smartmenu/""", p.read_text())]

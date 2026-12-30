@@ -114,3 +114,12 @@ def test_delete_image_rejects_other_tenants_folder(client) -> None:
     sneaky = "https://res.cloudinary.com/x/image/upload/v1/xsmartmenu/alpha/pic.jpg"
     r = client.post("/api/owner/alpha/delete-image", json={"file_url": sneaky}, headers=auth(OWNER_A))
     assert r.status_code == 403
+
+
+def test_delete_image_ignores_folder_names_outside_the_path(client, monkeypatch) -> None:
+    deleted: list[str] = []
+    monkeypatch.setattr("api.routes.owner.cloudinary_delete", lambda url: deleted.append(url) or True)
+    url = "https://res.cloudinary.com/x/image/upload/v1/smartmenu/bravo/pic.jpg?x=/smartmenu/alpha/"
+    r = client.post("/api/owner/alpha/delete-image", json={"file_url": url}, headers=auth(OWNER_A))
+    assert r.status_code == 403
+    assert deleted == []
