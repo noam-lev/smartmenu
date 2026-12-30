@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { Locale, MenuItem, ModifierGroup, UpsellRule } from "../types/menu";
+import type { ItemVariant, Locale, MenuItem, ModifierGroup, UpsellRule } from "../types/menu";
 import { useDraggableSheet } from "../hooks/useDraggableSheet";
 import { useImageLoadFailure } from "../hooks/useImageLoadFailure";
 import { useLockBodyScroll } from "../hooks/useLockBodyScroll";
@@ -38,6 +38,8 @@ type ItemBottomSheetProps = {
   locale: Locale;
   currency?: string;
   upsellRule?: UpsellRule;
+  /** False = view-only menu: show the dish and its options, with no add buttons. */
+  canOrder?: boolean;
   labels: {
     quantity: string;
     addToOrder: string;
@@ -47,7 +49,7 @@ type ItemBottomSheetProps = {
   };
   onClose: () => void;
   onQuantityChange: (nextQuantity: number) => void;
-  onPrimaryAdd: (selections: SelectedModifier[]) => void;
+  onPrimaryAdd: (selections: SelectedModifier[], variantId: string) => void;
   onUpsellDecision: (accept: boolean) => void;
 };
 
@@ -212,6 +214,56 @@ function ModifierGroupsSection({
   );
 }
 
+function SizeSection({
+  variants,
+  selectedId,
+  locale,
+  currency,
+  isRtl,
+  onSelect,
+}: {
+  variants: ItemVariant[];
+  selectedId: string;
+  locale: Locale;
+  currency: string;
+  isRtl: boolean;
+  /** Absent on a view-only menu: the sizes are just listed. */
+  onSelect?: (id: string) => void;
+}) {
+  return (
+    <section className="mt-5 space-y-2" dir={isRtl ? "rtl" : "ltr"}>
+      <h4 className="text-sm font-bold text-zinc-900">{getUiMessage("sizeLabel", locale)}</h4>
+      <ul className="space-y-2">
+        {variants.map((variant) => (
+          <li key={variant.id}>
+            <label
+              className={`flex items-center justify-between gap-3 rounded-xl border px-3 py-2.5 ${
+                onSelect && variant.id === selectedId ? "border-zinc-900" : "border-zinc-200"
+              }`}
+            >
+              <span className="flex items-center gap-2.5 text-sm text-zinc-900">
+                {onSelect ? (
+                  <input
+                    type="radio"
+                    name="item-size"
+                    className="h-4 w-4 accent-zinc-900"
+                    checked={variant.id === selectedId}
+                    onChange={() => onSelect(variant.id)}
+                  />
+                ) : null}
+                {getLocalizedText(variant, "name", locale)}
+              </span>
+              <span className="text-sm tabular-nums text-zinc-600">
+                {formatCurrency(variant.price, currency, locale)}
+              </span>
+            </label>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 export default function ItemBottomSheet({
   selectedItem,
   isUpsellStep,
@@ -219,6 +271,7 @@ export default function ItemBottomSheet({
   locale,
   currency = "USD",
   upsellRule,
+  canOrder = true,
   labels,
   onClose,
   onQuantityChange,
@@ -234,6 +287,9 @@ export default function ItemBottomSheet({
   });
   useLockBodyScroll(isOpen);
   useSheetDialogA11y({ isOpen, onClose, panelRef });
+
+  // The diner's pick; an id from another dish matches nothing, which means the first (cheapest) size.
+  const [sizeId, setSizeId] = useState("");
 
   const modifierGroups = useMemo(() => {
     if (!selectedItem?.modifier_groups?.length) {
@@ -278,7 +334,9 @@ export default function ItemBottomSheet({
   const hasMainImage = hasLoadableImage(mainImageUrl);
   const hasUpsellImage = hasLoadableImage(upsellImageKey);
 
-  const variantPrice = resolveVariantPrice(selectedItem);
+  const variants = selectedItem.variants ?? [];
+  const variantId = (variants.find((v) => v.id === sizeId) ?? variants[0])?.id ?? "";
+  const variantPrice = resolveVariantPrice(selectedItem, variantId);
   const cartSelections = buildSelectedModifiers(modifierGroups, modifierSelection);
   const unitPrice = computeUnitPrice(variantPrice, cartSelections);
   const orderTotal = computeLineTotal(unitPrice, quantity);
@@ -288,7 +346,7 @@ export default function ItemBottomSheet({
     if (!canAdd) {
       return;
     }
-    onPrimaryAdd(cartSelections);
+    onPrimaryAdd(cartSelections, variantId);
   };
 
   return (
@@ -346,6 +404,17 @@ export default function ItemBottomSheet({
                 </p>
               ) : null}
 
+              {variants.length > 1 ? (
+                <SizeSection
+                  variants={variants}
+                  selectedId={variantId}
+                  locale={locale}
+                  currency={currency}
+                  isRtl={isRtl}
+                  onSelect={canOrder ? setSizeId : undefined}
+                />
+              ) : null}
+
               <ModifierGroupsSection
                 groups={modifierGroups}
                 locale={locale}
@@ -356,42 +425,46 @@ export default function ItemBottomSheet({
               />
             </div>
 
-            <div className="shrink-0 border-t border-zinc-100 bg-white px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3">
-              <div className="flex items-center justify-between">
-                <p className="text-sm font-medium text-zinc-600">{labels.quantity}</p>
-                <div className="flex items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() => onQuantityChange(Math.max(1, quantity - 1))}
-                    className="flex h-9 w-9 items-center justify-center rounded-full bg-zinc-100 text-lg font-medium text-zinc-900 active:scale-[0.96]"
-                  >
-                    −
-                  </button>
-                  <span className="min-w-6 text-center text-base font-semibold tabular-nums text-zinc-900">
-                    {quantity}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => onQuantityChange(quantity + 1)}
-                    className="flex h-9 w-9 items-center justify-center rounded-full bg-zinc-100 text-lg font-medium text-zinc-900 active:scale-[0.96]"
-                  >
-                    +
-                  </button>
+            {canOrder ? (
+              <div className="shrink-0 border-t border-zinc-100 bg-white px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3">
+                <div className="flex items-center justify-between">
+                  <p className="text-sm font-medium text-zinc-600">{labels.quantity}</p>
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => onQuantityChange(Math.max(1, quantity - 1))}
+                      className="flex h-9 w-9 items-center justify-center rounded-full bg-zinc-100 text-lg font-medium text-zinc-900 active:scale-[0.96]"
+                    >
+                      −
+                    </button>
+                    <span className="min-w-6 text-center text-base font-semibold tabular-nums text-zinc-900">
+                      {quantity}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onQuantityChange(quantity + 1)}
+                      className="flex h-9 w-9 items-center justify-center rounded-full bg-zinc-100 text-lg font-medium text-zinc-900 active:scale-[0.96]"
+                    >
+                      +
+                    </button>
+                  </div>
                 </div>
-              </div>
 
-              <button
-                type="button"
-                onClick={handlePrimaryClick}
-                disabled={!canAdd}
-                className="mt-3 flex w-full items-center justify-center gap-2 rounded-2xl bg-zinc-900 px-4 py-3.5 text-base font-semibold text-white shadow-lg shadow-zinc-900/10 transition active:scale-[0.995] disabled:cursor-not-allowed disabled:bg-zinc-300 disabled:shadow-none"
-              >
-                <span>{labels.addToOrder}</span>
-                <span className="tabular-nums opacity-90">
-                  {formatCurrency(orderTotal, currency, locale)}
-                </span>
-              </button>
-            </div>
+                <button
+                  type="button"
+                  onClick={handlePrimaryClick}
+                  disabled={!canAdd}
+                  className="mt-3 flex w-full items-center justify-center gap-2 rounded-2xl bg-zinc-900 px-4 py-3.5 text-base font-semibold text-white shadow-lg shadow-zinc-900/10 transition active:scale-[0.995] disabled:cursor-not-allowed disabled:bg-zinc-300 disabled:shadow-none"
+                >
+                  <span>{labels.addToOrder}</span>
+                  <span className="tabular-nums opacity-90">
+                    {formatCurrency(orderTotal, currency, locale)}
+                  </span>
+                </button>
+              </div>
+            ) : (
+              <div className="shrink-0 pb-[max(1rem,env(safe-area-inset-bottom))]" />
+            )}
           </>
         ) : (
           <div className="px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))]">

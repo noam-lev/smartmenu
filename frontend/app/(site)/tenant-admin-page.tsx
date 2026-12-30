@@ -10,7 +10,7 @@ import {
   type ChangeEvent,
   type ReactNode,
 } from "react";
-import { GripVertical, Pencil } from "lucide-react";
+import { ArrowLeft, GripVertical, Pencil } from "lucide-react";
 import type { DraggableAttributes, DraggableSyntheticListeners } from "@dnd-kit/core";
 import {
   DndContext,
@@ -59,7 +59,7 @@ import { getMenuLoadErrorMessage } from "../../lib/menuFetchError";
 import { useDialogs } from "../../context/DialogProvider";
 import { useTenantLocale } from "../../context/TenantLocaleContext";
 import { createClient as createSupabaseBrowserClient } from "../../utils/supabase/client";
-import type { FatMenuPayload, Locale, MenuCategory, MenuItem } from "../../types/menu";
+import type { FatMenuPayload, Locale, MenuCategory, MenuItem, MenuItemPatch } from "../../types/menu";
 import {
   getLocalizedText,
   getUiMessage,
@@ -287,7 +287,7 @@ export function TenantAdminPage({
   };
 
   /** Item and category edits save from their own drawers; this only flushes a pending menu-name draft, then leaves edit mode. */
-  const handleSaveAndExit = async () => {
+  const handleBackToMenu = async () => {
     if (isExitingEdit || !menuPayload) {
       return;
     }
@@ -751,7 +751,7 @@ export function TenantAdminPage({
     }
   };
 
-  const handleSaveItem = async (updatedData: Partial<MenuItem>) => {
+  const handleSaveItem = async (updatedData: MenuItemPatch) => {
     if (!menuPayload) {
       return;
     }
@@ -831,7 +831,15 @@ export function TenantAdminPage({
         categories: menuPayload.menu.categories.map((category) => ({
           ...category,
           items: category.items.map((menuItem) =>
-            menuItem.id === itemId ? { ...menuItem, ...updatedData } : menuItem,
+            menuItem.id !== itemId
+              ? menuItem
+              : {
+                  ...menuItem,
+                  ...updatedData,
+                  ...(updatedData.sizes
+                    ? { variants: updatedData.sizes.map((s, i) => ({ ...s, id: s.id ?? `temp-size-${i}` })) }
+                    : {}),
+                },
           ),
         })),
       },
@@ -840,6 +848,8 @@ export function TenantAdminPage({
     try {
       await updateMenuItem(restaurantSlug, itemId, updatedData);
       handleCloseDrawer();
+      // New sizes get their ids from the server.
+      if (updatedData.sizes) await refreshMenuForDrawer().catch(() => undefined);
     } catch (error) {
       setMenuPayload(previousPayload);
       void alert({
@@ -1130,29 +1140,18 @@ export function TenantAdminPage({
             <div className="flex shrink-0 items-center gap-2">
               <button
                 type="button"
-                onClick={() => void handleSaveAndExit()}
+                onClick={() => void handleBackToMenu()}
                 disabled={!menuPayload || isExitingEdit || isMenuNameSaving || isDrawerOpen || isCategoryDrawerOpen}
-                className="rounded-full bg-zinc-900 px-3 py-1.5 text-xs font-semibold text-white shadow-sm disabled:opacity-50"
+                className="inline-flex items-center gap-1 rounded-full bg-zinc-900 px-3 py-1.5 text-xs font-semibold text-white shadow-sm disabled:opacity-50"
               >
-                {getUiMessage("saveChanges", locale)}
+                <ArrowLeft className={`h-3.5 w-3.5 ${isRtl ? "rotate-180" : ""}`} aria-hidden />
+                {getUiMessage("ownerMenusBack", locale)}
               </button>
               <LanguageMenu
                 locale={locale}
                 supportedLocales={supportedLocales}
                 onLocaleChange={setLocale}
               />
-              <button
-                type="button"
-                onClick={() => {
-                  const supabase = createSupabaseBrowserClient();
-                  void supabase.auth.signOut().then(() => {
-                    window.location.href = menuPath(restaurantSlug, menuPayload?.menu.slug);
-                  });
-                }}
-                className="rounded-full border border-zinc-300 px-3 py-1.5 text-xs font-semibold text-zinc-700 shadow-sm"
-              >
-                {getUiMessage("logout", locale)}
-              </button>
             </div>
           </div>
         </header>
@@ -1500,7 +1499,7 @@ export default function LegacyAdminRoutePage() {
         <h1 className="text-lg font-bold text-zinc-900">Tenant Admin Route Required</h1>
         <p className="mt-2 text-sm text-zinc-600">
           Use
-          <span className="mx-1 rounded bg-zinc-100 px-1.5 py-0.5 font-mono">/{`{restaurant_slug}`}/admin</span>
+          <span className="mx-1 rounded bg-zinc-100 px-1.5 py-0.5 font-mono">/restaurants/{`{restaurant_slug}`}/admin</span>
           to open a restaurant admin panel.
         </p>
       </div>

@@ -1,11 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import OwnerDrawer from "../../diner/OwnerDrawer";
-import OwnerMenuButton from "../../diner/OwnerMenuButton";
+import { Check } from "lucide-react";
+import PageTopBar from "../../PageTopBar";
 import { useAuthUser } from "../../../hooks/useAuthUser";
-import { useOwnerDrawerQueryParam } from "../../../hooks/useOwnerDrawerQueryParam";
-import { useOwnerRestaurants } from "../../../hooks/useOwnerRestaurants";
 import { useTenantLocale } from "../../../context/TenantLocaleContext";
 import {
   BILLING_PLANS,
@@ -26,11 +24,6 @@ import {
   type PlanPrices,
 } from "../../../lib/billingApi";
 import { billingMessages, formatBillingDate } from "../../../lib/billingI18n";
-import { fetchDinerMenu } from "../../../lib/menuApi";
-import { mergeRestaurantSettingsIntoPayload } from "../../../lib/mergeRestaurantSettings";
-import { menuPath } from "../../../lib/menuPath";
-import { createClient as createSupabaseBrowserClient } from "../../../utils/supabase/client";
-import type { SlimMenuPayload } from "../../../types/menu";
 import { getUiMessage } from "../../../utils/i18n";
 
 const POLL_MS = 3000;
@@ -43,15 +36,24 @@ function yearlyOriginal(prices: PlanPrices | null, plan: BillingPlan, currency: 
   return formatPrice(monthly * 12, currency, locale);
 }
 
+function PlanFeatures({ features }: { features: string[] }) {
+  return (
+    <ul className="mt-2 flex-1 space-y-1.5 text-sm text-zinc-600">
+      {features.map((feature) => (
+        <li key={feature} className="flex gap-2">
+          <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" aria-hidden />
+          <span>{feature}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export default function BillingPage({ restaurantSlug }: { restaurantSlug: string }) {
   const { locale, isRtl } = useTenantLocale();
   const t = billingMessages(locale);
   const { userId } = useAuthUser();
-  const { restaurants } = useOwnerRestaurants(userId, restaurantSlug);
-  const [isDrawerOpen, setIsDrawerOpen] = useState(false);
-  useOwnerDrawerQueryParam(setIsDrawerOpen, Boolean(userId && restaurants.length > 0));
 
-  const [menuPayload, setMenuPayload] = useState<SlimMenuPayload | null>(null);
   const [prices, setPrices] = useState<PlanPrices | null>(null);
   const [summary, setSummary] = useState<BillingSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -116,29 +118,6 @@ export default function BillingPage({ restaurantSlug }: { restaurantSlug: string
     };
   }, [userId, restaurantSlug]);
 
-  // The owner drawer needs the diner menu (names, languages).
-  useEffect(() => {
-    let cancelled = false;
-    void fetchDinerMenu(restaurantSlug, locale)
-      .then((data) => {
-        if (!cancelled) setMenuPayload(data);
-      })
-      .catch(() => {
-        // The page works without the drawer.
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [restaurantSlug, locale]);
-
-  const handleSignOut = () => {
-    void createSupabaseBrowserClient()
-      .auth.signOut()
-      .then(() => {
-        window.location.href = menuPath(restaurantSlug, menuPayload?.menu.slug);
-      });
-  };
-
   // After paying, the plan changes when the payment provider's webhook arrives: poll for it.
   useEffect(() => {
     if (!activating || !userId) return;
@@ -199,12 +178,8 @@ export default function BillingPage({ restaurantSlug }: { restaurantSlug: string
   return (
     <div className="min-h-[100dvh] bg-zinc-50" dir={isRtl ? "rtl" : "ltr"}>
       <div className="mx-auto max-w-4xl px-4 py-6">
+        <PageTopBar slug={restaurantSlug} />
         <header className="mb-6 flex items-start gap-3 border-b border-zinc-200 pb-4">
-          {userId && restaurants.length > 0 ? (
-            <OwnerMenuButton locale={locale} onClick={() => setIsDrawerOpen(true)} />
-          ) : (
-            <span className="inline-flex h-9 w-9 shrink-0" aria-hidden />
-          )}
           <div className="min-w-0 flex-1">
             <p className="text-xs font-semibold uppercase tracking-wide text-zinc-500">
               {getUiMessage("ownerDashboard", locale)}
@@ -212,7 +187,6 @@ export default function BillingPage({ restaurantSlug }: { restaurantSlug: string
             <h1 className="mt-1 text-2xl font-bold text-zinc-900">{t.title}</h1>
             <p className="mt-2 text-sm text-zinc-600">{t.subtitle}</p>
           </div>
-          <span className="inline-flex h-9 w-9 shrink-0" aria-hidden />
         </header>
 
         {!summary && !error ? <p className="text-sm text-zinc-500">{t.loading}</p> : null}
@@ -299,7 +273,7 @@ export default function BillingPage({ restaurantSlug }: { restaurantSlug: string
                         className={`flex flex-col rounded-2xl border bg-white p-4 shadow-sm ${direction === "current" ? "border-emerald-500 ring-2 ring-emerald-200" : "border-zinc-200"}`}
                       >
                         <h3 className="text-lg font-bold text-zinc-900">{t.plan[plan].name}</h3>
-                        <p className="mt-2 flex-1 text-sm text-zinc-600">{t.plan[plan].blurb}</p>
+                        <PlanFeatures features={t.plan[plan].features} />
                         {options && currency ? (
                           <p className="mt-3 text-2xl font-bold text-zinc-900">
                             {interval === "year" && yearlyOriginal(prices, plan, currency, options[currency], locale) ? (
@@ -383,7 +357,7 @@ export default function BillingPage({ restaurantSlug }: { restaurantSlug: string
                       className={`flex flex-col rounded-2xl border bg-white p-4 shadow-sm ${highlight === plan ? "border-emerald-500 ring-2 ring-emerald-200" : "border-zinc-200"}`}
                     >
                       <h2 className="text-lg font-bold text-zinc-900">{t.plan[plan].name}</h2>
-                      <p className="mt-2 flex-1 text-sm text-zinc-600">{t.plan[plan].blurb}</p>
+                      <PlanFeatures features={t.plan[plan].features} />
                       {(() => {
                         const options = prices?.[plan]?.[interval];
                         const currency = pickCurrency(options, Intl.DateTimeFormat().resolvedOptions().timeZone);
@@ -416,20 +390,6 @@ export default function BillingPage({ restaurantSlug }: { restaurantSlug: string
           </div>
         ) : null}
       </div>
-      {menuPayload && restaurants.length > 0 ? (
-        <OwnerDrawer
-          locale={locale}
-          open={isDrawerOpen}
-          onClose={() => setIsDrawerOpen(false)}
-          restaurants={restaurants}
-          currentSlug={restaurantSlug}
-          menuPayload={menuPayload}
-          onSettingsSaved={(settings) =>
-            setMenuPayload((prev) => (prev ? mergeRestaurantSettingsIntoPayload(prev, settings) : prev))
-          }
-          onSignOut={handleSignOut}
-        />
-      ) : null}
     </div>
   );
 }

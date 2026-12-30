@@ -2,7 +2,7 @@ import type { Locale, MenuCategory, MenuItem } from "../types/menu";
 
 export type MissingTexts = {
   categories: Array<{ id: string; name: string }>;
-  items: Array<{ id: string; name: string; description: string }>;
+  items: Array<{ id: string; name: string; description: string; sizes?: string[] }>;
 };
 
 /** The text in the restaurant's default language (translations first, then the plain column). */
@@ -24,11 +24,14 @@ export function findMissingTexts(
     }
     for (const item of category.items) {
       const itemName = sourceName(item, defaultLocale);
-      if (itemName && !item.translations?.[target]?.name?.trim()) {
+      const variants = item.variants ?? [];
+      const sizesMissing = variants.length > 1 && variants.some((v) => !v.translations?.[target]?.name?.trim());
+      if (itemName && (sizesMissing || !item.translations?.[target]?.name?.trim())) {
         out.items.push({
           id: item.id,
           name: itemName,
           description: (item.translations?.[defaultLocale]?.description ?? item.description ?? "").trim(),
+          ...(sizesMissing ? { sizes: variants.map((v) => v.name) } : {}),
         });
       }
     }

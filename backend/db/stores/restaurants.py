@@ -183,7 +183,8 @@ class RestaurantStore(Store):
                 .eq("user_id", user_id)
                 .execute()
             )
-            memberships = membership_resp.data or []
+            # Waiters do not manage anything, so their restaurant is not listed as theirs.
+            memberships = [m for m in membership_resp.data or [] if m.get("role") != "staff"]
             if not memberships:
                 return []
 

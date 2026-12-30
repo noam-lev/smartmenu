@@ -1,3 +1,4 @@
+import type { OrderingInfo } from "../lib/ordering";
 import type { LocaleCode } from "../lib/locales";
 
 export type Locale = LocaleCode;
@@ -49,6 +50,24 @@ export type UpsellRule = {
   translations?: TranslationsMap;
 };
 
+export type ItemVariant = {
+  id: string;
+  name: string;
+  price: number;
+  translations?: TranslationsMap;
+};
+
+/** A size as the owner edits it; `id` is set for one that already exists. */
+export type SizeInput = {
+  id?: string;
+  name: string;
+  price: number;
+  translations: TranslationsMap;
+};
+
+/** What the edit drawer saves: `sizes` replaces the sizes ([] = back to one price). */
+export type MenuItemPatch = Partial<MenuItem> & { sizes?: SizeInput[] };
+
 export type MenuItem = {
   id: string;
   name: string;
@@ -61,11 +80,8 @@ export type MenuItem = {
   tags?: string[];
   metadata?: Record<string, unknown> | null;
   translations?: TranslationsMap;
-  variants: Array<{
-    id: string;
-    name: string;
-    price: number;
-  }>;
+  /** Sizes, cheapest first. A dish with one price has a single variant (or none). */
+  variants: ItemVariant[];
   modifier_groups?: ModifierGroup[];
   upsell_rules: UpsellRule[];
 };
@@ -149,6 +165,8 @@ export type SlimMenuPayload = {
   scheduled_menu?: MenuSummary | null;
   /** False when `menu` was opened by direct link outside its hours. */
   served_now?: boolean;
+  /** What diners may order; absent on owner reads. */
+  ordering?: OrderingInfo | null;
 };
 
 /** @deprecated Use FatMenuPayload or SlimMenuPayload explicitly. */

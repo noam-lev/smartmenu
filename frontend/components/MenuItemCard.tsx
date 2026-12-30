@@ -3,6 +3,7 @@ import { GripVertical } from "lucide-react";
 import type { MenuItem } from "../types/menu";
 import { useImageLoadFailure } from "../hooks/useImageLoadFailure";
 import { formatCurrency } from "../utils/currency";
+import { cardPrice } from "../lib/itemPricing";
 import { getLocalizedText, getUiMessage, getUiTemplate } from "../utils/i18n";
 import type { Locale } from "../types/menu";
 import { hasRenderableImage } from "../utils/media";
@@ -44,7 +45,9 @@ export default function MenuItemCard({
 }: MenuItemCardProps) {
   const { hasLoadableImage, createImgErrorHandler } = useImageLoadFailure();
   const isDraftItem = item.id.startsWith("temp-");
-  const formattedPrice = formatCurrency(item.base_price, currency, locale);
+  const shown = cardPrice(item);
+  const amount = formatCurrency(shown.price, currency, locale);
+  const formattedPrice = shown.isFrom ? getUiTemplate("priceFrom", locale, { price: amount }) : amount;
   const itemName = getLocalizedText(item, "name", locale);
   const itemDescription = getLocalizedText(item, "description", locale);
   const dietaryIcons = parseDietaryIcons(item.metadata);

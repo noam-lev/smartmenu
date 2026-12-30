@@ -35,14 +35,17 @@ from models.schemas import (
     CategoryCreateRequest,
     CategoryPatchRequest,
     ItemReorderRequest,
+    MAX_ITEM_SIZES,
     MenuItemCreateRequest,
     MenuPayload,
     MenuUpdateRequest,
     ModifierGroupLibraryResponse,
     ModifierOptionResponse,
     SourceCategory,
+    SizePayload,
     SourceItem,
     SourceMenu,
+    check_sizes,
 )
 
 logger = logging.getLogger(__name__)
@@ -96,6 +99,9 @@ class MenuItemPatchPayload(BaseModel):
     image_url: str | None = None
     translations: dict[str, Any] | None = None
     dietary_icons: list[str] | None = None
+    sizes: list[SizePayload] | None = None
+
+    _sizes = field_validator("sizes")(check_sizes)
 
     @field_validator("dietary_icons")
     @classmethod
@@ -116,6 +122,7 @@ class TranslateMenuItemRequest(BaseModel):
     name: str
     description: str = ""
     target_locale: str
+    sizes: list[str] = Field(default_factory=list, max_length=MAX_ITEM_SIZES)
 
     @field_validator("name", "description", mode="before")
     @classmethod
@@ -647,6 +654,7 @@ async def translate_missing(
                                 name=str(e.get("name") or "").strip(),
                                 description=(str(e.get("description") or "").strip() or None),
                                 base_price=0,
+                                sizes=[str(s).strip() for s in e.get("sizes") or []],
                             )
                             for _kind, e in chunk
                         ],
@@ -658,7 +666,13 @@ async def translate_missing(
             if len(result_items) != len(chunk):
                 raise RuntimeError("Translation returned an unexpected shape.")
             for (kind, entry), res in zip(chunk, result_items, strict=True):
-                row = {"id": str(entry["id"]), "name": res.name.strip(), "description": (res.description or "").strip()}
+                row: dict[str, Any] = {
+                    "id": str(entry["id"]),
+                    "name": res.name.strip(),
+                    "description": (res.description or "").strip(),
+                }
+                if entry.get("sizes") and len(res.sizes) == len(entry["sizes"]):
+                    row["sizes"] = [s.strip() for s in res.sizes]
                 (out_categories if kind == "category" else out_items).append(row)
     except Exception as exc:  # noqa: BLE001
         logger.exception("Bulk translation failed for %s", restaurant_slug)
@@ -674,7 +688,7 @@ async def translate_menu_item(
     access: RestaurantAccessContext = Depends(verify_restaurant_access),
     accounts: AccountStore = Depends(get_accounts),
     limits: PlanLimitsStore = Depends(get_plan_limits),
-) -> dict[str, str]:
+) -> dict[str, Any]:
     await _require_auto_translate(access)
     default_locale = await accounts.default_locale(access["restaurant_id"])
     if payload.target_locale == default_locale:
@@ -695,6 +709,7 @@ async def translate_menu_item(
             name=payload.name,
             description=payload.description,
             target_locale=payload.target_locale,
+            **({"sizes": payload.sizes} if payload.sizes else {}),
         )
     except RuntimeError as exc:
         await limits.refund_translation_units(reserved)
@@ -706,10 +721,13 @@ async def translate_menu_item(
         await limits.refund_translation_units(reserved)
         raise
 
-    return {
+    out: dict[str, Any] = {
         "name": result.name.strip(),
         "description": result.description.strip(),
     }
+    if payload.sizes and len(result.sizes) == len(payload.sizes):
+        out["sizes"] = [s.strip() for s in result.sizes]
+    return out
 
 
 @router.patch("/{restaurant_slug}/restaurant")

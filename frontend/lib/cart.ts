@@ -12,6 +12,8 @@ export type CartLine = {
   lineId: string;
   menuItemId: string;
   variantId: string;
+  /** Set only for a dish with sizes. */
+  variantName?: string;
   quantity: number;
   selections: SelectedModifier[];
   configKey: string;
@@ -20,6 +22,7 @@ export type CartLine = {
   translations?: TranslationsMap;
   addedAt: string;
   addedBy?: string;
+  upsell?: boolean;
 };
 
 /** Stable fingerprint for merge-vs-split cart lines. */

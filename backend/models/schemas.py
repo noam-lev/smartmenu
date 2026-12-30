@@ -20,6 +20,35 @@ class VariantResponse(BaseModel):
     id: str
     name: str
     price: float
+    translations: dict[str, Any] | None = None
+
+
+MAX_ITEM_SIZES = 12
+
+
+class SizePayload(BaseModel):
+    """One size of a dish as the owner edits it; `id` is set for a size that already exists."""
+
+    id: str | None = Field(default=None, max_length=64)
+    name: str = Field(..., min_length=1, max_length=100)
+    price: float = Field(..., ge=0)
+    translations: dict[str, Any] = Field(default_factory=dict)
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def strip_name(cls, value: Any) -> Any:
+        return value.strip() if isinstance(value, str) else value
+
+
+def check_sizes(sizes: list[SizePayload] | None) -> list[SizePayload] | None:
+    """An empty list (single price) or at least two sizes with different names."""
+    if not sizes:
+        return sizes
+    if len(sizes) < 2 or len(sizes) > MAX_ITEM_SIZES:
+        raise ValueError(f"A dish with sizes needs 2 to {MAX_ITEM_SIZES} of them.")
+    if len({s.name.casefold() for s in sizes}) != len(sizes):
+        raise ValueError("Each size needs a different name.")
+    return sizes
 
 
 class OfferItemSnapshotResponse(BaseModel):
@@ -116,6 +145,13 @@ class MenuSummary(BaseModel):
     translations: dict[str, Any] | None = None
 
 
+class OrderingInfo(BaseModel):
+    """What diners may do right now; absent on owner reads."""
+
+    channels: list[str] = Field(default_factory=list)  # "table" | "general" | "named"
+    waiter_call: bool = False
+
+
 class MenuPayload(BaseModel):
     restaurant: RestaurantResponse
     menu: MenuResponse
@@ -128,6 +164,7 @@ class MenuPayload(BaseModel):
     # What the QR code opens right now (the chip that stands for the main menu).
     scheduled_menu: MenuSummary | None = None
     served_now: bool = True
+    ordering: OrderingInfo | None = None
 
 
 class CategoryCreateRequest(BaseModel):
@@ -280,6 +317,9 @@ class MenuItemCreateRequest(BaseModel):
     image_url: str | None = None
     dietary_icons: list[str] = Field(default_factory=list)
     translations: dict[str, Any] | None = None
+    sizes: list[SizePayload] | None = None
+
+    _sizes = field_validator("sizes")(check_sizes)
 
     @field_validator("dietary_icons")
     @classmethod
@@ -340,6 +380,7 @@ class SourceItem(BaseModel):
     name: str
     description: str | None = None
     base_price: float
+    sizes: list[str] = Field(default_factory=list)  # size names, translated with the dish
 
 
 class SourceCategory(BaseModel):
@@ -356,6 +397,7 @@ class SourceMenu(BaseModel):
 class MenuItemTranslationResult(BaseModel):
     name: str
     description: str = ""
+    sizes: list[str] = Field(default_factory=list)
 
 
 class RestaurantImportPayload(BaseModel):

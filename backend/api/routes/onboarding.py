@@ -45,7 +45,7 @@ from db.stores.onboarding import (
     SlugTaken,
     slug_problem,
 )
-from models.schemas import SourceCategory, SourceItem, SourceMenu
+from models.schemas import MAX_ITEM_SIZES, SourceCategory, SourceItem, SourceMenu
 from services.ai_service import translate_source_menu
 from services.menu_ocr import EmptyScanError, scan_menu
 from services.translation_quota import TranslationLimitError, account_kind, reserve_translation_units
@@ -116,6 +116,12 @@ class LocalizedText(BaseModel):
     description: str | None = Field(default=None, max_length=2000)
 
 
+class DraftSize(BaseModel):
+    name: str = Field(default="", max_length=100)
+    price: float = Field(default=0, ge=0)
+    translations: dict[str, LocalizedText] = Field(default_factory=dict)
+
+
 class DraftItem(BaseModel):
     name: str = Field(default="", max_length=300)
     description: str | None = Field(default=None, max_length=2000)
@@ -125,6 +131,8 @@ class DraftItem(BaseModel):
     # Set by the scan: which photo the dish came from, and what the owner should check.
     page: int | None = Field(default=None, ge=1)
     flags: list[ScanFlag] = Field(default_factory=list)
+    # A dish that comes in several sizes; base_price is then the cheapest one.
+    sizes: list[DraftSize] = Field(default_factory=list, max_length=MAX_ITEM_SIZES)
     _image = field_validator("image_url")(_check_image_url)
 
 
@@ -506,7 +514,12 @@ async def translate_draft(
             SourceCategory(
                 name=c["name"],
                 items=[
-                    SourceItem(name=i["name"], description=i.get("description"), base_price=i["base_price"])
+                    SourceItem(
+                        name=i["name"],
+                        description=i.get("description"),
+                        base_price=i["base_price"],
+                        sizes=[s["name"] for s in i.get("sizes") or []],
+                    )
                     for i in c["items"]
                 ],
             )
@@ -753,7 +766,7 @@ async def publish_draft(
         "restaurant_slug": slug,
         "restaurant_id": created["restaurant_id"],
         "menu_path": f"/restaurants/{slug}/menus/main-menu",
-        "admin_path": f"/{slug}/admin",
+        "admin_path": f"/restaurants/{slug}/admin",
         "items_imported": created.get("items_imported", 0),
     }
 
@@ -803,6 +816,6 @@ async def _publish_added_menu(
         "restaurant_id": access["restaurant_id"],
         "menu_slug": new_menu["slug"],
         "menu_path": f"/restaurants/{slug}/menus/{new_menu['slug']}",
-        "admin_path": f"/{slug}/admin?menu={new_menu['slug']}",
+        "admin_path": f"/restaurants/{slug}/admin?menu={new_menu['slug']}",
         "items_imported": created["items_imported"],
     }

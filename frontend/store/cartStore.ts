@@ -37,12 +37,15 @@ export type AddOrMergeLinePayload = {
   restaurantSlug: string;
   menuItemId: string;
   variantId: string;
+  variantName?: string;
   quantity: number;
   name: string;
   translations?: TranslationsMap;
   variantPrice: number;
   selections?: SelectedModifier[];
   addedBy?: string;
+  /** Added from an upsell offer; the server re-checks the discount. */
+  upsell?: boolean;
 };
 
 type CartStore = {
@@ -60,6 +63,8 @@ type CartStore = {
     translations?: TranslationsMap;
     displayUnitPrice: number;
     variantId?: string;
+    variantName?: string;
+    upsell?: boolean;
   }) => void;
   setLineQuantity: (restaurantSlug: string, lineId: string, quantity: number) => void;
   /** Updates the sole no-modifier line for this menu item, if any. */
@@ -318,17 +323,21 @@ export const useCartStore = create<CartStore>()(
         restaurantSlug,
         menuItemId,
         variantId,
+        variantName,
         quantity,
         name,
         translations,
         variantPrice,
         selections = [],
         addedBy,
+        upsell,
       }) =>
         set((state) => {
           const existingBucket = state.cartsByRestaurant[restaurantSlug];
           const sortedSelections = sortSelections(selections);
-          const configKey = buildConfigKey(menuItemId, variantId, sortedSelections);
+          // A discounted upsell line never merges with a full-price one.
+          const configKey =
+            buildConfigKey(menuItemId, variantId, sortedSelections) + (upsell ? "|upsell" : "");
           const unitPrice = computeUnitPrice(variantPrice, sortedSelections);
           const lines = [...(existingBucket?.lines ?? [])];
           const matchIndex = lines.findIndex((line) => line.configKey === configKey);
@@ -340,6 +349,7 @@ export const useCartStore = create<CartStore>()(
               quantity: existing.quantity + quantity,
               name,
               translations,
+              variantName,
               unitPrice,
             };
           } else {
@@ -347,6 +357,7 @@ export const useCartStore = create<CartStore>()(
               lineId: newLineId(),
               menuItemId,
               variantId,
+              variantName,
               quantity,
               selections: sortedSelections,
               configKey,
@@ -355,6 +366,7 @@ export const useCartStore = create<CartStore>()(
               translations,
               addedAt: nowIso(),
               addedBy,
+              upsell,
             });
           }
 
@@ -373,16 +385,20 @@ export const useCartStore = create<CartStore>()(
         translations,
         displayUnitPrice,
         variantId = "",
+        variantName,
+        upsell,
       }) => {
         get().addOrMergeLine({
           restaurantSlug,
           menuItemId: itemId,
           variantId,
+          variantName,
           quantity,
           name,
           translations,
           variantPrice: displayUnitPrice,
           selections: [],
+          upsell,
         });
       },
       setLineQuantity: (restaurantSlug, lineId, quantity) =>

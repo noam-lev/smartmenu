@@ -21,6 +21,8 @@ import {
   QrCode,
 
   CreditCard,
+  ClipboardList,
+  Users,
   Settings,
 
   Share2,
@@ -30,6 +32,9 @@ import {
   X,
 
 } from "lucide-react";
+import { ordersMessages } from "../../lib/ordersI18n";
+import { FOLLOW_SCHEDULE_SLUG, menuPath } from "../../lib/menuPath";
+import { staffMenuPath, waiterPath } from "../../lib/staffMode";
 import { billingMessages } from "../../lib/billingI18n";
 
 import type { FatMenuPayload, Locale, MenuCategory, SlimMenuPayload } from "../../types/menu";
@@ -50,6 +55,7 @@ import SocialLinksEditor from "../SocialLinksEditor";
 
 import OwnerDefaultLanguageSetting from "./OwnerDefaultLanguageSetting";
 import OwnerCurrencySetting from "./OwnerCurrencySetting";
+import OwnerTaxSetting from "./OwnerTaxSetting";
 import OwnerTranslateMissing from "./OwnerTranslateMissing";
 import { getSupportedLocalesFromSettings } from "../../lib/supportedLocales";
 
@@ -59,7 +65,7 @@ import { useLockBodyScroll } from "../../hooks/useLockBodyScroll";
 
 type OwnerDrawerSection = "menus" | "social-links" | "settings";
 
-type SettingsPanel = "default-language" | "currency" | "translate" | null;
+type SettingsPanel = "default-language" | "currency" | "translate" | "tax" | null;
 
 
 
@@ -85,6 +91,9 @@ type OwnerDrawerProps = {
 
   onSignOut: () => void;
 
+  /** A waiter's drawer: the menu and the waiter screens, nothing of the management ones. */
+  staff?: { canOrder: boolean };
+
 };
 
 
@@ -107,6 +116,7 @@ export default function OwnerDrawer({
   onMenuChanged,
 
   onSignOut,
+  staff,
 
 }: OwnerDrawerProps) {
 
@@ -314,7 +324,7 @@ export default function OwnerDrawer({
 
             <p className="text-sm font-semibold text-zinc-900">
 
-              {getUiMessage("ownerDrawerTitle", locale)}
+              {staff ? ordersMessages(locale).waiterTitle : getUiMessage("ownerDrawerTitle", locale)}
 
             </p>
 
@@ -342,7 +352,9 @@ export default function OwnerDrawer({
 
         <div className="flex-1 overflow-y-auto">
 
-          {activeSection === "menus" ? (
+          {staff ? (
+            <StaffNav locale={locale} slug={currentSlug} canOrder={staff.canOrder} />
+          ) : activeSection === "menus" ? (
 
             <MenusSection locale={locale} restaurants={restaurants} />
 
@@ -406,6 +418,10 @@ export default function OwnerDrawer({
 
               />
 
+            ) : settingsPanel === "tax" ? (
+
+              <OwnerTaxSetting locale={locale} restaurantSlug={currentSlug} onSaved={onSettingsSaved} />
+
             ) : settingsPanel === "currency" ? (
 
               <OwnerCurrencySetting
@@ -442,6 +458,17 @@ export default function OwnerDrawer({
 
                   {getUiMessage("ownerSettingsCurrency", locale)}
 
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setSettingsPanel("tax")}
+                  className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-start text-sm font-medium text-zinc-800 hover:bg-zinc-100"
+                >
+                  <span className="flex h-5 w-5 shrink-0 items-center justify-center text-xs font-bold text-zinc-600">
+                    %
+                  </span>
+                  {ordersMessages(locale).taxTitle}
                 </button>
 
                 {onMenuChanged ? (
@@ -528,10 +555,26 @@ export default function OwnerDrawer({
 <>
 
                 <Link
+                  href={tenantHref(`/restaurants/${encodeURIComponent(currentSlug)}/admin/orders`, locale)}
+                  onClick={onClose}
+                  className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm font-medium text-zinc-800 hover:bg-zinc-100"
+                >
+                  <ClipboardList className="h-5 w-5 shrink-0 text-zinc-600" strokeWidth={1.75} aria-hidden />
+                  {ordersMessages(locale).nav}
+                </Link>
+                <Link
+                  href={tenantHref(`/restaurants/${encodeURIComponent(currentSlug)}/admin/team`, locale)}
+                  onClick={onClose}
+                  className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm font-medium text-zinc-800 hover:bg-zinc-100"
+                >
+                  <Users className="h-5 w-5 shrink-0 text-zinc-600" strokeWidth={1.75} aria-hidden />
+                  {ordersMessages(locale).teamNav}
+                </Link>
+                <Link
 
                   href={tenantHref(
 
-                    `/${encodeURIComponent(currentSlug)}/admin/qr-codes`,
+                    `/restaurants/${encodeURIComponent(currentSlug)}/admin/qr-codes`,
 
                     locale,
 
@@ -549,7 +592,7 @@ export default function OwnerDrawer({
 
                 </Link>
                 <Link
-                  href={tenantHref(`/${encodeURIComponent(currentSlug)}/admin/billing`, locale)}
+                  href={tenantHref(`/restaurants/${encodeURIComponent(currentSlug)}/admin/billing`, locale)}
                   onClick={onClose}
                   className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm font-medium text-zinc-800 hover:bg-zinc-100"
                 >
@@ -596,6 +639,27 @@ export default function OwnerDrawer({
 
 
 
+function StaffNav({ locale, slug, canOrder }: { locale: Locale; slug: string; canOrder: boolean }) {
+  const t = ordersMessages(locale);
+  const links = [
+    { href: waiterPath(slug, null), text: t.waiterBack, icon: ClipboardList },
+    ...(canOrder ? [{ href: staffMenuPath(slug, null), text: t.newOrder, icon: Plus }] : []),
+    { href: menuPath(slug, FOLLOW_SCHEDULE_SLUG), text: t.viewMenu, icon: UtensilsCrossed },
+  ];
+  return (
+    <nav className="flex flex-col gap-1 p-3">
+      {links.map(({ href, text, icon: Icon }) => (
+        // A full load: the menu page reads its mode from the address when it opens.
+        <a key={href} href={tenantHref(href, locale)}
+          className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm font-medium text-zinc-800 hover:bg-zinc-100">
+          <Icon className="h-5 w-5 shrink-0 text-zinc-600" strokeWidth={1.75} aria-hidden />
+          {text}
+        </a>
+      ))}
+    </nav>
+  );
+}
+
 function MenusSection({
   locale,
   restaurants,
@@ -620,7 +684,7 @@ function MenusSection({
       {restaurants.map((restaurant) => {
         const unlocked = restaurant.multi_menu === true;
         const menusHref = tenantHref(
-          `/${encodeURIComponent(restaurant.slug)}/admin/menus`,
+          `/restaurants/${encodeURIComponent(restaurant.slug)}/admin/menus`,
           locale,
         );
         return (

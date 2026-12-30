@@ -200,7 +200,7 @@ def test_my_restaurants_reports_menu_plan_flags(client, fake_db) -> None:
     assert row["multi_menu"] is False and row["max_menus"] == 1
     restaurant["subscriptions"].append({"plan_tier": "pro", "created_at": "2026-03-01"})
     row = client.get("/api/owner/me/restaurants", headers=H).json()["restaurants"][0]
-    assert row["multi_menu"] is True and row["max_menus"] == 10
+    assert row["multi_menu"] is True and row["max_menus"] == 3
 
 
 def test_list_reports_the_schedule_timezone(client, fake_db) -> None:
@@ -213,7 +213,7 @@ def test_list_reports_the_schedule_timezone(client, fake_db) -> None:
 def test_pro_plan_can_add_menus(client, fake_db) -> None:
     _plan(fake_db, "rest-A", "pro")
     body = client.get("/api/owner/alpha/menus", headers=H).json()
-    assert body["multi_menu"] is True and body["can_add"] is True and body["max_menus"] == 10
+    assert body["multi_menu"] is True and body["can_add"] is True and body["max_menus"] == 3
     r = client.post("/api/owner/alpha/menus", json={"translations": {"en": "Lunch"}}, headers=H)
     assert r.status_code == 201, r.text
 
