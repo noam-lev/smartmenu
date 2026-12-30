@@ -9,6 +9,8 @@ import { landingCopy } from "./landingDictionary";
 import { getUiMessage, localeFlagSrc, otherLocale } from "../../utils/i18n";
 import { HeroMagicDemo } from "./HeroMagicDemo";
 import { LeadCaptureDialog } from "./LeadCaptureDialog";
+import { withUtm } from "@/lib/analytics";
+import { track } from "@/lib/posthogClient";
 import type { LeadSource } from "@/lib/marketingApi";
 import { WhatsAppFloatingButton } from "./WhatsAppFloatingButton";
 import { LandingFaq } from "./LandingFaq";
@@ -374,6 +376,37 @@ export function TafritoLandingPage({ initialLocale }: { initialLocale: LandingLo
   const dir = locale === "he" ? "rtl" : "ltr";
   const isLoggedIn = !authLoading && userId !== null;
 
+  // Every link to signup is counted, and keeps the campaign the visitor arrived with.
+  useEffect(() => {
+    const onClick = (event: MouseEvent) => {
+      const link = (event.target as Element | null)?.closest?.<HTMLAnchorElement>('a[href^="/start"]');
+      if (!link) return;
+      const { cta, plan, interval } = link.dataset;
+      if (plan && interval) track("plan_selected", { plan, interval });
+      else track("cta_clicked", { location: cta ?? "other" });
+      link.setAttribute("href", withUtm(link.getAttribute("href") ?? "/start", window.location.search));
+    };
+    document.addEventListener("click", onClick, true);
+    document.addEventListener("auxclick", onClick, true);
+    return () => {
+      document.removeEventListener("click", onClick, true);
+      document.removeEventListener("auxclick", onClick, true);
+    };
+  }, []);
+
+  const pricingRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const section = pricingRef.current;
+    if (!section) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) return;
+      observer.disconnect();
+      track("pricing_viewed");
+    }, { rootMargin: "0px 0px -30% 0px" });
+    observer.observe(section);
+    return () => observer.disconnect();
+  }, []);
+
   async function handleAuthNavClick() {
     if (isLoggedIn) {
       if (signingOut) {
@@ -389,7 +422,7 @@ export function TafritoLandingPage({ initialLocale }: { initialLocale: LandingLo
       }
       return;
     }
-    window.location.assign(`/start?mode=login&lang=${locale}`);
+    window.location.assign(withUtm(`/start?mode=login&lang=${locale}`, window.location.search));
   }
 
   const authNavLabel = isLoggedIn ? t.navLogout : t.navLogin;
@@ -599,7 +632,7 @@ export function TafritoLandingPage({ initialLocale }: { initialLocale: LandingLo
             >
               {authNavLabel}
             </button>
-            <a href={`/start?lang=${locale}`} className="cursor-pointer rounded-sm bg-fresh-green py-2.5 ps-5 pe-5 text-sm font-bold tracking-tight text-kraft transition hover:bg-fresh-green/90 active:translate-y-px md:py-3 md:ps-6 md:pe-6 inline-block text-center">
+            <a data-cta="header" href={`/start?lang=${locale}`} className="cursor-pointer rounded-sm bg-fresh-green py-2.5 ps-5 pe-5 text-sm font-bold tracking-tight text-kraft transition hover:bg-fresh-green/90 active:translate-y-px md:py-3 md:ps-6 md:pe-6 inline-block text-center">
               {t.navCta}
             </a>
             <div className="relative hidden md:block" ref={langMenuRef}>
@@ -712,7 +745,7 @@ export function TafritoLandingPage({ initialLocale }: { initialLocale: LandingLo
               <div className="mt-8 max-w-md">
                 <p className="text-lg font-normal leading-snug text-warm-brown">{t.heroSubtitle}</p>
               </div>
-              <a href={`/start?lang=${locale}`} className="mt-12 cursor-pointer rounded-sm bg-fresh-green py-4 ps-10 pe-10 text-sm font-semibold uppercase tracking-tight text-kraft transition hover:bg-fresh-green/90 active:translate-y-px inline-block text-center">
+              <a data-cta="hero" href={`/start?lang=${locale}`} className="mt-12 cursor-pointer rounded-sm bg-fresh-green py-4 ps-10 pe-10 text-sm font-semibold uppercase tracking-tight text-kraft transition hover:bg-fresh-green/90 active:translate-y-px inline-block text-center">
                 {t.heroCta}
               </a>
             </div>
@@ -816,7 +849,7 @@ export function TafritoLandingPage({ initialLocale }: { initialLocale: LandingLo
               >
                 {t.howItWorksSampleMenu}
               </a>
-              <a href={`/start?lang=${locale}`} className="mt-6 cursor-pointer rounded-sm border-b-4 border-fresh-green/80 bg-fresh-green py-4 ps-10 pe-10 text-sm font-bold uppercase tracking-tight text-kraft transition hover:bg-fresh-green/90 active:translate-y-1 inline-block text-center">
+              <a data-cta="demo" href={`/start?lang=${locale}`} className="mt-6 cursor-pointer rounded-sm border-b-4 border-fresh-green/80 bg-fresh-green py-4 ps-10 pe-10 text-sm font-bold uppercase tracking-tight text-kraft transition hover:bg-fresh-green/90 active:translate-y-1 inline-block text-center">
                 {t.howItWorksCta}
               </a>
             </div>
@@ -993,7 +1026,7 @@ export function TafritoLandingPage({ initialLocale }: { initialLocale: LandingLo
         <div className="landing-faq-pricing-stack">
           <LandingFaq locale={locale} />
 
-          <section className="pricing-below-faq relative overflow-x-clip border-b border-espresso/10 pb-24">
+          <section ref={pricingRef} className="pricing-below-faq relative overflow-x-clip border-b border-espresso/10 pb-24">
             <div className="mx-auto max-w-[1200px] ps-8 pe-8 text-center">
               <h2 className="mb-6 text-4xl font-black leading-tight text-espresso md:text-5xl">
                 {t.pricingTitle}
@@ -1057,7 +1090,7 @@ export function TafritoLandingPage({ initialLocale }: { initialLocale: LandingLo
                       {t.planTalkCta}
                     </button>
                   ) : (
-                    <a href={`/start?lang=${locale}&plan=${plan.key}&interval=${yearlyByPlan[plan.key] ? "year" : "month"}`} className="w-full cursor-pointer rounded-sm bg-fresh-green py-3 text-xs font-bold uppercase tracking-tight text-kraft transition hover:bg-fresh-green/90 active:translate-y-px inline-block text-center">
+                    <a data-plan={plan.key} data-interval={yearlyByPlan[plan.key] ? "year" : "month"} href={`/start?lang=${locale}&plan=${plan.key}&interval=${yearlyByPlan[plan.key] ? "year" : "month"}`} className="w-full cursor-pointer rounded-sm bg-fresh-green py-3 text-xs font-bold uppercase tracking-tight text-kraft transition hover:bg-fresh-green/90 active:translate-y-px inline-block text-center">
                       {t.planCta}
                     </a>
                   )}

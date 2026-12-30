@@ -82,6 +82,9 @@ def _err(code: int, reason: str, message: str) -> HTTPException:
     return HTTPException(status_code=code, detail={"reason": reason, "message": message})
 
 
+UTM_KEYS = ("utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content")
+
+
 def _norm_slug(value: Any) -> Any:
     return value.strip().lower() if isinstance(value, str) else value
 
@@ -93,6 +96,7 @@ class DraftCreate(BaseModel):
     currency: str = DEFAULT_CURRENCY
     accept_terms: bool
     ui_lang: str | None = None
+    utm: dict[str, str] = Field(default_factory=dict)  # campaign the owner arrived from
 
     _slug = field_validator("slug", mode="before")(_norm_slug)
 
@@ -361,7 +365,7 @@ async def create_draft(
     if await store.open_draft_count(user_id) >= q.MAX_OPEN_DRAFTS:
         raise _err(403, "draft_limit", "Finish or delete an existing draft first.")
     await _require_free_slug(store, payload.slug)
-    await store.accept_terms(user_id, payload.ui_lang if payload.ui_lang in ('he', 'en') else None)
+    first_time = await store.accept_terms(user_id, payload.ui_lang if payload.ui_lang in ('he', 'en') else None)
     draft = await store.create_draft(
         user_id,
         {
@@ -371,6 +375,9 @@ async def create_draft(
             "currency": payload.currency,
         },
     )
+    if first_time:
+        utm = {k: v[:100] for k, v in payload.utm.items() if k in UTM_KEYS}
+        analytics.capture(user_id, "signup_completed", {**utm, **({"$set_once": utm} if utm else {})})
     return _public_draft(draft)
 
 

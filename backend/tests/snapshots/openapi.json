@@ -530,6 +530,13 @@
               }
             ],
             "title": "Ui Lang"
+          },
+          "utm": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Utm",
+            "type": "object"
           }
         },
         "required": [

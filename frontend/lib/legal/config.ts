@@ -5,5 +5,5 @@ export const LEGAL = {
   address: "[כתובת למשלוח הודעות]",
   addressEn: "[Mailing address]",
   email: "[legal@tafrito.com]",
-  updated: "2026-12-22",
+  updated: "2026-12-30",
 } as const;

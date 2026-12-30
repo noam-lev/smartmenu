@@ -64,7 +64,7 @@ def test_scan_is_kept_and_edits_are_reported_at_publish(client, fake_db, events)
     assert row["scan_original"]["categories"][0]["items"][0]["base_price"] == 55
     assert row["scan_metrics"]["edits"]["repriced"] == 1
     names = [event for _, event, _ in events]
-    assert names == ["scan_started", "scan_succeeded", "restaurant_published"]
+    assert names == ["signup_completed", "scan_started", "scan_succeeded", "restaurant_published"]
     assert events[-1][2]["dishes_repriced"] == 1
 
 
@@ -99,3 +99,10 @@ def test_edit_counts_sees_a_changed_size_price() -> None:
 
     assert edit_counts(menu(14), menu(16))["repriced"] == 1
     assert edit_counts(menu(14), menu(14))["repriced"] == 0
+
+
+def test_signup_is_reported_once_with_its_campaign(client, events) -> None:
+    utm = {"utm_source": "ig", "email": "not@kept.example"}
+    assert _draft(client, utm=utm).status_code == 201
+    assert _draft(client, slug="second-cafe", utm=utm).status_code == 201
+    assert events == [(STRANGER, "signup_completed", {"utm_source": "ig", "$set_once": {"utm_source": "ig"}})]

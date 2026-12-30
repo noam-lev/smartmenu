@@ -1,12 +1,14 @@
 "use client";
 
 import { billingMessages } from "../../lib/billingI18n";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useAuthUser } from "../../hooks/useAuthUser";
 import { START_TEXT } from "../../lib/startI18n";
 import { setStartLang, useStartLang } from "../../lib/startLang";
 import { compressImageForUpload, compressImagesForUpload } from "../../lib/compressImage";
+import { utmParams, withUtm } from "../../lib/analytics";
+import { track } from "../../lib/posthogClient";
 import BannerPicker from "./BannerPicker";
 import ChefLoader from "./ChefLoader";
 import { isImageFile, isPdfFile } from "../../lib/menuFileUtils";
@@ -43,6 +45,7 @@ import AuthPanel, { type AuthIntent } from "./AuthPanel";
 import DeleteDraft from "./DeleteDraft";
 
 const MAX_FILES = 7;
+const noSubscribe = () => () => {};
 const card = "rounded-2xl border border-ticket-rule bg-parchment p-4 shadow-sm sm:p-6";
 const input = "w-full rounded-xl border border-[#BCAAA4] px-3 py-2.5 text-sm outline-none ring-fresh-green focus:ring-2";
 const primary = "rounded-xl bg-fresh-green hover:bg-[#256628] px-6 py-2.5 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60";
@@ -113,7 +116,9 @@ export default function StartWizard({ draftId, initialIntent = "signup" }: { dra
   const [chosenPlan, setChosenPlan] = useState(false);
   useEffect(() => setChosenPlan(Boolean(localStorage.getItem("tafrito_plan"))), []);
   const addMode = Boolean(draft?.target_restaurant_id);
-  const nextPath = draftId ? `/start/${draftId}` : "/start";
+  // Signing in leaves the page, so the campaign parameters ride along in the return address.
+  const search = useSyncExternalStore(noSubscribe, () => window.location.search, () => "");
+  const nextPath = withUtm(draftId ? `/start/${draftId}` : "/start", search);
   // Lets the owner walk back and forth; the draft keeps everything entered so far.
   const [nav, setNav] = useState<{ step: number; status: string | undefined } | null>(null);
   // A real status change (scan started, finished, failed) takes over from manual navigation.
@@ -123,6 +128,12 @@ export default function StartWizard({ draftId, initialIntent = "signup" }: { dra
   const backArrow = rtl ? "→" : "←";
   const forwardArrow = rtl ? "←" : "→";
   const hasMenu = Boolean(draft?.parsed_menu) && draft?.status === "parsed";
+
+  const signedIn = Boolean(userId);
+  useEffect(() => {
+    if (!signedIn || !loaded) return;
+    track("wizard_step_viewed", { step: ["details", "upload", "scan", "review", "published"][step] ?? String(step) });
+  }, [signedIn, loaded, step]);
 
   const applyDraft = useCallback((d: Draft) => {
     setDraft(d);
@@ -197,7 +208,7 @@ export default function StartWizard({ draftId, initialIntent = "signup" }: { dra
         setView(1);
         return;
       }
-      const d = await createDraft({ restaurant_name: name, slug, default_locale: locale, currency, accept_terms: terms, ui_lang: lang });
+      const d = await createDraft({ restaurant_name: name, slug, default_locale: locale, currency, accept_terms: terms, ui_lang: lang, utm: utmParams(window.location.search) });
       rememberChoice(d.id, ordering);
       applyDraft(d);
       window.history.replaceState(null, "", `/start/${d.id}`);
@@ -234,6 +245,7 @@ export default function StartWizard({ draftId, initialIntent = "signup" }: { dra
   const manualMenu = () =>
     guarded(async () => {
       if (!draft) return;
+      track("menu_typed_manually");
       const empty: DraftMenu = { categories: [{ name: "", translations: {}, items: [{ name: "", description: null, base_price: 0, translations: {} }] }] };
       setDraft(await patchDraft(draft.id, { parsed_menu: empty }));
       setDraft((d) => (d ? { ...d, status: "parsed" } : d));
