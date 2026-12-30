@@ -16,7 +16,14 @@ from services.lead_notification import _post_resend
 logger = logging.getLogger(__name__)
 
 
-async def notify_owner(client: Client, restaurant_id: str, kind: str, period_end: str | None = None) -> None:
+async def notify_owner(
+    client: Client,
+    restaurant_id: str,
+    kind: str,
+    period_end: str | None = None,
+    plan: str | None = None,
+    amount: str | None = None,
+) -> None:
     """Send template `kind` to the restaurant's owners; every button leads to the billing page."""
     settings = get_settings()
     if not settings.resend_api_key:
@@ -38,7 +45,9 @@ async def notify_owner(client: Client, restaurant_id: str, kind: str, period_end
             name=rows["name"],
             site=site,
             cta_url=f"{site}/restaurants/{rows['slug']}/admin/billing",
-            date=datetime.fromisoformat(period_end) if period_end else None,
+            date=datetime.fromisoformat(period_end.replace("Z", "+00:00")) if period_end else None,
+            plan=plan,
+            amount=amount,
         )
         await asyncio.to_thread(
             _post_resend,

@@ -192,7 +192,8 @@ def subscription_update(
 def owner_notice(before: dict[str, Any] | None, fields: dict[str, Any], polar_status: str) -> str | None:
     """Which email the owner is due when our row changes from `before` to `fields`, or None.
 
-    A card trial starting ("trialing") is not "active": its welcome email is handled separately.
+    A card trial ("trialing") gets its own welcome instead of "active"; the caller's once-only key keeps
+    later updates of the same trial from repeating it.
     """
     before = before or {}
     was_paid = (
@@ -208,6 +209,8 @@ def owner_notice(before: dict[str, Any] | None, fields: dict[str, Any], polar_st
         return None if before.get("past_due") else "payment_failed"
     if fields.get("cancel_at_period_end"):
         return None if before.get("cancel_at_period_end") else "subscription_canceling"
+    if polar_status == "trialing":
+        return "card_welcome"
     if not was_paid and polar_status == "active":
         return "subscription_active"
     return None

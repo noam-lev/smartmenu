@@ -12,9 +12,13 @@ from supabase import Client
 
 from api.dependencies import get_supabase_client
 from core.config import get_settings
+from db.stores.billing import BillingStore
 from db.stores.lifecycle import LifecycleStore
+from services.billing_email import notify_owner
+from services.card_trial_reminder import run_card_reminders
 from services.email import Email
 from services.lead_notification import _post_resend
+from services.polar_client import PolarClient
 from services.trial_lifecycle import run_lifecycle
 
 logger = logging.getLogger(__name__)
@@ -37,9 +41,22 @@ async def run_trial_lifecycle(
     _check_secret(x_cron_secret)
     settings = get_settings()
 
+    billing_on = bool(settings.polar_access_token and settings.polar_product_ids)
+    counts: dict[str, int] = {}
+    if billing_on:
+
+        async def remind(restaurant_id: str, date: str, plan: str, amount: str) -> None:
+            await notify_owner(client, restaurant_id, "card_reminder", date, plan=plan, amount=amount)
+
+        counts = await run_card_reminders(
+            BillingStore(client), PolarClient(settings), settings, remind, datetime.now(UTC)
+        )
+
     if not settings.lifecycle_enabled:
-        # Dormant until subscription billing exists (see services/trial_lifecycle.py).
-        raise HTTPException(status_code=404, detail="Not found.")
+        # Trial expiry is switched on separately (see services/trial_lifecycle.py).
+        if not billing_on:
+            raise HTTPException(status_code=404, detail="Not found.")
+        return counts
 
     reply_to = (settings.lead_reply_to_email or "").strip() or None
 
@@ -62,7 +79,7 @@ async def run_trial_lifecycle(
     async def send_async(to: list[str], mail: Email) -> None:
         await asyncio.to_thread(send, to, mail)
 
-    return await run_lifecycle(
+    return counts | await run_lifecycle(
         LifecycleStore(client),
         send_async,
         datetime.now(UTC),

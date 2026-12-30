@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from datetime import UTC, datetime, timedelta
 
@@ -10,7 +11,10 @@ import pytest
 
 from api.routes import owner_billing
 from core.config import get_settings
+from db.stores.billing import BillingStore
 from services import billing
+from services.card_trial_reminder import run_card_reminders
+from services.email import build_email
 from services.polar_client import PolarClient
 from tests.conftest import OWNER_A, auth
 
@@ -146,3 +150,39 @@ def test_pay_now_ends_the_trial(client, fake_db, polar):
 def test_pay_now_needs_a_trial(client, fake_db, polar):
     _free_trial(fake_db)
     assert _post(client, "pay-now", {"plan": "starter"}).status_code == 409
+
+
+def test_welcome_is_due_for_a_card_trial_and_names_the_billed_plan():
+    fields = billing.subscription_update(
+        {"id": "s", "product_id": "prod-st-m", "status": "trialing", "trial_end": "2027-02-01T00:00:00Z"},
+        billing.parse_product_ids(PRODUCTS),
+    )
+    assert billing.owner_notice(None, fields, "trialing") == "card_welcome"
+    for locale in ("en", "he", "ja"):
+        for kind in ("card_welcome", "card_reminder"):
+            mail = build_email(
+                kind, locale, name="Alpha", site="https://x", cta_url="https://x/b",
+                date=datetime(2027, 2, 1, tzinfo=UTC), plan="starter", amount="$29",
+            )
+            assert "{" not in mail.subject + mail.text
+    assert "60" in build_email("trial_d23", "en", name="Alpha", site="https://x").text
+
+
+def test_reminder_goes_once_a_week_before_with_the_pending_plan_price(client, fake_db, polar, monkeypatch):
+    _card_trial(fake_db)
+    for row in fake_db.tables["subscriptions"]:
+        row.update(card_trial_end=_ago(-5), card_reminder_sent_at=None, cancel_at_period_end=False)
+    LIVE.update(amount=2900, pending_update={"product_id": "prod-pro-m"})
+    sent: list = []
+
+    async def notify(*args):
+        sent.append(args)
+
+    async def run():
+        store = BillingStore(fake_db)
+        polar_client = PolarClient(get_settings(), transport=httpx.MockTransport(_handler))
+        return await run_card_reminders(store, polar_client, get_settings(), notify, datetime.now(UTC))
+
+    assert asyncio.run(run())["card_reminders"] == 1
+    assert sent[0][2:] == ("pro", "$1")  # the mocked price of the pending plan
+    assert asyncio.run(run())["card_reminders"] == 0

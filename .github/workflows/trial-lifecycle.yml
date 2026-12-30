@@ -1,6 +1,7 @@
 name: trial-lifecycle
 
-# Daily trigger for the trial-end job (reminders, grace week, taking expired menus offline).
+# Daily trigger for the card-trial reminder (7 days before the first charge) and the trial-end job
+# (reminders, grace week, taking expired menus offline; only with LIFECYCLE_ENABLED).
 # Needs repository secrets BACKEND_URL (e.g. https://api.example.com) and CRON_SECRET (same value
 # as CRON_SECRET on the backend). Without them the job is skipped.
 on:
