@@ -16,6 +16,10 @@ export type BillingSummary = {
   past_due: boolean;
   managed_by_provider: boolean;
   billing_enabled: boolean;
+  /** Set while a card trial runs: the date of the first charge. */
+  card_trial_end?: string | null;
+  /** Set while this restaurant may still add a card for the longer trial. */
+  card_trial_offer?: { days: number; first_charge_at: string } | null;
   /** A downgrade already scheduled for the start of the next period. */
   pending_change?: { plan: BillingPlan; interval: BillingInterval; applies_at: string } | null;
 };
@@ -51,11 +55,16 @@ export async function getBilling(slug: string): Promise<BillingSummary> {
   return request<BillingSummary>(billingUrl(slug), { headers: await getOwnerAuthHeaders(false) });
 }
 
-export async function startCheckout(slug: string, plan: BillingPlan, interval: BillingInterval): Promise<string> {
+export async function startCheckout(
+  slug: string,
+  plan: BillingPlan,
+  interval: BillingInterval,
+  options: { trial?: boolean; code?: string | null } = {},
+): Promise<string> {
   const data = await request<{ url: string }>(billingUrl(slug, "/checkout"), {
     method: "POST",
     headers: await getOwnerAuthHeaders(true),
-    body: JSON.stringify({ plan, interval }),
+    body: JSON.stringify({ plan, interval, trial: options.trial ?? false, code: options.code || null }),
   });
   return data.url;
 }
@@ -65,6 +74,15 @@ export type PlanChangeResult = { result: "upgraded" | "scheduled"; applies_at?: 
 /** Upgrade (charged now, prorated) or downgrade (starts next period) an active paid subscription. */
 export async function changePlan(slug: string, plan: BillingPlan, interval: BillingInterval): Promise<PlanChangeResult> {
   return request<PlanChangeResult>(billingUrl(slug, "/change-plan"), {
+    method: "POST",
+    headers: await getOwnerAuthHeaders(true),
+    body: JSON.stringify({ plan, interval }),
+  });
+}
+
+/** End the card trial and charge the chosen plan right away. */
+export async function payNow(slug: string, plan: BillingPlan, interval: BillingInterval): Promise<void> {
+  await request(billingUrl(slug, "/pay-now"), {
     method: "POST",
     headers: await getOwnerAuthHeaders(true),
     body: JSON.stringify({ plan, interval }),
@@ -103,6 +121,8 @@ export type BillingState =
   | "unavailable" // billing not set up on the server
   | "trial" // free plan, trial running
   | "trial_ended" // free plan, read-only / offline
+  | "card_trial" // card added, first charge later
+  | "card_trial_canceling" // card trial that will not be charged
   | "paid" // active paid plan managed by the payment provider
   | "paid_canceling" // paid until the period end, then back to free
   | "past_due" // a renewal payment failed
@@ -111,6 +131,7 @@ export type BillingState =
 export function billingState(s: BillingSummary): BillingState {
   if (s.managed_by_provider) {
     if (s.past_due) return "past_due";
+    if (s.card_trial_end) return s.cancel_at_period_end ? "card_trial_canceling" : "card_trial";
     if (s.plan_tier && s.plan_tier !== "free" && s.status === "active") {
       return s.cancel_at_period_end ? "paid_canceling" : "paid";
     }

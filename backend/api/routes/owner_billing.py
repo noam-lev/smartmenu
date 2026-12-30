@@ -196,8 +196,8 @@ async def start_checkout(
         except PolarError as exc:
             # The code can still be typed at checkout, so a failed lookup must not block buying.
             logger.warning("Coupon lookup failed: %s %s", exc, exc.detail)
-    try:
-        url = await client.create_checkout(
+    async def checkout(discount: str | None) -> str:
+        return await client.create_checkout(
             product_id=product_id,
             external_customer_id=user_id,
             restaurant_id=str(access["restaurant_id"]),
@@ -205,8 +205,16 @@ async def start_checkout(
             return_url=back,
             customer_ip=_client_ip(request),
             trial_days=trial_days,
-            discount_id=discount_id,
+            discount_id=discount,
         )
+
+    try:
+        try:
+            url = await checkout(discount_id)
+        except PolarError:
+            if not discount_id:
+                raise
+            url = await checkout(None)  # expired or wrong-plan coupon: sell without it
     except PolarError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from None
     return {"url": url}
