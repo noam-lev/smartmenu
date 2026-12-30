@@ -12,12 +12,16 @@ import hmac
 import json
 import logging
 import time
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any, Final
+
+from core.features import CARD_TRIAL_DAYS, tier_level
 
 logger = logging.getLogger(__name__)
 
 PROVIDER: Final[str] = "polar"
+# What a card trial unlocks at least, whatever plan will be charged when it ends.
+CARD_TRIAL_MIN_TIER: Final[str] = "pro"
 SIGNATURE_TOLERANCE_SECONDS: Final[int] = 5 * 60
 HANDLED_EVENTS: Final[frozenset[str]] = frozenset(
     {
@@ -102,6 +106,37 @@ def restaurant_id_of(sub: dict[str, Any]) -> str | None:
     return str(rid) if rid else None
 
 
+def _trial_end(sub: dict[str, Any]) -> str | None:
+    end = _parse_time(sub.get("trial_end") or sub.get("current_period_end"))
+    return end.isoformat() if end else None
+
+
+def card_trial_days(created_at: Any, now: datetime | None = None) -> int:
+    """Whole days left until 60 days after the restaurant was created (0 when none).
+
+    Rounded down, so the first charge is never later than promised.
+    """
+    created = _parse_time(created_at)
+    if created is None:
+        return 0
+    left = created + timedelta(days=CARD_TRIAL_DAYS) - (now or datetime.now(UTC))
+    return max(0, left.days)
+
+
+def card_trial_offer_days(row: dict[str, Any], created_at: Any, now: datetime | None = None) -> int:
+    """Length of the card trial this restaurant may start now, or 0 when it may not.
+
+    Only while our own free trial is running and Polar has never billed the restaurant.
+    """
+    now = now or datetime.now(UTC)
+    end = _parse_time(row.get("current_period_end"))
+    if row.get("status") != "trialing" or row.get("plan_tier") != "free" or row.get("external_subscription_id"):
+        return 0
+    if end is None or end <= now:
+        return 0
+    return card_trial_days(created_at, now)
+
+
 def subscription_update(
     sub: dict[str, Any], products: dict[str, tuple[str, str]], now: datetime | None = None
 ) -> dict[str, Any] | None:
@@ -126,7 +161,10 @@ def subscription_update(
     if status in ("active", "trialing", "past_due"):
         return {
             **provider_fields,
-            "plan_tier": tier,
+            # plan_tier is what the restaurant can use now; billed_tier is what Polar charges.
+            "plan_tier": max(tier, CARD_TRIAL_MIN_TIER, key=tier_level) if status == "trialing" else tier,
+            "billed_tier": tier,
+            "card_trial_end": _trial_end(sub) if status == "trialing" else None,
             "status": "active",
             "billing_interval": interval,
             "current_period_end": end.isoformat() if end else None,
@@ -138,6 +176,8 @@ def subscription_update(
         return {
             **provider_fields,
             "plan_tier": "free",
+            "billed_tier": None,
+            "card_trial_end": None,
             "status": "grace",
             "billing_interval": interval,
             "current_period_end": (now or datetime.now(UTC)).isoformat(),

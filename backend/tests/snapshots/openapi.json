@@ -2619,6 +2619,52 @@
         "title": "StaffOrderBody",
         "type": "object"
       },
+      "StartCheckoutPayload": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "pattern": "^[A-Za-z0-9_-]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "interval": {
+            "default": "month",
+            "enum": [
+              "month",
+              "year"
+            ],
+            "title": "Interval",
+            "type": "string"
+          },
+          "plan": {
+            "enum": [
+              "starter",
+              "pro",
+              "enterprise"
+            ],
+            "title": "Plan",
+            "type": "string"
+          },
+          "trial": {
+            "default": false,
+            "title": "Trial",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "plan"
+        ],
+        "title": "StartCheckoutPayload",
+        "type": "object"
+      },
       "TaxBody": {
         "additionalProperties": false,
         "properties": {
@@ -4504,7 +4550,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CheckoutPayload"
+                "$ref": "#/components/schemas/StartCheckoutPayload"
               }
             }
           },
@@ -4537,6 +4583,79 @@
           }
         },
         "summary": "Start Checkout",
+        "tags": [
+          "owner-billing"
+        ]
+      }
+    },
+    "/api/owner/{restaurant_slug}/billing/pay-now": {
+      "post": {
+        "description": "End a card trial and charge the chosen plan immediately. The webhook updates our row.",
+        "operationId": "pay_now_api_owner__restaurant_slug__billing_pay_now_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "restaurant_slug",
+            "required": true,
+            "schema": {
+              "title": "Restaurant Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckoutPayload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Pay Now Api Owner  Restaurant Slug  Billing Pay Now Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Pay Now",
         "tags": [
           "owner-billing"
         ]

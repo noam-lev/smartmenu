@@ -10,15 +10,16 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from api.dependencies import RestaurantAccessContext, get_accounts, get_current_user, verify_billing_access
 from core.config import get_settings
 from db.stores.accounts import AccountStore
-from services.billing import PROVIDER, parse_product_ids
+from services.billing import PROVIDER, card_trial_offer_days, parse_product_ids
 from services.polar_client import PolarClient, PolarError
 
 logger = logging.getLogger(__name__)
@@ -30,6 +31,11 @@ class CheckoutPayload(BaseModel):
 
     plan: Literal["starter", "pro", "enterprise"]
     interval: Literal["month", "year"] = "month"
+
+
+class StartCheckoutPayload(CheckoutPayload):
+    trial: bool = False  # add a card now, first charge 60 days after the restaurant was created
+    code: str | None = Field(default=None, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
 
 
 _TIERS = ("starter", "pro", "enterprise")
@@ -55,6 +61,20 @@ def _product_for(plan: str, interval: str) -> str | None:
         if (tier, ivl) == (plan, interval):
             return product_id
     return None
+
+
+async def _trial_offer_days(
+    access: RestaurantAccessContext, sub: dict[str, Any], user_id: str, accounts: AccountStore
+) -> int:
+    if str(access.get("role") or "").lower() != "owner":
+        return 0
+    created_at, billed_before = await accounts.card_trial_inputs(str(access["restaurant_id"]), user_id)
+    # Polar gives one trial per customer, so an owner who already paid is not offered another.
+    return 0 if billed_before else card_trial_offer_days(sub, created_at)
+
+
+def _in_card_trial(sub: dict[str, Any]) -> bool:
+    return bool(sub.get("card_trial_end")) and sub.get("payment_provider") == PROVIDER
 
 
 _PRICE_TTL_SECONDS = 600
@@ -111,27 +131,38 @@ async def _pending_change(sub: dict[str, Any]) -> dict[str, str] | None:
 @router.get("/{restaurant_slug}/billing")
 async def get_billing(
     access: RestaurantAccessContext = Depends(verify_billing_access),
+    user_id: str = Depends(get_current_user),
     accounts: AccountStore = Depends(get_accounts),
 ) -> dict[str, Any]:
     _require_owner(access)
     sub = await accounts.billing_summary(str(access["restaurant_id"]))
+    enabled = bool(get_settings().polar_access_token and get_settings().polar_product_ids)
+    offer_days = await _trial_offer_days(access, sub, user_id, accounts) if enabled else 0
+    in_trial = _in_card_trial(sub)
     pending = await _pending_change(sub)
     return {
         "pending_change": pending,
-        "plan_tier": access.get("plan_tier"),
+        # During a card trial the features are at least Pro, but the plan shown is the one to be charged.
+        "plan_tier": (sub.get("billed_tier") if in_trial else None) or access.get("plan_tier"),
+        "card_trial_end": sub.get("card_trial_end") if in_trial else None,
+        "card_trial_offer": (
+            {"days": offer_days, "first_charge_at": (datetime.now(UTC) + timedelta(days=offer_days)).isoformat()}
+            if offer_days
+            else None
+        ),
         "status": access.get("subscription_status"),
         "billing_interval": sub.get("billing_interval"),
         "current_period_end": sub.get("current_period_end"),
         "cancel_at_period_end": bool(sub.get("cancel_at_period_end")),
         "past_due": bool(sub.get("past_due")),
         "managed_by_provider": sub.get("payment_provider") == PROVIDER,
-        "billing_enabled": bool(get_settings().polar_access_token and get_settings().polar_product_ids),
+        "billing_enabled": enabled,
     }
 
 
 @router.post("/{restaurant_slug}/billing/checkout")
 async def start_checkout(
-    payload: CheckoutPayload,
+    payload: StartCheckoutPayload,
     request: Request,
     access: RestaurantAccessContext = Depends(verify_billing_access),
     user_id: str = Depends(get_current_user),
@@ -150,16 +181,31 @@ async def start_checkout(
             status_code=409,
             detail="This restaurant already has a paid subscription. Change it from the billing portal.",
         )
+    trial_days = 0
+    if payload.trial:
+        trial_days = await _trial_offer_days(access, sub, user_id, accounts)
+        if not trial_days:
+            raise HTTPException(status_code=409, detail="The trial offer is no longer available for this restaurant.")
     slug = str(access["restaurant_slug"])
     back = f"{settings.polar_redirect_app_url}/restaurants/{slug}/admin"
+    client = PolarClient(settings)
+    discount_id = None
+    if payload.code:
+        try:
+            discount_id = await client.find_discount_id(payload.code)
+        except PolarError as exc:
+            # The code can still be typed at checkout, so a failed lookup must not block buying.
+            logger.warning("Coupon lookup failed: %s %s", exc, exc.detail)
     try:
-        url = await PolarClient(settings).create_checkout(
+        url = await client.create_checkout(
             product_id=product_id,
             external_customer_id=user_id,
             restaurant_id=str(access["restaurant_id"]),
             success_url=f"{back}?billing=success",
             return_url=back,
             customer_ip=_client_ip(request),
+            trial_days=trial_days,
+            discount_id=discount_id,
         )
     except PolarError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from None
@@ -212,11 +258,13 @@ async def change_plan(
     if sub.get("past_due"):
         raise HTTPException(status_code=409, detail="Fix the failed payment before changing plan.")
     target_id = _product_for(payload.plan, payload.interval)
-    current_tier, current_interval = str(sub.get("plan_tier")), str(sub.get("billing_interval") or "month")
+    current_tier = str(sub.get("billed_tier") or sub.get("plan_tier"))
+    current_interval = str(sub.get("billing_interval") or "month")
     if not target_id or not settings.polar_access_token or current_tier not in _TIERS:
         raise HTTPException(status_code=503, detail="Billing is not available yet.")
     delta = _rank(payload.plan, payload.interval) - _rank(current_tier, current_interval)
-    if delta == 0:
+    in_trial = _in_card_trial(sub)
+    if delta == 0 and not in_trial:
         raise HTTPException(status_code=400, detail="This is already your current plan.")
     client = PolarClient(settings)
     try:
@@ -225,6 +273,17 @@ async def change_plan(
         prices = await client.get_product_prices(target_id)
         if currency and currency not in prices:
             raise HTTPException(status_code=409, detail="That plan is not available in your billing currency.")
+        if live.get("status") == "trialing":
+            # Nothing is charged before the trial ends: the choice only changes what will be charged then.
+            if delta == 0:
+                if not live.get("pending_update"):
+                    raise HTTPException(status_code=400, detail="This is already your current plan.")
+                await client.clear_pending_update(str(sub_id))
+                return {"result": "scheduled", "applies_at": live.get("trial_end")}
+            await client.change_trial_plan(str(sub_id), product_id=target_id)
+            return {"result": "scheduled", "applies_at": live.get("trial_end")}
+        if delta == 0:
+            raise HTTPException(status_code=400, detail="This is already your current plan.")
         if delta > 0:
             if live.get("pending_update"):
                 await client.clear_pending_update(str(sub_id))
@@ -235,3 +294,45 @@ async def change_plan(
         logger.warning("Plan change failed for %s: %s %s", access.get("restaurant_id"), exc, exc.detail)
         raise HTTPException(status_code=502, detail=str(exc)) from None
     return {"result": "scheduled", "applies_at": live.get("current_period_end")}
+
+
+@router.post("/{restaurant_slug}/billing/pay-now")
+async def pay_now(
+    payload: CheckoutPayload,
+    access: RestaurantAccessContext = Depends(verify_billing_access),
+    accounts: AccountStore = Depends(get_accounts),
+) -> dict[str, str]:
+    """End a card trial and charge the chosen plan immediately. The webhook updates our row."""
+    _require_owner(access)
+    settings = get_settings()
+    sub = await accounts.billing_summary(str(access["restaurant_id"]))
+    sub_id = sub.get("external_subscription_id")
+    if not _in_card_trial(sub) or not sub_id:
+        raise HTTPException(status_code=409, detail="There is no trial to end.")
+    if sub.get("cancel_at_period_end"):
+        raise HTTPException(
+            status_code=409, detail="The subscription is set to cancel. Resume it from the billing portal first."
+        )
+    target_id = _product_for(payload.plan, payload.interval)
+    if not target_id or not settings.polar_access_token:
+        raise HTTPException(status_code=503, detail="Billing is not available yet.")
+    client = PolarClient(settings)
+    try:
+        live = await client.get_subscription(str(sub_id))
+        if live.get("status") != "trialing":
+            raise HTTPException(status_code=409, detail="There is no trial to end.")
+        if live.get("pending_update"):
+            await client.clear_pending_update(str(sub_id))
+        if live.get("product_id") != target_id:
+            # Applying another product now ends a trial by itself when that product has none.
+            result = await client.change_plan(str(sub_id), product_id=target_id, charge_now=True)
+        else:
+            result = live
+        if result.get("status") == "trialing":
+            result = await client.end_trial(str(sub_id))
+    except PolarError as exc:
+        logger.warning("Pay now failed for %s: %s %s", access.get("restaurant_id"), exc, exc.detail)
+        raise HTTPException(status_code=502, detail=str(exc)) from None
+    if result.get("status") == "trialing":
+        raise HTTPException(status_code=402, detail="The charge did not go through. Check your card and try again.")
+    return {"result": "charged"}

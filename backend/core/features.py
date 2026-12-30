@@ -44,6 +44,8 @@ def plan_meets_feature(plan_tier: str, feature_name: str) -> bool:
 
 # --- self-signup quotas (stage 6) ----------------------------------------------------
 TRIAL_DAYS: Final[int] = 30
+# With a card added during the free trial, the first charge is this many days after the restaurant was created.
+CARD_TRIAL_DAYS: Final[int] = 60
 NEW_RESTAURANT_NOINDEX_DAYS: Final[int] = 14
 # Menu scans per account (PLAN_LIMITS, superadmin-editable). On the free tier "max_scans" is a
 # lifetime total. On paid tiers it is per day, and "max_scans_month" also caps any 30 days.
