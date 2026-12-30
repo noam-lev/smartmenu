@@ -44,3 +44,8 @@ def test_rate_limit_drops_quietly(client, fake_db, monkeypatch) -> None:
     for _ in range(4):
         assert _send(client, _batch()).status_code == 204
     assert len(fake_db.tables["events"]) == 2
+
+
+def test_the_scanned_table_is_kept(client, fake_db) -> None:
+    assert _send(client, _batch(source="table", table=7)).status_code == 204
+    assert fake_db.tables["events"][0]["table_number"] == 7

@@ -31,3 +31,7 @@ class MenuEventStore(Store):
 
     async def insert(self, rows: list[dict[str, Any]]) -> None:
         await self._run(lambda: self._client.table("events").insert(rows).execute())
+
+    async def stats(self, restaurant_id: str, days: int, locale: str) -> dict[str, Any]:
+        args = {"p_restaurant_id": restaurant_id, "p_days": days, "p_locale": locale}
+        return await self._run(lambda: self._client.rpc("menu_stats", args).execute().data or {})

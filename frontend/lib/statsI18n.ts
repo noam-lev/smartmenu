@@ -1,0 +1,78 @@
+/** Statistics screen texts (Hebrew and English, like the rest of the admin). */
+import type { Locale } from "@/types/menu";
+
+const en = {
+  nav: "Statistics",
+  days: "{{n}} days",
+  loading: "Loading…",
+  failed: "The statistics could not be loaded.",
+  retry: "Try again",
+  views: "Menu views",
+  visitors: "Visitors",
+  visitorsHint: "The same phone counts once per day.",
+  orders: "Orders",
+  revenue: "Revenue",
+  waiterCalls: "Waiter calls",
+  viewsByDay: "Views by day",
+  ordersByDay: "Orders by day",
+  dishes: "Popular dishes",
+  opened: "Opened",
+  added: "Added to cart",
+  languages: "Languages",
+  hours: "Busy hours",
+  sources: "How diners got here",
+  sourceQr: "QR code",
+  sourceTable: "Table QR code",
+  sourceLink: "Link",
+  tables: "Views by table",
+  table: "Table {{n}}",
+  empty: "No data yet. Views are counted from the moment diners open your menu.",
+  export: "Download CSV",
+  date: "Date",
+  daysTable: "Show the numbers",
+  upgradeFull: "Trends, popular dishes, languages, busy hours and table views are part of Pro.",
+  upgradeStudio: "Orders, revenue and export are part of Studio.",
+  upgrade: "See plans",
+  ownVisits: "Visits by you and your staff while signed in are not counted.",
+};
+
+export type StatsMessages = typeof en;
+
+const he: StatsMessages = {
+  nav: "סטטיסטיקה",
+  days: "{{n}} ימים",
+  loading: "טוען…",
+  failed: "לא הצלחנו לטעון את הנתונים.",
+  retry: "לנסות שוב",
+  views: "צפיות בתפריט",
+  visitors: "מבקרים",
+  visitorsHint: "אותו טלפון נספר פעם אחת ביום.",
+  orders: "הזמנות",
+  revenue: "הכנסות",
+  waiterCalls: "קריאות למלצר",
+  viewsByDay: "צפיות לפי יום",
+  ordersByDay: "הזמנות לפי יום",
+  dishes: "מנות פופולריות",
+  opened: "נפתחה",
+  added: "נוספה לסל",
+  languages: "שפות",
+  hours: "שעות עומס",
+  sources: "איך הגיעו לתפריט",
+  sourceQr: "קוד QR",
+  sourceTable: "קוד QR של שולחן",
+  sourceLink: "קישור",
+  tables: "צפיות לפי שולחן",
+  table: "שולחן {{n}}",
+  empty: "אין עדיין נתונים. הצפיות נספרות מהרגע שסועדים פותחים את התפריט.",
+  export: "הורדת CSV",
+  date: "תאריך",
+  daysTable: "להציג את המספרים",
+  upgradeFull: "מגמות, מנות פופולריות, שפות, שעות עומס וצפיות לפי שולחן כלולים בתוכנית Pro.",
+  upgradeStudio: "הזמנות, הכנסות וייצוא כלולים בתוכנית סטודיו.",
+  upgrade: "לתוכניות",
+  ownVisits: "כניסות שלך ושל הצוות כשאתם מחוברים לא נספרות.",
+};
+
+export function statsMessages(locale: Locale): StatsMessages {
+  return locale === "he" ? he : en;
+}

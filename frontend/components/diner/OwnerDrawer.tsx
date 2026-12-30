@@ -18,6 +18,7 @@ import {
 
   Plus,
 
+  BarChart3,
   QrCode,
 
   CreditCard,
@@ -33,6 +34,7 @@ import {
 
 } from "lucide-react";
 import { ordersMessages } from "../../lib/ordersI18n";
+import { statsMessages } from "@/lib/statsI18n";
 import { FOLLOW_SCHEDULE_SLUG, menuPath } from "../../lib/menuPath";
 import { staffMenuPath, waiterPath } from "../../lib/staffMode";
 import { billingMessages } from "../../lib/billingI18n";
@@ -569,6 +571,14 @@ export default function OwnerDrawer({
                 >
                   <Users className="h-5 w-5 shrink-0 text-zinc-600" strokeWidth={1.75} aria-hidden />
                   {ordersMessages(locale).teamNav}
+                </Link>
+                <Link
+                  href={tenantHref(`/restaurants/${encodeURIComponent(currentSlug)}/admin/stats`, locale)}
+                  onClick={onClose}
+                  className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm font-medium text-zinc-800 hover:bg-zinc-100"
+                >
+                  <BarChart3 className="h-5 w-5 shrink-0 text-zinc-600" strokeWidth={1.75} aria-hidden />
+                  {statsMessages(locale).nav}
                 </Link>
                 <Link
 
