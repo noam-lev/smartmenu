@@ -118,8 +118,31 @@ class _Selection:
         return next(m for m in self.menus if str(m["id"]) == menu_id)
 
 
-def _item_count(payload: MenuPayload) -> int:
-    return sum(len(category.items) for category in payload.menu.categories)
+def _visible_item_count(payload: MenuPayload) -> int:
+    return sum(item.is_visible for category in payload.menu.categories for item in category.items)
+
+
+def _without_hidden(payload: MenuPayload, *, keep_dishes: bool) -> MenuPayload:
+    """A copy without offers of hidden dishes and, unless keep_dishes, without the dishes.
+
+    The input is the cached tree shared with the owner editors, so it is never changed."""
+    categories = [
+        category.model_copy(
+            update={
+                "items": [
+                    item.model_copy(
+                        update={"upsell_rules": [r for r in item.upsell_rules if not r.offer_hidden]}
+                    )
+                    for item in category.items
+                    if keep_dishes or item.is_visible
+                ]
+            }
+        )
+        for category in payload.menu.categories
+    ]
+    return payload.model_copy(
+        update={"menu": payload.menu.model_copy(update={"categories": categories})}
+    )
 
 
 class MenuReadStore(Store):
@@ -139,6 +162,7 @@ class MenuReadStore(Store):
         menu_slug: str | None = None,
         *,
         scheduled: bool = False,
+        include_hidden: bool = False,
         now: datetime | None = None,
     ) -> MenuPayload | None:
         """The menu tree of a restaurant.
@@ -148,6 +172,9 @@ class MenuReadStore(Store):
         hidden menu slug shows the scheduled menu instead of a 404.
         scheduled=False (owner editors): exactly `menu_slug` (hidden menus included), or the
         default menu; an unknown slug returns None. Never changes with the clock.
+
+        Hidden dishes are always in the owner tree. The scheduled menu drops them unless
+        include_hidden (waiters and owners looking at the menu page).
         """
         cache = self._cache
         if cache.needs_enablement_check():
@@ -188,13 +215,15 @@ class MenuReadStore(Store):
         payload = await self._menu_payload(slug, selection, chosen.id)
         if payload is None:
             return None
-        if explicit is None and _item_count(payload) == 0:
+        if explicit is None and _visible_item_count(payload) == 0:
             # Policy: a scheduled menu with nothing to show falls back to the default.
             default = default_menu(infos)
             if default is not None and default.id != chosen.id:
                 fallback = await self._menu_payload(slug, selection, default.id)
                 if fallback is not None:
                     payload, chosen = fallback, default
+
+        payload = _without_hidden(payload, keep_dishes=include_hidden)
 
         flags = await PlatformFlagsStore(self._client).flags()
         caps = ordering_capabilities(
@@ -402,7 +431,6 @@ class MenuReadStore(Store):
             .eq("is_active", True)
             .eq("menus.id", menu_id)
             .eq("menus.categories.is_visible", True)
-            .eq("menus.categories.menu_items.is_visible", True)
             .limit(1)
             .execute()
         )

@@ -105,5 +105,5 @@ export function useMenuData(
     };
   }, [restaurantSlug, requestedLang, menuSlug]);
 
-  return { menuPayload, isMenuLoading, menuError, locale };
+  return { menuPayload, isMenuLoading, menuError, locale, requestedLang };
 }
