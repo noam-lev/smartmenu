@@ -22,6 +22,7 @@ import { addedTax } from "../../lib/tax";
 import OrderStatusBanner from "../../components/diner/OrderStatusBanner";
 import SocialLinksFooter from "../../components/SocialLinksFooter";
 import { parseSocialLinksForDisplay } from "../../lib/socialLinks";
+import { useDinerBeacon } from "@/hooks/useDinerBeacon";
 import { useAuthUser } from "../../hooks/useAuthUser";
 import { useTenantLocale } from "../../context/TenantLocaleContext";
 import { useMenuData } from "../../hooks/useMenuData";
@@ -67,7 +68,7 @@ export function TenantDinerPage({
     );
     setActiveCategoryId(sortedCategories[0]?.id ?? "");
   }, []);
-  const { userId } = useAuthUser(initialUserId);
+  const { userId, isLoading: isAuthLoading } = useAuthUser(initialUserId);
   const {
     menuPayload: publicPayload,
     isMenuLoading,
@@ -119,6 +120,9 @@ export function TenantDinerPage({
   const hasRestaurants = restaurants.length > 0;
   const member = useStaffMember(restaurantSlug, hasRestaurants ? null : userId ?? null);
   useOwnerDrawerQueryParam(setIsOwnerDrawerOpen, Boolean(userId && (hasRestaurants || member)));
+  // Signed-in people are owners and staff: their own visits are not counted.
+  const record = useDinerBeacon(restaurantSlug, menuPayload?.menu.id, locale, !isAuthLoading && !userId);
+
   const hasMounted = useSyncExternalStore(
     () => () => {},
     () => true,
@@ -253,6 +257,7 @@ export function TenantDinerPage({
       return;
     }
 
+    record("item_opened", { item_id: item.id });
     setSelectedItem(item);
     setIsUpsellStep(false);
     setActiveUpsellRule(null);
@@ -282,6 +287,7 @@ export function TenantDinerPage({
           activeEntry.target.getAttribute("data-category-id") ?? "";
         if (nextCategoryId) {
           setActiveCategoryId(nextCategoryId);
+          record("category_viewed", { category_id: nextCategoryId });
         }
       },
       {
@@ -294,13 +300,14 @@ export function TenantDinerPage({
     sections.forEach((section) => observer.observe(section));
 
     return () => observer.disconnect();
-  }, [categories]);
+  }, [categories, record]);
 
   const handlePrimaryAdd = (selections: SelectedModifier[], variantId: string) => {
     if (!selectedItem) {
       return;
     }
 
+    record("cart_item_added", { item_id: selectedItem.id });
     addOrMergeLine({
       restaurantSlug: cartScope,
       menuItemId: selectedItem.id,
