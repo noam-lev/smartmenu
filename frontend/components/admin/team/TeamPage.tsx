@@ -1,5 +1,6 @@
 "use client";
 
+import { track } from "../../../lib/posthogClient";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 
 import { useDialogs } from "@/context/DialogProvider";
@@ -66,6 +67,12 @@ export default function TeamPage({ restaurantSlug }: { restaurantSlug: string })
   const limit = team?.limit ?? null;
   const noWaiters = limit === 0;
   const full = limit !== null && limit > 0 && (team?.staff.length ?? 0) >= limit;
+
+  // The add form is closed at the limit, so the server never sees the attempt: count it here.
+  const blocked = noWaiters ? "staff_plan" : full ? "staff_limit" : null;
+  useEffect(() => {
+    if (blocked) track("limit_hit", { limit: blocked });
+  }, [blocked]);
 
   const row = "flex min-h-[44px] items-center justify-between gap-2 text-sm";
 

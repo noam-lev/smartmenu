@@ -37,7 +37,7 @@ def test_scan_summary_counts_flags() -> None:
     menu["categories"][0]["items"][0]["flags"] = ["price_unclear"]
     assert scan_summary(menu, 12.34) == {
         "seconds": 12.3, "failed_pages": 1, "unclear_pages": 0,
-        "dishes": 1, "flagged": 1, "flags": {"price_unclear": 1},
+        "dishes": 1, "sized": 0, "flagged": 1, "flags": {"price_unclear": 1},
     }
 
 
@@ -106,3 +106,13 @@ def test_signup_is_reported_once_with_its_campaign(client, events) -> None:
     assert _draft(client, utm=utm).status_code == 201
     assert _draft(client, slug="second-cafe", utm=utm).status_code == 201
     assert events == [(STRANGER, "signup_completed", {"utm_source": "ig", "$set_once": {"utm_source": "ig"}})]
+
+
+def test_plan_limit_refusals_are_reported(client, monkeypatch, events) -> None:
+    async def full(*_args: Any) -> tuple[int, int]:
+        return 2, 2
+
+    monkeypatch.setattr(ob.OnboardingStore, "owned_restaurant_count", full)
+    r = _draft(client)
+    assert r.json()["detail"]["reason"] == "restaurant_limit"
+    assert events == [(STRANGER, "limit_hit", {"limit": "restaurant_limit"})]

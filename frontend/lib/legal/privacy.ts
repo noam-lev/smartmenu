@@ -9,7 +9,7 @@ export const PRIVACY_HE: Section[] = [
   { h: "2. איזה מידע אנחנו אוספים", p: [
     "חשבון: כתובת דוא״ל, שם ותמונת פרופיל אם התחברתם עם Google, ואישור התנאים (כולל מועד האישור).",
     "המסעדה: שם, כתובת אינטרנט, שפה, מטבע, תמונות התפריט, התפריט המפוענח, מחירים, תמונות שתעלו.",
-    "פעולות בחשבון: סריקה (משך, מספר תמונות ומנות, הצלחה או כישלון), מספר התיקונים לפני הפרסום, פרסום תפריט, שינויים במנוי וקישור הקמפיין שדרכו נרשמתם (אם היה). האירועים נשלחים ל־PostHog עם מזהה חשבון, בלי שם, דוא״ל או תוכן התפריט.",
+    "פעולות בחשבון: סריקה (משך, מספר תמונות ומנות, הצלחה או כישלון), מספר התיקונים לפני הפרסום, פרסום תפריט, הגדרות ההזמנות והוספת מלצרים, הגעה למגבלת תוכנית, שינויים במנוי וקישור הקמפיין שדרכו נרשמתם (אם היה). האירועים נשלחים ל־PostHog עם מזהה חשבון, בלי שם, דוא״ל או תוכן התפריט.",
     "שימוש ואבטחה: כתובת IP, מועדי סריקה, ונתוני טכניים (דפדפן, מכשיר, יומני שרת) לצורך מניעת ניצול לרעה, מכסות ותפעול.",
     "סועדים שצופים בתפריט: איננו מבקשים מהם להתחבר ואיננו יוצרים להם פרופיל. נאסף מידע טכני בסיסי (למשל IP ויומני שרת) הנדרש לתפעול ולאבטחה.",
     "הזמנות וקריאות למלצר: כשסועד שולח הזמנה נשמרים פרטי ההזמנה, מספר השולחן, שם וטלפון אם נמסרו והערות, וכן מזהה מכשיר אקראי וטביעה מוצפנת (hash) של כתובת ה־IP לצורך מניעת הטרדה. המידע מוצג לצוות המסעדה, ואנחנו מעבדים אותו עבורה.",
@@ -61,7 +61,7 @@ export const PRIVACY_EN: Section[] = [
   { h: "2. What we collect", p: [
     "Account: email address, name and profile picture if you sign in with Google, and your acceptance of the Terms (with timestamp).",
     "Restaurant: name, web address, language, currency, menu photos, the parsed menu, prices, and images you upload.",
-    "Account activity: scans (duration, number of photos and dishes, success or failure), how many corrections were made before publishing, menu publishing, subscription changes and the campaign link you signed up through (if any). These events are sent to PostHog with an account ID, without your name, email or menu content.",
+    "Account activity: scans (duration, number of photos and dishes, success or failure), how many corrections were made before publishing, menu publishing, ordering settings and waiters added, plan limits reached, subscription changes and the campaign link you signed up through (if any). These events are sent to PostHog with an account ID, without your name, email or menu content.",
     "Usage and security: IP address, scan timestamps, and technical data (browser, device, server logs) for abuse prevention, quotas and operations.",
     "Diners viewing a menu: we do not ask them to sign in and do not build profiles. Basic technical data (such as IP and server logs) is processed for operation and security.",
     "Orders and waiter calls: when a diner sends an order we store its contents, the table number, the name and phone number if given, any notes, a random device identifier and a hash of the IP address to prevent abuse. The restaurant's staff see it, and we process it on the restaurant's behalf.",

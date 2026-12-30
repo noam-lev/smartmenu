@@ -33,6 +33,7 @@ from db.stores.plan_limits import PlanLimitsStore
 from db.stores.platform_flags import PlatformFlagsStore
 from services.order_service import place_order
 from services.staff_email import app_origin, send_staff_invite
+from services import analytics
 
 logger = logging.getLogger(__name__)
 
@@ -204,6 +205,8 @@ async def add_staff(
         raise _refuse("lookup_failed", "Could not add this address.", status.HTTP_502_BAD_GATEWAY) from exc
     if not await admin.add_member(restaurant_id, user_id, "staff"):
         raise _refuse("already_member", "This person already has access.", status.HTTP_409_CONFLICT)
+    waiters = sum(1 for m in members if m["role"] == "staff") + 1
+    analytics.capture(access["user_id"], "waiter_added", {"restaurant_id": restaurant_id, "waiters": waiters})
     sent = await _invite(store, restaurant_slug, user_id, email, request)
     return {"user_id": user_id, "email": email, "invite_sent": sent}
 
