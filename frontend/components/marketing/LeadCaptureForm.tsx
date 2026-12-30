@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { LandingLocale } from "./landingDictionary";
 import { landingCopy } from "./landingDictionary";
 import Turnstile, { TURNSTILE_SITE_KEY } from "@/components/start/Turnstile";
+import { track } from "@/lib/posthogClient";
 import { submitLead, type LeadSource } from "@/lib/marketingApi";
 
 type LeadCaptureFormProps = {
@@ -45,6 +46,7 @@ export function LeadCaptureForm({ locale, source = "general" }: LeadCaptureFormP
         message: message.trim() || undefined,
         turnstile_token: captcha ?? undefined,
       });
+      track("lead_submitted", { source });
       setDone(true);
     } catch (submitError) {
       const message =

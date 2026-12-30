@@ -158,6 +158,7 @@ export const createDraft = (body: {
   currency: string;
   accept_terms: boolean;
   ui_lang?: string;
+  utm?: Record<string, string>;
 }) => call<Draft>("/drafts", { method: "POST", body: JSON.stringify(body) });
 /** A draft that adds a menu to a restaurant the user already has (Pro and up). */
 export const createAddMenuDraft = (restaurantSlug: string, menuName: string) =>

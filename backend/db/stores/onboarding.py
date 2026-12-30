@@ -3,6 +3,7 @@ and usage counters for quotas. Tables are service-role only (RLS on, no policies
 
 from __future__ import annotations
 
+import logging
 import re
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -13,6 +14,8 @@ from core.features import tier_level
 from core.locales import restaurant_languages
 from db.mappers import _first
 from db.stores.base import Store
+
+logger = logging.getLogger(__name__)
 
 SLUG_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 SLUG_MIN, SLUG_MAX = 3, 40
@@ -214,14 +217,19 @@ class OnboardingStore(Store):
         row = _first(prof.data or []) or {}
         return len(owned.data or []), int(row.get("max_restaurants") or 2)
 
-    async def accept_terms(self, user_id: str, locale: str | None = None) -> None:
-        await self._run(self._accept_terms_sync, user_id, locale)
+    async def accept_terms(self, user_id: str, locale: str | None = None) -> bool:
+        """Records the acceptance. True the first time this account accepts."""
+        return await self._run(self._accept_terms_sync, user_id, locale)
 
-    def _accept_terms_sync(self, user_id: str, locale: str | None = None) -> None:
+    def _accept_terms_sync(self, user_id: str, locale: str | None = None) -> bool:
+        before = self._client.table("profiles").select("terms_accepted_at").eq("id", user_id).limit(1).execute()
+        row = _first(before.data or [])
+        first_time = row is not None and not row.get("terms_accepted_at")
         fields: dict[str, Any] = {"terms_accepted_at": _now().isoformat(), "signup_source": "self_serve"}
         if locale:
             fields["locale"] = locale
         self._client.table("profiles").update(fields).eq("id", user_id).execute()
+        return first_time
 
     async def profile_locale(self, user_id: str) -> str | None:
         return await self._run(self._profile_locale_sync, user_id)
@@ -312,6 +320,34 @@ class OnboardingStore(Store):
         self._client.table("onboarding_drafts").update(
             {**fields, "updated_at": _now().isoformat()}
         ).eq("id", draft_id).execute()
+
+    # -- scan quality (analytics) ----------------------------------------------------
+    # Best effort, and apart from DRAFT_FIELDS: a database that has not run the scan_quality
+    # migration yet must not fail a scan or a publish, and the client never sees these columns.
+
+    async def save_scan_snapshot(self, draft_id: str, original: dict[str, Any], metrics: dict[str, Any]) -> None:
+        try:
+            await self.update_draft(draft_id, {"scan_original": original, "scan_metrics": metrics})
+        except Exception:
+            logger.warning("Scan snapshot of draft %s was not saved", draft_id, exc_info=True)
+
+    async def scan_snapshot(self, draft_id: str) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+        try:
+            return await self._run(self._scan_snapshot_sync, draft_id)
+        except Exception:
+            logger.warning("Scan snapshot of draft %s could not be read", draft_id, exc_info=True)
+            return None, {}
+
+    def _scan_snapshot_sync(self, draft_id: str) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+        resp = (
+            self._client.table("onboarding_drafts")
+            .select("scan_original,scan_metrics")
+            .eq("id", draft_id)
+            .limit(1)
+            .execute()
+        )
+        row = _first(resp.data or []) or {}
+        return row.get("scan_original"), dict(row.get("scan_metrics") or {})
 
     # -- usage / quotas --------------------------------------------------------------
 

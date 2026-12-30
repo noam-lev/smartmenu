@@ -1,7 +1,8 @@
 /**
  * Cookie / storage consent. Strictly necessary storage (sign-in, language, cart, bot check) needs no
  * consent and is always on. Everything else is a category here and must not load before an explicit
- * opt-in. Today the only optional category is `analytics` (Vercel Web Analytics + Speed Insights).
+ * opt-in. Today the only optional category is `analytics` (PostHog, Vercel Web Analytics + Speed Insights).
+ * PostHog still counts visitors who declined, anonymously and with nothing stored on their device.
  * The choice itself is kept in localStorage (it is itself strictly necessary) and expires after a year.
  */
 export const CONSENT_KEY = "tafrito_consent";

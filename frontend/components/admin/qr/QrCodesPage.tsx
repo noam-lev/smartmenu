@@ -1,5 +1,6 @@
 "use client";
 
+import { track } from "../../../lib/posthogClient";
 import { Printer } from "lucide-react";
 import { useEffect, useMemo, useState, type ChangeEvent } from "react";
 import PageTopBar from "../../PageTopBar";
@@ -151,6 +152,7 @@ export default function QrCodesPage({ restaurantSlug }: QrCodesPageProps) {
   }, [mode, origin, restaurantSlug, tableCount, locale, restaurantName, qrMenu]);
 
   const handlePrint = () => {
+    track("qr_printed", { mode });
     window.print();
   };
 

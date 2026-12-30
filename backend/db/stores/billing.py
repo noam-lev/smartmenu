@@ -45,6 +45,40 @@ class BillingStore(Store):
         (past_due went from false to true), so the caller can email the owner exactly once."""
         return await self._run(self._apply_sync, restaurant_id, external_subscription_id, fields)
 
+    async def owner_of_subscription(
+        self, restaurant_id: str | None, external_subscription_id: str
+    ) -> tuple[str, str] | None:
+        """(owner user id, restaurant id) behind a Polar subscription, or None."""
+        return await self._run(self._owner_sync, restaurant_id, external_subscription_id)
+
+    def _owner_sync(self, restaurant_id: str | None, ext_id: str) -> tuple[str, str] | None:
+        table = self._client.table
+        if not restaurant_id:
+            row = _first(
+                table("subscriptions")
+                .select("restaurant_id")
+                .eq("payment_provider", "polar")
+                .eq("external_subscription_id", ext_id)
+                .limit(1)
+                .execute()
+                .data
+                or []
+            )
+            restaurant_id = str(row["restaurant_id"]) if row else None
+        if not restaurant_id:
+            return None
+        member = _first(
+            table("restaurant_members")
+            .select("user_id")
+            .eq("restaurant_id", restaurant_id)
+            .eq("role", "owner")
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+        return (str(member["user_id"]), restaurant_id) if member else None
+
     def _apply_sync(self, restaurant_id: str | None, ext_id: str, fields: dict[str, Any]) -> tuple[str, str | None]:
         table = self._client.table
         by_ext = _first(
