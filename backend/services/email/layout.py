@@ -36,7 +36,7 @@ def render_html(
     greeting: str | None,
     cta: tuple[str, str] | None,
     link: tuple[str, str] | None,
-    footer: str,
+    contact: tuple[str, str],
     signoff: str,
     logo_url: str,
     site_url: str,
@@ -85,7 +85,7 @@ def render_html(
 <p style="margin:24px 0 0;font-size:15px;line-height:1.6;color:{MUTED};">{escape(signoff).replace(chr(10), "<br>")}</p>
 </td></tr>
 <tr><td align="center" style="padding:18px 8px 0;font-size:13px;line-height:1.5;color:{MUTED};" dir="{d}">
-{escape(footer)}<br>
+<a href="{escape(contact[1], quote=True)}" style="display:inline-block;margin:0 0 12px;padding:8px 20px;border:1px solid {GREEN};border-radius:999px;color:{GREEN};font-weight:600;text-decoration:none;">{escape(contact[0])}</a><br>
 <a href="{escape(site_url, quote=True)}" style="color:{MUTED};text-decoration:underline;">tafrito.com</a>
 </td></tr>
 </table>
