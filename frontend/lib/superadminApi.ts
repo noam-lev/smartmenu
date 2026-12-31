@@ -535,6 +535,8 @@ export async function onboardRestaurant(
 // ---------------------------------------------------------------------------
 
 export type PlanLimitTier = {
+  /** Limits that mean nothing on this plan (menus without the several-menus feature). */
+  locked?: string[];
   tier: string;
   defaults: Record<string, number>;
   values: Record<string, number>;

@@ -84,3 +84,29 @@ def test_superadmin_can_read_and_change(client, fake_db):
     assert bad.status_code == 400
     assert client.put("/api/superadmin/plan-limits", json={"nope": {"max_items": 5}},
                       headers=auth(SUPER)).status_code == 400
+
+
+def test_menu_limit_override_applies_to_pro(client, fake_db):
+    _plan(fake_db, "pro")
+    _set(fake_db, {"pro": {"max_menus": 1}})
+    body = client.get("/api/owner/alpha/menus", headers=H).json()
+    assert body["max_menus"] == 1 and body["can_add"] is False
+    assert client.post("/api/owner/alpha/menus", json={"translations": {"en": "Lunch"}}, headers=H).status_code == 403
+
+
+def test_language_limit_override(client, fake_db):
+    _plan(fake_db, "starter")
+    _set(fake_db, {"starter": {"max_languages": 3}})
+    url = "/api/owner/alpha/restaurant"
+    three = {"default_locale": "en", "supported_locales": ["en", "he", "fr"]}
+    assert client.patch(url, json=three, headers=H).status_code == 200
+    four = {"default_locale": "en", "supported_locales": ["en", "he", "fr", "es"]}
+    assert client.patch(url, json=four, headers=H).status_code == 403
+
+
+def test_menu_limit_is_locked_on_plans_without_several_menus(client, fake_db):
+    body = client.get("/api/superadmin/plan-limits", headers=auth(SUPER)).json()
+    locked = {t["tier"]: t["locked"] for t in body["tiers"]}
+    assert locked == {"free": ["max_menus"], "starter": ["max_menus"], "pro": [], "enterprise": []}
+    r = client.put("/api/superadmin/plan-limits", json={"starter": {"max_menus": 4}}, headers=auth(SUPER))
+    assert r.status_code == 400

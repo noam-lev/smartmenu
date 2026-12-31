@@ -181,8 +181,9 @@ class SupabaseDAL(Store, MenuRepository):
         user_id: str,
         is_superadmin: bool,
         current_slug: str | None = None,
+        limit_overrides: dict[str, dict[str, int]] | None = None,
     ) -> list[dict[str, Any]]:
-        return await self._restaurants.list_for_user(user_id, is_superadmin, current_slug)
+        return await self._restaurants.list_for_user(user_id, is_superadmin, current_slug, limit_overrides)
 
     async def patch_restaurant_settings(
         self,

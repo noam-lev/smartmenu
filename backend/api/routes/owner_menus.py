@@ -12,17 +12,20 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+from supabase import Client
 
 from api.dependencies import (
     FeatureAccessChecker,
     RestaurantAccessContext,
     get_menus,
+    get_supabase_client,
     verify_restaurant_access,
 )
 from core.locales import SUPPORTED_LOCALES
 from api.edit_events import report_menu_edit
-from core.features import DEFAULT_PLAN_TIER, max_menus_for_tier, plan_meets_feature
+from core.features import DEFAULT_PLAN_TIER, effective_limit, plan_meets_feature
 from db.stores.menus import MenuError, MenuStore
+from db.stores.plan_limits import PlanLimitsStore
 
 router = APIRouter(tags=["owner-menus"], dependencies=[Depends(report_menu_edit)])
 
@@ -43,10 +46,16 @@ def _fail(exc: MenuError) -> HTTPException:
     )
 
 
-def _max_menus(access: RestaurantAccessContext) -> int:
+def get_plan_limits(client: Client = Depends(get_supabase_client)) -> PlanLimitsStore:
+    return PlanLimitsStore(client)
+
+
+async def _max_menus(access: RestaurantAccessContext, limits: PlanLimitsStore) -> int:
     if access.get("role") == "superadmin":
-        return max_menus_for_tier("enterprise")
-    return max_menus_for_tier(str(access.get("plan_tier") or DEFAULT_PLAN_TIER))
+        tier = "enterprise"
+    else:
+        tier = str(access.get("plan_tier") or DEFAULT_PLAN_TIER)
+    return effective_limit(tier, "max_menus", await limits.overrides())
 
 
 def _locked(access: RestaurantAccessContext) -> bool:
@@ -99,9 +108,10 @@ async def list_menus(
     restaurant_slug: str,
     access: RestaurantAccessContext = Depends(verify_restaurant_access),
     menus: MenuStore = Depends(get_menus),
+    limits: PlanLimitsStore = Depends(get_plan_limits),
 ) -> dict[str, object]:
     rows = await menus.list_menus(access["restaurant_id"])
-    max_menus = _max_menus(access)
+    max_menus = await _max_menus(access, limits)
     default_locale, locales = await menus.get_languages(access["restaurant_id"])
     return {
         "default_locale": default_locale,
@@ -121,6 +131,7 @@ async def create_menu(
     payload: MenuCreatePayload,
     access: RestaurantAccessContext = Depends(FeatureAccessChecker("multi_menu")),
     menus: MenuStore = Depends(get_menus),
+    limits: PlanLimitsStore = Depends(get_plan_limits),
 ) -> dict[str, object]:
     try:
         created = await menus.create(
@@ -131,7 +142,7 @@ async def create_menu(
                 "schedule": payload.schedule,
                 "is_active": payload.is_active,
             },
-            _max_menus(access),
+            await _max_menus(access, limits),
         )
     except MenuError as exc:
         raise _fail(exc) from exc
@@ -210,13 +221,14 @@ async def duplicate_menu(
     payload: MenuDuplicatePayload,
     access: RestaurantAccessContext = Depends(FeatureAccessChecker("multi_menu")),
     menus: MenuStore = Depends(get_menus),
+    limits: PlanLimitsStore = Depends(get_plan_limits),
 ) -> dict[str, object]:
     try:
         created = await menus.duplicate(
             access["restaurant_id"],
             menu_slug,
             {"names": payload.translations},
-            _max_menus(access),
+            await _max_menus(access, limits),
         )
     except MenuError as exc:
         raise _fail(exc) from exc

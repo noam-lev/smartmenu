@@ -55,14 +55,6 @@ class LanguageLimitError(ValueError):
         self.limit = limit
 
 
-# Free and starter restaurants operate in up to two languages; pro and above, in all of them.
-_LANGUAGE_LIMIT_BY_TIER: Final[dict[str, int]] = {"free": 2, "starter": 2}
-
-
-def max_languages_for_tier(plan_tier: str) -> int:
-    return _LANGUAGE_LIMIT_BY_TIER.get(plan_tier.strip().lower(), len(LOCALES))
-
-
 def restaurant_languages(settings: object, fallback_default: str = FALLBACK_LOCALE) -> tuple[str, list[str]]:
     """(default language, all languages with the default first) from restaurants.settings."""
     data = settings if isinstance(settings, dict) else {}

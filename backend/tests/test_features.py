@@ -2,7 +2,7 @@
 
 import pytest
 
-from core.features import max_menus_for_tier, plan_meets_feature
+from core.features import effective_limit, plan_meets_feature
 
 
 @pytest.mark.parametrize("tier,allowed", [("free", False), ("starter", False), ("pro", True), ("enterprise", True)])
@@ -11,11 +11,11 @@ def test_multi_menu_is_pro_and_up(tier, allowed):
 
 
 def test_max_menus():
-    assert max_menus_for_tier("enterprise") == 10
-    assert max_menus_for_tier("pro") == 3
-    assert max_menus_for_tier("starter") == 1
-    assert max_menus_for_tier("free") == 1
-    assert max_menus_for_tier("weird") == 1
+    assert effective_limit("enterprise", "max_menus", {}) == 10
+    assert effective_limit("pro", "max_menus", {}) == 3
+    assert effective_limit("starter", "max_menus", {}) == 1
+    assert effective_limit("free", "max_menus", {}) == 1
+    assert effective_limit("weird", "max_menus", {}) == 1
 
 
 def test_custom_domain_and_analytics_are_enterprise():

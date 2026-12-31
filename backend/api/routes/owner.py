@@ -26,7 +26,6 @@ from core.locales import (
     SUPPORTED_LOCALES,
     LanguageLimitError,
     clean_locale_list,
-    max_languages_for_tier,
 )
 from core.features import DEFAULT_PLAN_TIER, can_auto_translate, effective_limit
 from core.social_links import SOCIAL_PLATFORMS, SocialLinksValidationError
@@ -411,6 +410,7 @@ async def list_my_restaurants(
     user_id: str = Depends(get_current_user),
     accounts: AccountStore = Depends(get_accounts),
     db: MenuRepository = Depends(get_db),
+    limits: PlanLimitsStore = Depends(get_plan_limits),
 ) -> dict[str, object]:
     is_superadmin = await accounts.profile_role(user_id) == "superadmin"
 
@@ -418,6 +418,7 @@ async def list_my_restaurants(
         user_id,
         is_superadmin,
         current_slug=current_slug,
+        limit_overrides=await limits.overrides(),
     )
     return {"restaurants": restaurants}
 
@@ -740,6 +741,7 @@ async def patch_restaurant(
     payload: RestaurantPatchPayload,
     access: RestaurantAccessContext = Depends(verify_restaurant_access),
     db: MenuRepository = Depends(get_db),
+    limits: PlanLimitsStore = Depends(get_plan_limits),
 ) -> dict[str, object]:
     patch_fields = payload.model_dump(exclude_unset=True)
     if not patch_fields:
@@ -758,7 +760,9 @@ async def patch_restaurant(
     max_languages = (
         None
         if access.get("role") == "superadmin"
-        else max_languages_for_tier(str(access.get("plan_tier") or DEFAULT_PLAN_TIER))
+        else effective_limit(
+            str(access.get("plan_tier") or DEFAULT_PLAN_TIER), "max_languages", await limits.overrides()
+        )
     )
     try:
         updated = await db.patch_restaurant_settings(

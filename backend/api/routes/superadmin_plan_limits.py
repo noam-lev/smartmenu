@@ -8,7 +8,13 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from supabase import Client
 
 from api.dependencies import get_supabase_client, verify_superadmin
-from core.features import EDITABLE_LIMITS, PLAN_LIMITS, TIER_HIERARCHY, clean_limit_overrides
+from core.features import (
+    EDITABLE_LIMITS,
+    PLAN_LIMITS,
+    TIER_HIERARCHY,
+    clean_limit_overrides,
+    limit_is_editable,
+)
 from db.stores.plan_limits import PlanLimitsStore
 
 router = APIRouter(tags=["superadmin"])
@@ -25,6 +31,7 @@ def _payload(overrides: dict[str, dict[str, int]]) -> dict[str, Any]:
         "tiers": [
             {
                 "tier": t,
+                "locked": [k for k in EDITABLE_LIMITS if not limit_is_editable(t, k)],
                 "defaults": {k: PLAN_LIMITS[t][k] for k in EDITABLE_LIMITS},
                 "values": {k: overrides.get(t, {}).get(k, PLAN_LIMITS[t][k]) for k in EDITABLE_LIMITS},
             }

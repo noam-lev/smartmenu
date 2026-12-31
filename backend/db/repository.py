@@ -197,6 +197,7 @@ class MenuRepository(ABC):
         user_id: str,
         is_superadmin: bool,
         current_slug: str | None = None,
+        limit_overrides: dict[str, dict[str, int]] | None = None,
     ) -> list[dict[str, Any]]:
         """Return restaurants (with nested menus) for a user.
 

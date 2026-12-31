@@ -2,6 +2,8 @@
 
 from typing import Final
 
+from core.locales import LOCALES
+
 TIER_HIERARCHY: Final[dict[str, int]] = {
     "free": 0,
     "starter": 1,
@@ -67,10 +69,10 @@ STALE_PARSE_MINUTES: Final[int] = 10
 # "max_waiters": 0 = the plan has no waiters. Enterprise is sold as unlimited; its number is
 # only a cap against using the invite mail for spam.
 PLAN_LIMITS: Final[dict[str, dict[str, int | None]]] = {
-    "free": {"max_scans": 2, "max_scans_month": 2, "max_items": 150, "max_categories": 25, "max_menus": 1, "max_translations": 200, "max_waiters": 5},
-    "starter": {"max_scans": 5, "max_scans_month": 20, "max_items": 300, "max_categories": 40, "max_menus": 1, "max_translations": 200, "max_waiters": 0},
-    "pro": {"max_scans": 10, "max_scans_month": 40, "max_items": 1000, "max_categories": 80, "max_menus": 3, "max_translations": 500, "max_waiters": 10},
-    "enterprise": {"max_scans": 20, "max_scans_month": 100, "max_items": 3000, "max_categories": 200, "max_menus": 10, "max_translations": 2000, "max_waiters": 100},
+    "free": {"max_scans": 2, "max_scans_month": 2, "max_items": 150, "max_categories": 25, "max_menus": 1, "max_languages": 2, "max_translations": 200, "max_waiters": 5},
+    "starter": {"max_scans": 5, "max_scans_month": 20, "max_items": 300, "max_categories": 40, "max_menus": 1, "max_languages": 2, "max_translations": 200, "max_waiters": 0},
+    "pro": {"max_scans": 10, "max_scans_month": 40, "max_items": 1000, "max_categories": 80, "max_menus": 3, "max_languages": len(LOCALES), "max_translations": 500, "max_waiters": 10},
+    "enterprise": {"max_scans": 20, "max_scans_month": 100, "max_items": 3000, "max_categories": 200, "max_menus": 10, "max_languages": len(LOCALES), "max_translations": 2000, "max_waiters": 100},
 }
 
 # Automatic (AI) translation of a live restaurant's menu is a Pro-and-up feature. The sign-up wizard
@@ -89,17 +91,16 @@ def scan_period(plan_tier: str) -> str:
     return "total" if tier_level(plan_tier) == 0 else "day"
 
 
-def max_menus_for_tier(plan_tier: str) -> int:
-    """How many menus a restaurant on this tier may have (unknown tiers get the free limit)."""
-    limits = PLAN_LIMITS.get(plan_tier.strip().lower(), PLAN_LIMITS[DEFAULT_PLAN_TIER])
-    return int(limits["max_menus"] or 1)
-
-
 # --- limits the superadmin can change at runtime ---------------------------------------
 # Stored as overrides of PLAN_LIMITS in platform_settings (key "plan_limits"); the code values
 # above are the defaults when nothing is stored. Only limits that are actually enforced.
-EDITABLE_LIMITS: Final[tuple[str, ...]] = ("max_items", "max_categories", "max_scans", "max_scans_month", "max_translations", "max_waiters")
+EDITABLE_LIMITS: Final[tuple[str, ...]] = ("max_items", "max_categories", "max_scans", "max_scans_month", "max_translations", "max_waiters", "max_menus", "max_languages")
 MAX_LIMIT_VALUE: Final[int] = 100_000
+
+
+def limit_is_editable(plan_tier: str, key: str) -> bool:
+    """A menu count means nothing on a plan without the several-menus feature."""
+    return key != "max_menus" or plan_meets_feature(plan_tier, "multi_menu")
 
 
 def clean_limit_overrides(raw: object) -> dict[str, dict[str, int]]:
@@ -111,6 +112,8 @@ def clean_limit_overrides(raw: object) -> dict[str, dict[str, int]]:
         if tier not in PLAN_LIMITS or not isinstance(limits, dict):
             continue
         for key in EDITABLE_LIMITS:
+            if not limit_is_editable(tier, key):
+                continue
             value = limits.get(key)
             if isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= MAX_LIMIT_VALUE:
                 out.setdefault(tier, {})[key] = value
