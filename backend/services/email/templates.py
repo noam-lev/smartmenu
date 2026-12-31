@@ -3,12 +3,17 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 
 from core.locales import FALLBACK_LOCALE, LOCALES, is_supported_locale
 from services.email.copy import COMMON, TEMPLATES
 from services.email.layout import render_html
 
 LOGO_PATH = "/email/tafrito-logo.png"  # served from frontend/public/email
+_MONTHS_EN = (
+    "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December",
+)
 
 
 @dataclass(frozen=True)
@@ -26,6 +31,20 @@ def resolve_locale(*candidates: object) -> str:
     return FALLBACK_LOCALE
 
 
+def format_date(value: datetime, locale: str) -> str:
+    """A date an owner can't misread: month name in English, the local numeric order elsewhere."""
+    y, m, d = value.year, value.month, value.day
+    if locale == "en":
+        return f"{d} {_MONTHS_EN[m - 1]} {y}"
+    if locale in ("zh", "ja"):
+        return f"{y}年{m}月{d}日"
+    if locale == "ko":
+        return f"{y}년 {m}월 {d}일"
+    if locale in ("he", "ru", "de", "tr", "uk"):
+        return f"{d:02d}.{m:02d}.{y}"
+    return f"{d:02d}/{m:02d}/{y}"
+
+
 def build_email(
     kind: str,
     locale: str,
@@ -34,12 +53,13 @@ def build_email(
     site: str,
     cta_url: str | None = None,
     link_url: str | None = None,
+    date: datetime | None = None,
 ) -> Email:
     """Render template `kind` for `locale`.
 
     `name` fills {name}: the restaurant, or the guest's first name for `welcome_lead`.
     `cta_url` adds the main button: "open dashboard" for the owner welcome, "visit Tafrito" for the lead
-    welcome, "choose a plan" / "update payment" for the billing emails, "reply to us" (a mailto) for the rest. `link_url` adds the live-menu link.
+    welcome, "choose a plan" / "update payment" / "manage subscription" for the billing emails, "reply to us" (a mailto) for the rest. `link_url` adds the live-menu link.
     """
     loc = resolve_locale(locale)
     copy = TEMPLATES[kind]
@@ -47,7 +67,8 @@ def build_email(
     common = COMMON.get(loc) or COMMON[FALLBACK_LOCALE]
     site = site.rstrip("/")
 
-    subject, heading, body = (s.replace("{name}", name) for s in (subject, heading, body))
+    day = format_date(date, loc) if date else ""
+    subject, heading, body = (s.replace("{date}", day).replace("{name}", name) for s in (subject, heading, body))
     greeting = common["hello"].replace("{name}", name) if kind == "welcome_lead" else None
 
     cta_label = {
@@ -57,6 +78,10 @@ def build_email(
         "trial_d28": "plan",
         "trial_ended": "plan",
         "payment_failed": "pay",
+        "subscription_active": "manage",
+        "subscription_canceling": "manage",
+        "subscription_ended": "plan",
+        "subscription_ended_unpaid": "plan",
         "staff_invite": "staff",
     }.get(kind, "cta_reply")
     cta = (common[cta_label], cta_url) if cta_url else None

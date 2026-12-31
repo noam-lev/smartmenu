@@ -109,7 +109,8 @@ def subscription_update(
 
     active/trialing -> paid tier (a cancel scheduled for period end keeps the tier until then);
     past_due        -> keep the tier, flag the failed payment (Polar retries the charge);
-    canceled/revoked (billing over) -> back to free in "grace" so the trial-end job takes over.
+    canceled/unpaid/revoked (billing over) -> back to free in "grace" so the trial-end job takes over.
+                        "unpaid" is what Polar reports after the last failed retry.
     """
     product = products.get(str(sub.get("product_id") or ""))
     if product is None:
@@ -134,7 +135,7 @@ def subscription_update(
             "past_due": status == "past_due",
             "lifecycle_notice": None,  # a paying restaurant leaves the trial-end ladder
         }
-    if status == "canceled":
+    if status in ("canceled", "unpaid"):
         return {
             **provider_fields,
             "plan_tier": "free",
@@ -145,7 +146,39 @@ def subscription_update(
             "past_due": False,
             "lifecycle_notice": None,
         }
-    return None  # incomplete, unpaid, ...: nothing was paid for yet
+    return None  # incomplete, ...: nothing was paid for yet
+
+
+def owner_notice(before: dict[str, Any] | None, fields: dict[str, Any], polar_status: str) -> str | None:
+    """Which email the owner is due when our row changes from `before` to `fields`, or None.
+
+    A card trial starting ("trialing") is not "active": its welcome email is handled separately.
+    """
+    before = before or {}
+    was_paid = (
+        before.get("payment_provider") == PROVIDER
+        and before.get("plan_tier") != "free"
+        and before.get("external_subscription_id") == fields.get("external_subscription_id")
+    )
+    if fields.get("plan_tier") == "free":
+        if not was_paid:
+            return None
+        return "subscription_ended_unpaid" if before.get("past_due") else "subscription_ended"
+    if fields.get("past_due"):
+        return None if before.get("past_due") else "payment_failed"
+    if fields.get("cancel_at_period_end"):
+        return None if before.get("cancel_at_period_end") else "subscription_canceling"
+    if not was_paid and polar_status == "active":
+        return "subscription_active"
+    return None
+
+
+def notice_key(kind: str, fields: dict[str, Any]) -> str:
+    """What makes one email unique, so two deliveries of the same change send it once."""
+    ext = fields.get("external_subscription_id")
+    if kind in ("payment_failed", "subscription_canceling"):  # can happen again after recovering
+        return f"mail:{kind}:{ext}:{fields.get('provider_updated_at')}"
+    return f"mail:{kind}:{ext}"
 
 
 def unused_time_refund(
