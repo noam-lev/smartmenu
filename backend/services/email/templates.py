@@ -10,6 +10,7 @@ from services.email.copy import COMMON, TEMPLATES
 from services.email.copy_card_trial import PLAN_NAMES, PLAN_NAMES_HE
 from services.email.layout import render_html
 
+CONTACT_EMAIL = "team@tafrito.com"
 LOGO_PATH = "/email/tafrito-logo.png"  # served from frontend/public/email
 _MONTHS_EN = (
     "January", "February", "March", "April", "May", "June",
@@ -109,7 +110,7 @@ def build_email(
         greeting=greeting,
         cta=cta,
         link=link,
-        footer=common["reply"],
+        contact=(common["contact"], f"mailto:{CONTACT_EMAIL}"),
         signoff=common["signoff"],
         logo_url=site + LOGO_PATH,
         site_url=site,
@@ -122,5 +123,5 @@ def build_email(
         parts += [f"{cta[0]}: {cta[1]}"]
     if link:
         parts += [f"{link[0]}: {link[1]}"]
-    parts += ["", common["signoff"], "", common["reply"], site]
+    parts += ["", common["signoff"], "", f"{common['contact']}: {CONTACT_EMAIL}", site]
     return Email(subject=subject, text="\n".join(parts), html=html)
