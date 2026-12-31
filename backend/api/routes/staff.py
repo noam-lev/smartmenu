@@ -6,6 +6,7 @@ import asyncio
 import logging
 import time
 import uuid
+from datetime import timedelta
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
@@ -32,6 +33,7 @@ from db.repository import MenuRepository
 from db.stores.accounts import AccountStore
 from db.stores.admin import AdminStore, UserLookupError
 from db.stores.menu_read import MenuReadStore
+from db.stores.onboarding import OnboardingStore
 from db.stores.orders import OrderStore
 from db.stores.plan_limits import PlanLimitsStore
 from db.stores.platform_flags import PlatformFlagsStore
@@ -45,11 +47,25 @@ logger = logging.getLogger(__name__)
 router = APIRouter(tags=["owner"])
 
 RESEND_AFTER_SECONDS = 60
+# Invite mails go to any address the owner types and carry the restaurant's name, so they are capped.
+INVITES_PER_DAY = 30
 _last_invite: dict[tuple[str, str], float] = {}
 
 
-async def _invite(store: OrderStore, slug: str, user_id: str, email: str, request: Request) -> bool:
+async def _invite_allowed(usage: OnboardingStore, restaurant_id: str, owner_id: str | None) -> bool:
+    kind = f"invite:{restaurant_id}"
+    # Recorded before counting, so parallel requests cannot all slip under the limit.
+    await usage.record_usage(kind, owner_id, None)
+    return await usage.usage_count(kind, within=timedelta(days=1)) <= INVITES_PER_DAY
+
+
+async def _invite(
+    store: OrderStore, usage: OnboardingStore, slug: str, owner_id: str | None, user_id: str,
+    email: str, request: Request,
+) -> bool:
     restaurant = await store.restaurant(slug) or {}
+    if not await _invite_allowed(usage, str(restaurant.get("id")), owner_id):
+        return False
     settings = get_settings()
     _last_invite[(str(restaurant.get("id")), user_id)] = time.monotonic()
     return await asyncio.to_thread(
@@ -73,6 +89,10 @@ async def _waiter_limit(access: RestaurantAccessContext, limits: PlanLimitsStore
         return None
     tier = str(access.get("plan_tier") or DEFAULT_PLAN_TIER)
     return effective_limit(tier, "max_waiters", await limits.overrides())
+
+
+def get_usage(client: Client = Depends(get_supabase_client)) -> OnboardingStore:
+    return OnboardingStore(client)
 
 
 def get_admin(client: Client = Depends(get_supabase_client)) -> AdminStore:
@@ -205,6 +225,7 @@ async def add_staff(
     admin: AdminStore = Depends(get_admin),
     store: OrderStore = Depends(get_orders),
     limits: PlanLimitsStore = Depends(get_plan_limits),
+    usage: OnboardingStore = Depends(get_usage),
 ) -> dict[str, Any]:
     """Give an email access to the waiter screen.
 
@@ -227,7 +248,7 @@ async def add_staff(
         raise _refuse("already_member", "This person already has access.", status.HTTP_409_CONFLICT)
     waiters = sum(1 for m in members if m["role"] == "staff") + 1
     analytics.capture(access["user_id"], "waiter_added", {"restaurant_id": restaurant_id, "waiters": waiters})
-    sent = await _invite(store, restaurant_slug, user_id, email, request)
+    sent = await _invite(store, usage, restaurant_slug, access["user_id"], user_id, email, request)
     return {"user_id": user_id, "email": email, "invite_sent": sent}
 
 
@@ -239,6 +260,7 @@ async def resend_invite(
     access: RestaurantAccessContext = Depends(verify_restaurant_access),
     admin: AdminStore = Depends(get_admin),
     store: OrderStore = Depends(get_orders),
+    usage: OnboardingStore = Depends(get_usage),
 ) -> dict[str, bool]:
     members = await admin.list_members(access["restaurant_id"])
     member = next((m for m in members if m["user_id"] == str(user_id) and m["role"] == "staff"), None)
@@ -247,7 +269,10 @@ async def resend_invite(
     last = _last_invite.get((str(access["restaurant_id"]), str(user_id)))
     if last is not None and time.monotonic() - last < RESEND_AFTER_SECONDS:
         raise _refuse("too_soon", "Wait a minute before sending again.", status.HTTP_429_TOO_MANY_REQUESTS)
-    return {"sent": await _invite(store, restaurant_slug, str(user_id), str(member["email"]), request)}
+    sent = await _invite(
+        store, usage, restaurant_slug, access["user_id"], str(user_id), str(member["email"]), request
+    )
+    return {"sent": sent}
 
 
 @router.delete("/{restaurant_slug}/staff/{user_id}", status_code=status.HTTP_204_NO_CONTENT)

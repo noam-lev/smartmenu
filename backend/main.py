@@ -51,7 +51,9 @@ UVICORN_LOG_CONFIG = {
     },
 }
 
-app = FastAPI(title=settings.app_name)
+# The interactive API docs are a development tool; in production they only map the API for strangers.
+_DOCS = {} if not settings.is_production else {"docs_url": None, "redoc_url": None, "openapi_url": None}
+app = FastAPI(title=settings.app_name, **_DOCS)
 
 _DEV_LOCAL_ORIGIN_REGEX = (
     r"https?://(localhost|127\.0\.0\.1|10\.\d{1,3}\.\d{1,3}\.\d{1,3})(:\d+)?"
