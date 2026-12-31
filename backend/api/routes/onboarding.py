@@ -592,7 +592,7 @@ async def upload_draft_images(
             raise _err(413, "file_too_large", "Each file must be up to 10MB.")
         if pdfs:
             try:
-                jpegs = pdf_to_jpeg_pages(data, max_pages=q.MAX_PARSE_PAGES)
+                jpegs = await asyncio.to_thread(pdf_to_jpeg_pages, data, max_pages=q.MAX_PARSE_PAGES)
             except PdfConversionError as exc:
                 raise _err(400, "bad_pdf", str(exc)) from exc
             pages.extend((j, "image/jpeg") for j in jpegs)

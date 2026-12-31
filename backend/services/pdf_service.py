@@ -3,23 +3,31 @@
 from __future__ import annotations
 
 import io
+import threading
 
 import pypdfium2 as pdfium
 
 MAX_PAGE_DIMENSION_PX = 3000
 JPEG_QUALITY = 85
+# pdfium is not thread-safe, and callers render off the event loop.
+_PDFIUM_LOCK = threading.Lock()
 
 
 class PdfConversionError(ValueError):
     """Raised when a PDF cannot be converted to images."""
 
 
-def pdf_to_jpeg_pages(
+def pdf_to_jpeg_pages(pdf_bytes: bytes, *, max_pages: int) -> list[bytes]:
+    """Render each PDF page to a JPEG byte string in memory."""
+    with _PDFIUM_LOCK:
+        return _render_pages(pdf_bytes, max_pages=max_pages)
+
+
+def _render_pages(
     pdf_bytes: bytes,
     *,
     max_pages: int,
 ) -> list[bytes]:
-    """Render each PDF page to a JPEG byte string in memory."""
     if not pdf_bytes:
         raise PdfConversionError("Uploaded PDF is empty.")
 
@@ -44,7 +52,9 @@ def pdf_to_jpeg_pages(
             page = pdf[index]
             width_pt, height_pt = page.get_size()
             max_pt = max(width_pt, height_pt)
-            scale = min(3.0, max(1.0, MAX_PAGE_DIMENSION_PX / max_pt))
+            # Never more than MAX_PAGE_DIMENSION_PX on a side: a huge page is scaled down, or
+            # rendering it would take gigabytes of memory.
+            scale = min(3.0, MAX_PAGE_DIMENSION_PX / max(max_pt, 1.0))
             bitmap = page.render(scale=scale)
             try:
                 pil_image = bitmap.to_pil()
