@@ -1,9 +1,9 @@
 /** Fill these in before launch. Shown on the legal pages. */
 export const LEGAL = {
-  operator: "[שם החברה / בעל העסק]",
-  operatorEn: "[Company / sole proprietor name]",
+  operator: "נעם לב",
+  operatorEn: "Noam Lev",
   address: "[כתובת למשלוח הודעות]",
   addressEn: "[Mailing address]",
   email: "[legal@tafrito.com]",
-  updated: "2026-12-30",
+  updated: "2026-12-31",
 } as const;
