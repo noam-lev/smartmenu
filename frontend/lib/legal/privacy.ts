@@ -49,7 +49,7 @@ export const PRIVACY_HE: Section[] = [
   { h: "11. חובת מסירת מידע", p: ["מסירת המידע היא ביוזמתכם. ללא פרטי החשבון והמסעדה לא נוכל להפעיל את השירות."] },
   { h: "12. שינויים ויצירת קשר", p: [
     "נעדכן מדיניות זו מעת לעת ונציין את תאריך העדכון בראש העמוד. שינוי מהותי יימסר באתר או במייל.",
-    `${L.operator}, ${L.address}. דוא״ל: ${L.email}`,
+    `${L.operator}. דוא״ל: ${L.email}`,
   ]},
 ];
 
@@ -101,6 +101,6 @@ export const PRIVACY_EN: Section[] = [
   { h: "11. Providing data", p: ["Providing data is voluntary, but without account and restaurant details we cannot provide the Service."] },
   { h: "12. Changes and contact", p: [
     "We update this policy from time to time and show the update date at the top. Material changes will be announced on the site or by email.",
-    `${L.operatorEn}, ${L.addressEn}. Email: ${L.email}`,
+    `${L.operatorEn}. Email: ${L.email}`,
   ]},
 ];

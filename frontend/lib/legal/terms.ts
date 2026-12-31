@@ -58,7 +58,10 @@ export const TERMS_HE: Section[] = [
     "על התנאים יחול הדין הישראלי, וסמכות השיפוט הבלעדית נתונה לבתי המשפט המוסמכים בתל אביב־יפו, ללא תחולת כללי ברירת הדין.",
     "לצרכנים באיחוד האירופי: הוראה זו אינה גורעת מההגנות המחייבות של דין מדינת מגוריכם ומזכותכם לפנות לערכאות שם. ללקוחות בארצות הברית: ויתור על תובענה ייצוגית אינו חל במידה שהדין המקומי אוסר זאת.",
   ]},
-  { h: "13. יצירת קשר", p: [`${L.operator}, ${L.address}. דוא״ל: ${L.email}`] },
+  { h: "13. יצירת קשר", p: [
+    `${L.operator}. דוא״ל: ${L.email}`,
+    "הודעות לפי תנאים אלה נשלחות בדוא״ל: אלינו לכתובת שלמעלה, ואליכם לכתובת הדוא״ל שבחשבון.",
+  ] },
 ];
 
 export const TERMS_EN: Section[] = [
@@ -116,5 +119,8 @@ export const TERMS_EN: Section[] = [
     "These Terms are governed by the laws of Israel, and the competent courts of Tel Aviv-Jaffa have exclusive jurisdiction, without regard to conflict-of-laws rules.",
     "EU consumers: this does not affect the mandatory protections of your country of residence or your right to bring claims in its courts. US customers: any class-action waiver does not apply where local law prohibits it.",
   ]},
-  { h: "13. Contact", p: [`${L.operatorEn}, ${L.addressEn}. Email: ${L.email}`] },
+  { h: "13. Contact", p: [
+    `${L.operatorEn}. Email: ${L.email}`,
+    "Notices under these Terms are sent by email: to us at the address above, and to you at the email address on your account.",
+  ] },
 ];
