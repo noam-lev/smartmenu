@@ -37,7 +37,7 @@ class AccountStore(Store):
             self._client.table("subscriptions")
             .select(
                 "plan_tier,status,current_period_end,billing_interval,cancel_at_period_end,past_due,"
-                "payment_provider,external_customer_id,external_subscription_id"
+                "payment_provider,external_customer_id,external_subscription_id,billed_tier,card_trial_end"
             )
             .eq("restaurant_id", restaurant_id)
             .order("created_at", desc=True)
@@ -45,6 +45,25 @@ class AccountStore(Store):
             .execute()
         )
         return dict(_first(resp.data or []) or {})
+
+    async def card_trial_inputs(self, restaurant_id: str, user_id: str) -> tuple[str | None, bool]:
+        """(when the restaurant was created, whether any restaurant of this user was ever billed by Polar)."""
+        return await self._run(self._card_trial_inputs_sync, restaurant_id, user_id)
+
+    def _card_trial_inputs_sync(self, restaurant_id: str, user_id: str) -> tuple[str | None, bool]:
+        table = self._client.table
+        row = _first(table("restaurants").select("created_at").eq("id", restaurant_id).limit(1).execute().data or [])
+        owned = [
+            m["restaurant_id"]
+            for m in table("restaurant_members").select("restaurant_id").eq("user_id", user_id).eq("role", "owner")
+            .execute().data or []
+        ]
+        billed = bool(
+            owned
+            and table("subscriptions").select("id").in_("restaurant_id", owned).eq("payment_provider", "polar")
+            .limit(1).execute().data
+        )
+        return (row or {}).get("created_at"), billed
 
     async def subscription_status(self, restaurant_id: str) -> tuple[str, str]:
         """(status, plan_tier) of the restaurant's newest subscription row ('', '' when none)."""

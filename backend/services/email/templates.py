@@ -7,6 +7,7 @@ from datetime import datetime
 
 from core.locales import FALLBACK_LOCALE, LOCALES, is_supported_locale
 from services.email.copy import COMMON, TEMPLATES
+from services.email.copy_card_trial import PLAN_NAMES, PLAN_NAMES_HE
 from services.email.layout import render_html
 
 LOGO_PATH = "/email/tafrito-logo.png"  # served from frontend/public/email
@@ -54,6 +55,8 @@ def build_email(
     cta_url: str | None = None,
     link_url: str | None = None,
     date: datetime | None = None,
+    plan: str | None = None,
+    amount: str | None = None,
 ) -> Email:
     """Render template `kind` for `locale`.
 
@@ -68,7 +71,15 @@ def build_email(
     site = site.rstrip("/")
 
     day = format_date(date, loc) if date else ""
-    subject, heading, body = (s.replace("{date}", day).replace("{name}", name) for s in (subject, heading, body))
+    names = PLAN_NAMES_HE if loc == "he" else PLAN_NAMES
+    values = {"{date}": day, "{plan}": names.get(plan or "", plan or ""), "{amount}": amount or "", "{name}": name}
+
+    def fill(text: str) -> str:
+        for key, value in values.items():
+            text = text.replace(key, value)
+        return text
+
+    subject, heading, body = (fill(s) for s in (subject, heading, body))
     greeting = common["hello"].replace("{name}", name) if kind == "welcome_lead" else None
 
     cta_label = {
@@ -79,6 +90,8 @@ def build_email(
         "trial_ended": "plan",
         "payment_failed": "pay",
         "subscription_active": "manage",
+        "card_welcome": "manage",
+        "card_reminder": "manage",
         "subscription_canceling": "manage",
         "subscription_ended": "plan",
         "subscription_ended_unpaid": "plan",

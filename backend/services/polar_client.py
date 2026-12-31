@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 
@@ -71,6 +72,8 @@ class PolarClient:
         return_url: str,
         customer_email: str | None = None,
         customer_ip: str | None = None,
+        trial_days: int = 0,
+        discount_id: str | None = None,
     ) -> str:
         body: dict[str, Any] = {
             "products": [product_id],
@@ -79,11 +82,39 @@ class PolarClient:
             "success_url": success_url,
             "return_url": return_url,
         }
+        if trial_days > 0:
+            body["trial_interval"] = "day"
+            body["trial_interval_count"] = trial_days
+        else:
+            body["allow_trial"] = False  # "pay now" stays pay now even if a product ever gets a trial
+        if discount_id:
+            body["discount_id"] = discount_id
         if customer_email:
             body["customer_email"] = customer_email
         if customer_ip:
             body["customer_ip_address"] = customer_ip
         return str((await self._post("/v1/checkouts/", body))["url"])
+
+    async def find_discount_id(self, code: str) -> str | None:
+        """Id of the discount customers redeem with `code` (needs the discounts:read scope)."""
+        data = await self._send("GET", f"/v1/discounts/?query={quote(code)}&limit=100")
+        for discount in data.get("items") or []:
+            if str(discount.get("code") or "").casefold() == code.casefold():
+                return str(discount["id"])
+        return None
+
+    async def change_trial_plan(self, subscription_id: str, *, product_id: str) -> None:
+        """Change what a trialing subscription will be charged for, without charging now.
+
+        "next_period" waits for the end of the trial, so the trial date is kept.
+        """
+        await self._send(
+            "PATCH", f"/v1/subscriptions/{subscription_id}", {"product_id": product_id, "proration_behavior": "next_period"}
+        )
+
+    async def end_trial(self, subscription_id: str) -> dict[str, Any]:
+        """End the trial and charge the first period right away."""
+        return await self._send("PATCH", f"/v1/subscriptions/{subscription_id}", {"trial_end": "now"})
 
     async def create_portal_url(self, *, customer_id: str, return_url: str) -> str:
         """Pre-authenticated customer portal link; `customer_id` is Polar's own customer id."""

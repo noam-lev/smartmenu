@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 
 from postgrest.exceptions import APIError
@@ -26,6 +27,29 @@ class BillingStore(Store):
                 return False
             raise
         return True
+
+    async def card_trials_to_remind(self, after: datetime, until: datetime) -> list[dict[str, Any]]:
+        """Card trials ending in (after, until] that will be charged and were not reminded yet."""
+        return await self._run(
+            lambda: self._client.table("subscriptions")
+            .select("id,restaurant_id,external_subscription_id,card_trial_end")
+            .eq("payment_provider", "polar")
+            .eq("cancel_at_period_end", False)
+            .is_("card_reminder_sent_at", "null")
+            .gte("card_trial_end", after.isoformat())
+            .lte("card_trial_end", until.isoformat())
+            .execute()
+            .data
+            or []
+        )
+
+    async def mark_card_reminder(self, row_id: str, when: datetime) -> None:
+        await self._run(
+            lambda: self._client.table("subscriptions")
+            .update({"card_reminder_sent_at": when.isoformat()})
+            .eq("id", row_id)
+            .execute()
+        )
 
     async def release_event(self, event_id: str) -> None:
         """Forget a delivery whose processing failed so Polar's retry is handled."""

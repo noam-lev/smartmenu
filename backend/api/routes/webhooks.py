@@ -42,7 +42,7 @@ async def _report(
         owner_id, restaurant_id = found
         analytics.capture(owner_id, event, {
             "restaurant_id": restaurant_id,
-            "plan": fields.get("plan_tier"),
+            "plan": fields.get("billed_tier") or fields.get("plan_tier"),
             "billing_interval": fields.get("billing_interval"),
         })
     except Exception:
@@ -67,7 +67,8 @@ async def _email_owner(
     except Exception:
         logger.exception("Could not record the %s email for restaurant %s", kind, restaurant_id)
         return
-    await notify_owner(client, restaurant_id, kind, fields.get("current_period_end"))
+    extra = {"plan": fields.get("billed_tier")} if kind == "card_welcome" else {}
+    await notify_owner(client, restaurant_id, kind, fields.get("current_period_end"), **extra)
 
 
 @router.post("/polar")

@@ -17,6 +17,7 @@ import {
   pickCurrency,
   openPortal,
   parsePlanChoice,
+  payNow,
   startCheckout,
   type BillingInterval,
   type BillingPlan,
@@ -24,6 +25,7 @@ import {
   type PlanPrices,
 } from "../../../lib/billingApi";
 import { billingMessages, formatBillingDate } from "../../../lib/billingI18n";
+import { clearCoupon, storedCoupon } from "../../../lib/coupon";
 import { getUiMessage } from "../../../utils/i18n";
 
 const POLL_MS = 3000;
@@ -60,9 +62,15 @@ export default function BillingPage({ restaurantSlug }: { restaurantSlug: string
   const [interval, setInterval_] = useState<BillingInterval>("month");
   const [highlight, setHighlight] = useState<BillingPlan | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const [activating, setActivating] = useState(false);
+  // "paid" waits until a card trial is really over; "checkout" is satisfied by a trial too.
+  const [activating, setActivating] = useState<"checkout" | "paid" | null>(null);
+  const [coupon, setCoupon] = useState<string | null>(null);
   const [slowActivation, setSlowActivation] = useState(false);
-  const [confirming, setConfirming] = useState<{ plan: BillingPlan; interval: BillingInterval } | null>(null);
+  const [confirming, setConfirming] = useState<{
+    plan: BillingPlan;
+    interval: BillingInterval;
+    pay?: boolean;
+  } | null>(null);
   const [changeNote, setChangeNote] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -94,7 +102,11 @@ export default function BillingPage({ restaurantSlug }: { restaurantSlug: string
     );
     setHighlight(choice.plan);
     setInterval_(choice.interval);
-    if (params.get("billing") === "success") setActivating(true);
+    if (params.get("billing") === "success") {
+      setActivating("checkout");
+      clearCoupon();
+    }
+    setCoupon(storedCoupon());
   }, []);
 
   useEffect(() => {
@@ -125,12 +137,13 @@ export default function BillingPage({ restaurantSlug }: { restaurantSlug: string
     const timer = window.setInterval(() => {
       tries += 1;
       void load().then((s) => {
-        if (s && s.managed_by_provider && s.plan_tier !== "free" && s.status === "active") {
-          setActivating(false);
+        const done = s && s.managed_by_provider && s.plan_tier !== "free" && s.status === "active";
+        if (done && (activating === "checkout" || !s.card_trial_end)) {
+          setActivating(null);
           localStorage.removeItem("tafrito_plan");
           localStorage.removeItem("tafrito_interval");
         } else if (tries >= POLL_MAX) {
-          setActivating(false);
+          setActivating(null);
           setSlowActivation(true);
         }
       });
@@ -154,11 +167,18 @@ export default function BillingPage({ restaurantSlug }: { restaurantSlug: string
     setBusy("change");
     setError(null);
     try {
+      if (confirming.pay) {
+        await payNow(restaurantSlug, confirming.plan, confirming.interval);
+        setConfirming(null);
+        setChangeNote(t.upgraded);
+        setActivating("paid");
+        return;
+      }
       const res = await changePlan(restaurantSlug, confirming.plan, confirming.interval);
       setConfirming(null);
       if (res.result === "upgraded") {
         setChangeNote(t.upgraded);
-        setActivating(true);
+        setActivating("checkout");
       } else {
         setChangeNote(t.scheduled.replace("{{date}}", formatBillingDate(res.applies_at ?? null, locale)));
       }
@@ -172,7 +192,10 @@ export default function BillingPage({ restaurantSlug }: { restaurantSlug: string
 
   const state = summary ? billingState(summary) : null;
   const dateText = summary ? formatBillingDate(summary.current_period_end, locale) : "";
-  const canChange = state === "paid" && summary?.billing_enabled;
+  const inTrial = state === "card_trial";
+  const canChange = (state === "paid" || inTrial) && summary?.billing_enabled;
+  const offer = summary?.card_trial_offer ?? null;
+  const chargeDate = formatBillingDate(summary?.card_trial_end ?? offer?.first_charge_at ?? null, locale);
   const canBuy = state === "trial" || state === "trial_ended" || state === "manual";
 
   return (
@@ -216,6 +239,9 @@ export default function BillingPage({ restaurantSlug }: { restaurantSlug: string
               {dateText && state === "paid_canceling" ? (
                 <p className="mt-1 text-xs text-zinc-500">{t.endsOn.replace("{{date}}", dateText)}</p>
               ) : null}
+              {state === "card_trial" ? (
+                <p className="mt-1 text-xs text-zinc-500">{t.firstCharge.replace("{{date}}", chargeDate)}</p>
+              ) : null}
               {summary.pending_change ? (
                 <p className="mt-1 text-xs text-amber-700">
                   {t.pendingChange
@@ -224,7 +250,7 @@ export default function BillingPage({ restaurantSlug }: { restaurantSlug: string
                     .replace("{{date}}", formatBillingDate(summary.pending_change.applies_at, locale))}
                 </p>
               ) : null}
-              {state === "paid" || state === "paid_canceling" || state === "past_due" ? (
+              {state === "paid" || state === "paid_canceling" || state === "past_due" || inTrial || state === "card_trial_canceling" ? (
                 <button
                   type="button"
                   disabled={busy !== null}
@@ -285,15 +311,22 @@ export default function BillingPage({ restaurantSlug }: { restaurantSlug: string
                             </span>
                           </p>
                         ) : null}
-                        {direction === "current" ? (
+                        {direction === "current" && !isConfirming ? (
                           <p className="mt-3 text-sm font-semibold text-emerald-700">{t.currentBadge}</p>
-                        ) : isConfirming ? (
+                        ) : null}
+                        {direction === "current" && !isConfirming && !inTrial ? null : isConfirming ? (
                           <div className="mt-3 space-y-2">
                             <p className="text-xs text-zinc-700">
-                              {(direction === "upgrade" ? t.confirmUpgrade : t.confirmDowngrade)
+                              {(confirming.pay
+                                ? t.confirmPayNow
+                                : inTrial
+                                  ? t.confirmTrialSwitch
+                                  : direction === "upgrade"
+                                    ? t.confirmUpgrade
+                                    : t.confirmDowngrade)
                                 .replace("{{plan}}", t.plan[plan].name)
                                 .replace("{{interval}}", intervalLabel)
-                                .replace("{{date}}", dateText)}
+                                .replace("{{date}}", inTrial ? chargeDate : dateText)}
                             </p>
                             <div className="flex gap-2">
                               <button
@@ -315,17 +348,34 @@ export default function BillingPage({ restaurantSlug }: { restaurantSlug: string
                             </div>
                           </div>
                         ) : (
-                          <button
-                            type="button"
-                            disabled={busy !== null}
-                            onClick={() => {
-                              setChangeNote(null);
-                              setConfirming({ plan, interval });
-                            }}
-                            className={`mt-3 rounded-xl px-4 py-2 text-sm font-semibold disabled:opacity-60 ${direction === "upgrade" ? "bg-emerald-600 text-white" : "border border-zinc-300 text-zinc-700"}`}
-                          >
-                            {direction === "upgrade" ? t.upgrade : t.downgrade}
-                          </button>
+                          <div className="mt-3 flex flex-wrap gap-2">
+                            {direction !== "current" || summary.pending_change ? (
+                              <button
+                                type="button"
+                                disabled={busy !== null}
+                                onClick={() => {
+                                  setChangeNote(null);
+                                  setConfirming({ plan, interval });
+                                }}
+                                className={`rounded-xl px-4 py-2 text-sm font-semibold disabled:opacity-60 ${direction === "upgrade" ? "bg-emerald-600 text-white" : "border border-zinc-300 text-zinc-700"}`}
+                              >
+                                {direction === "current" ? t.keepPlan : direction === "upgrade" ? t.upgrade : t.downgrade}
+                              </button>
+                            ) : null}
+                            {inTrial ? (
+                              <button
+                                type="button"
+                                disabled={busy !== null}
+                                onClick={() => {
+                                  setChangeNote(null);
+                                  setConfirming({ plan, interval, pay: true });
+                                }}
+                                className="rounded-xl border border-zinc-300 px-4 py-2 text-sm font-semibold text-zinc-700 disabled:opacity-60"
+                              >
+                                {t.payNow}
+                              </button>
+                            ) : null}
+                          </div>
                         )}
                       </div>
                     );
@@ -336,6 +386,15 @@ export default function BillingPage({ restaurantSlug }: { restaurantSlug: string
 
             {canBuy && summary.billing_enabled ? (
               <section>
+                {offer ? (
+                  <div className="mb-4 rounded-2xl border border-emerald-200 bg-emerald-50 p-4">
+                    <h2 className="font-bold text-emerald-900">{t.trialOfferTitle.replace("{{date}}", chargeDate)}</h2>
+                    <p className="mt-1 text-sm text-emerald-900">
+                      {t.trialOfferBody.replace("{{days}}", String(offer.days)).replace("{{date}}", chargeDate)}
+                    </p>
+                  </div>
+                ) : null}
+                {coupon ? <p className="mb-4 text-sm text-emerald-700">{t.coupon.replace("{{code}}", coupon)}</p> : null}
                 <div className="mb-4 inline-flex rounded-xl border border-zinc-200 bg-white p-1 text-sm">
                   {(["month", "year"] as const).map((i) => (
                     <button
@@ -377,11 +436,25 @@ export default function BillingPage({ restaurantSlug }: { restaurantSlug: string
                       <button
                         type="button"
                         disabled={busy !== null}
-                        onClick={() => void go(plan, () => startCheckout(restaurantSlug, plan, interval))}
+                        onClick={() =>
+                          void go(plan, () =>
+                            startCheckout(restaurantSlug, plan, interval, { trial: offer !== null, code: coupon }),
+                          )
+                        }
                         className="mt-3 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
                       >
-                        {busy === plan ? t.redirecting : t.choose}
+                        {busy === plan ? t.redirecting : offer ? t.trialStart.replace("{{date}}", chargeDate) : t.choose}
                       </button>
+                      {offer ? (
+                        <button
+                          type="button"
+                          disabled={busy !== null}
+                          onClick={() => void go(`${plan}-now`, () => startCheckout(restaurantSlug, plan, interval, { code: coupon }))}
+                          className="mt-2 rounded-xl border border-zinc-300 px-4 py-2 text-sm font-semibold text-zinc-700 disabled:opacity-60"
+                        >
+                          {busy === `${plan}-now` ? t.redirecting : t.payNow}
+                        </button>
+                      ) : null}
                     </div>
                   ))}
                 </div>

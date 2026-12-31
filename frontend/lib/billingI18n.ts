@@ -37,6 +37,15 @@ type Messages = {
   scheduled: string;
   pendingChange: string;
   changeFailed: string;
+  trialOfferTitle: string;
+  trialOfferBody: string;
+  trialStart: string;
+  payNow: string;
+  firstCharge: string;
+  confirmTrialSwitch: string;
+  confirmPayNow: string;
+  keepPlan: string;
+  coupon: string;
   plan: Record<BillingPlan, { name: string; features: string[] }>;
   state: Record<BillingState, string>;
 };
@@ -79,6 +88,16 @@ const en: Messages = {
   scheduled: "Done. The change takes effect on {{date}}.",
   pendingChange: "Scheduled: {{plan}} ({{interval}}) starts on {{date}}.",
   changeFailed: "Could not change the plan. Please try again or use Manage subscription.",
+  trialOfferTitle: "Add a card and pay nothing until {{date}}",
+  trialOfferBody:
+    "You get {{days}} more days free, with at least Classic features whichever plan you pick. The first charge is on {{date}}, and you can cancel before then.",
+  trialStart: "Start free, pay on {{date}}",
+  payNow: "Pay now",
+  firstCharge: "First charge on {{date}}",
+  confirmTrialSwitch: "Switch to {{plan}} ({{interval}})? Nothing is charged now. You will be charged for it on {{date}}.",
+  confirmPayNow: "Pay for {{plan}} ({{interval}}) now? The trial ends and your card is charged immediately.",
+  keepPlan: "Keep this plan",
+  coupon: "Coupon {{code}} will be applied at checkout.",
   plan: {
     starter: {
       name: "Starter",
@@ -114,6 +133,8 @@ const en: Messages = {
     unavailable: "Online payment is not available yet. Contact us to upgrade.",
     trial: "You are on the free trial.",
     trial_ended: "Your trial has ended. Choose a plan to restore full editing.",
+    card_trial: "Your card is saved. Until the first charge you have at least Classic features.",
+    card_trial_canceling: "Your subscription is canceled. You will not be charged.",
     paid: "Your subscription is active.",
     paid_canceling: "Your subscription is canceled and stays active until the end of the period.",
     past_due: "Your last payment failed. Update your payment method to keep your plan.",
@@ -159,6 +180,16 @@ const he: Messages = {
   scheduled: "בוצע. השינוי ייכנס לתוקף ב־{{date}}.",
   pendingChange: "מתוכנן: {{plan}} ({{interval}}) יתחיל ב־{{date}}.",
   changeFailed: "לא הצלחנו לשנות מסלול. נסו שוב או השתמשו בניהול המנוי.",
+  trialOfferTitle: "מוסיפים כרטיס ולא משלמים עד {{date}}",
+  trialOfferBody:
+    "מקבלים עוד {{days}} ימים בחינם, עם יכולות קלאסי לפחות בכל מסלול שתבחרו. החיוב הראשון ב-{{date}}, ואפשר לבטל לפני כן.",
+  trialStart: "מתחילים בחינם, משלמים ב-{{date}}",
+  payNow: "תשלום עכשיו",
+  firstCharge: "חיוב ראשון ב-{{date}}",
+  confirmTrialSwitch: "לעבור ל{{plan}} ({{interval}})? לא יחויב כלום עכשיו. החיוב על המסלול יהיה ב-{{date}}.",
+  confirmPayNow: "לשלם עכשיו על {{plan}} ({{interval}})? תקופת הניסיון תסתיים והכרטיס יחויב מיד.",
+  keepPlan: "להישאר במסלול הזה",
+  coupon: "הקופון {{code}} יוחל בדף התשלום.",
   plan: {
     starter: {
       name: "סטארטר",
@@ -194,6 +225,8 @@ const he: Messages = {
     unavailable: "תשלום אונליין עדיין לא זמין. צרו קשר כדי לשדרג.",
     trial: "אתם בתקופת הניסיון.",
     trial_ended: "תקופת הניסיון הסתיימה. בחרו מסלול כדי לחזור לעריכה מלאה.",
+    card_trial: "הכרטיס נשמר. עד החיוב הראשון יש לכם לפחות את יכולות קלאסי.",
+    card_trial_canceling: "המנוי בוטל. לא תחויבו.",
     paid: "המנוי שלכם פעיל.",
     paid_canceling: "המנוי בוטל ויישאר פעיל עד סוף התקופה.",
     past_due: "החיוב האחרון נכשל. עדכנו אמצעי תשלום כדי לשמור על המסלול.",

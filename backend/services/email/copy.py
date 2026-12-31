@@ -187,3 +187,12 @@ from services.email.copy_subscription import SUBSCRIPTION_LABELS, SUBSCRIPTION_T
 for _loc, _labels in SUBSCRIPTION_LABELS.items():
     COMMON[_loc].update(_labels)
 TEMPLATES.update(SUBSCRIPTION_TEMPLATES)
+
+# The card-trial emails, and the offer of the longer trial on the free-trial reminders.
+from services.email.copy_card_trial import CARD_OFFER_LINE, CARD_TRIAL_TEMPLATES  # noqa: E402
+
+TEMPLATES.update(CARD_TRIAL_TEMPLATES)
+for _kind in ("trial_d23", "trial_d28"):
+    for _loc, _line in CARD_OFFER_LINE.items():
+        _subject, _heading, _body = TEMPLATES[_kind][_loc]
+        TEMPLATES[_kind][_loc] = (_subject, _heading, f"{_body}\n\n{_line}")

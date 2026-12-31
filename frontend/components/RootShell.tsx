@@ -1,6 +1,7 @@
 import "../app/fonts/fonts.css";
 import "../app/globals.css";
 import ConsentAnalytics from "./consent/ConsentAnalytics";
+import CouponCapture from "./CouponCapture";
 import CookieConsent from "./consent/CookieConsent";
 import PostHogAnalytics from "./consent/PostHogAnalytics";
 
@@ -18,6 +19,7 @@ export function RootShell({
     >
       <body className="min-h-[100dvh] flex flex-col font-sans tracking-tight leading-snug">
         {children}
+        <CouponCapture />
         <ConsentAnalytics />
         <PostHogAnalytics />
         <CookieConsent />

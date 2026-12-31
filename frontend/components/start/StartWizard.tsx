@@ -1,6 +1,7 @@
 "use client";
 
-import { billingMessages } from "../../lib/billingI18n";
+import { getBilling } from "../../lib/billingApi";
+import { billingMessages, formatBillingDate } from "../../lib/billingI18n";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useAuthUser } from "../../hooks/useAuthUser";
@@ -115,6 +116,21 @@ export default function StartWizard({ draftId, initialIntent = "signup" }: { dra
 
   const [chosenPlan, setChosenPlan] = useState(false);
   useEffect(() => setChosenPlan(Boolean(localStorage.getItem("tafrito_plan"))), []);
+  // After publishing: offer the longer trial to whoever may still take it.
+  const [trialDate, setTrialDate] = useState<string | null>(null);
+  const publishedSlug = published?.restaurant_slug;
+  useEffect(() => {
+    if (!publishedSlug) return;
+    let cancelled = false;
+    void getBilling(publishedSlug)
+      .then((s) => {
+        if (!cancelled) setTrialDate(s.card_trial_offer?.first_charge_at ?? null);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [publishedSlug]);
   const addMode = Boolean(draft?.target_restaurant_id);
   // Signing in leaves the page, so the campaign parameters ride along in the return address.
   const search = useSyncExternalStore(noSubscribe, () => window.location.search, () => "");
@@ -661,6 +677,11 @@ export default function StartWizard({ draftId, initialIntent = "signup" }: { dra
                   <Link href={published.admin_path} className={secondary}>{t.manage}</Link>
                   {chosenPlan && <Link href={`/restaurants/${published.restaurant_slug}/admin/billing`} className={secondary}>{billingMessages(lang).nav}</Link>}
                 </div>
+                {trialDate && (
+                  <Link href={`/restaurants/${published.restaurant_slug}/admin/billing`} className="block text-sm font-semibold text-fresh-green underline">
+                    {billingMessages(lang).trialOfferTitle.replace("{{date}}", formatBillingDate(trialDate, lang))}
+                  </Link>
+                )}
               </>
             ) : (
               <Link href="/" className={secondary}>{t.backToSite}</Link>

@@ -1031,7 +1031,7 @@ export function TafritoLandingPage({ initialLocale }: { initialLocale: LandingLo
               <h2 className="mb-6 text-4xl font-black leading-tight text-espresso md:text-5xl">
                 {t.pricingTitle}
               </h2>
-              <p className="mx-auto mb-16 max-w-2xl text-lg leading-snug text-warm-brown">{t.pricingSub}</p>
+              <p className="mx-auto mb-16 max-w-2xl text-lg leading-snug text-warm-brown">{t.pricingSub}<br /><span className="text-base">{t.pricingCardTrial}</span></p>
 
               <div className="relative pt-10 sm:pt-12 md:pt-8">
                 <div

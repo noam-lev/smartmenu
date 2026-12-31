@@ -24,6 +24,7 @@ export const TERMS_HE: Section[] = [
   ]},
   { h: "5. תקופת ניסיון, תוכניות ותשלום", p: [
     "מסעדה חדשה מקבלת תקופת ניסיון של 30 יום ללא תשלום. מגבלות השימוש (למשל מספר סריקות) מפורטות באתר ועשויות להשתנות.",
+    "אפשר, בזמן תקופת הניסיון, להוסיף אמצעי תשלום ולבחור תוכנית. במקרה כזה החיוב הראשון יהיה 60 יום מיום פתיחת המסעדה, והמנוי יתחדש אוטומטית מאותו מועד. ביטול לפני מועד החיוב הראשון, מעמוד החיוב, לא יחויב בדבר. המסלול הזה ניתן פעם אחת ללקוח.",
     "בתום הניסיון נדרש מעבר לתוכנית בתשלום. אם לא תעברו, ניתן שבוע חסד שבו הניהול זמין לקריאה בלבד, ולאחריו התפריט יוסר מהאוויר ובהמשך יימחק. נשלח תזכורות לכתובת המייל שבחשבון לפני כל שלב.",
     "מחירי התוכניות מוצגים בעמוד החיוב באתר, לפני תחילת החיוב. החיוב הוא מנוי חוזר, חודשי או שנתי לפי בחירתכם, ומתחדש אוטומטית בסוף כל תקופה עד שתבטלו אותו.",
     "התשלום ובחירת אמצעי התשלום מבוצעים דרך Polar, שפועלת כסוחר הרשום (Merchant of Record) ומוכרת לכם את המנוי, גובה את התשלום, מחשבת ומעבירה מסים (כגון מע״מ או מס מכירות) ומנפיקה קבלות. פרטי כרטיס האשראי נמסרים ל־Polar ואינם נשמרים אצלנו. התשלום כפוף גם לתנאים של Polar. ייתכן שהמחיר הסופי יכלול מס בהתאם למדינתכם.",
@@ -81,6 +82,7 @@ export const TERMS_EN: Section[] = [
   ]},
   { h: "5. Trial, plans and payment", p: [
     "A new restaurant receives a free 30-day trial. Usage limits (for example the number of scans) are described on the site and may change.",
+    "During the trial you may add a payment method and choose a plan. The first charge is then made 60 days after the restaurant was created, and the subscription renews automatically from that date. If you cancel on the billing page before the first charge, you pay nothing. This option is available once per customer.",
     "After the trial a paid plan is required. If you do not upgrade, you get a one-week grace period with read-only access, after which the menu is taken offline and later deleted. We send reminders to your account email before each stage.",
     "Plan prices are shown on the billing page before you are charged. A plan is a recurring subscription, monthly or yearly as you choose, that renews automatically at the end of each period until you cancel.",
     "Payments are handled by Polar, which acts as the Merchant of Record: it sells you the subscription, collects payment, calculates and remits taxes (such as VAT or sales tax) and issues receipts. Your card details go to Polar and are not stored by us. Polar's terms also apply to the payment. The final price may include tax depending on your country.",

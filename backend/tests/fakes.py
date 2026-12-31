@@ -86,6 +86,10 @@ class _Query:
         self._filters.append(("gte", col, val))
         return self
 
+    def lte(self, col: str, val: Any) -> "_Query":
+        self._filters.append(("lte", col, val))
+        return self
+
     def _match(self, row: dict[str, Any]) -> bool:
         for kind, col, val in self._filters:
             if "." in col:  # embedded-resource filter: not modelled
@@ -97,6 +101,8 @@ class _Query:
             if kind == "in" and row.get(col) not in val:
                 return False
             if kind == "gte" and not (row.get(col) is not None and str(row.get(col)) >= str(val)):
+                return False
+            if kind == "lte" and not (row.get(col) is not None and str(row.get(col)) <= str(val)):
                 return False
         return True
 
