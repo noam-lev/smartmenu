@@ -58,7 +58,7 @@ const en: Messages = {
   manage: "Manage subscription",
   receipts: "Receipts and invoices",
   invoiceNote:
-    "Receipts and invoices are issued by Polar, our payment provider. Enter your business name and tax ID on the payment page: the tax ID cannot be added after you pay.",
+    "Receipts and invoices are issued by Polar, our payment provider. Buying as a business? Tick \"I'm purchasing as a business\" on the payment page and enter your tax ID: it cannot be added after you pay.",
   pastDueBanner: "Your last payment failed. Update your payment details to keep your plan.",
   pastDueAction: "Update payment",
   processing: "Payment received. Activating your plan…",
@@ -141,7 +141,7 @@ const he: Messages = {
   manage: "ניהול המנוי",
   receipts: "קבלות וחשבוניות",
   invoiceNote:
-    "הקבלות והחשבוניות מונפקות על ידי Polar, ספק תשלומים זר, ואינן חשבונית מס ישראלית. עוסק מורשה? העבירו אותן לרואה החשבון. את שם העסק ומספר העוסק ממלאים בעמוד התשלום, ואי אפשר להוסיף את המספר אחרי התשלום.",
+    "הקבלות והחשבוניות מונפקות על ידי Polar, ספק תשלומים זר, ואינן חשבונית מס ישראלית. עוסק מורשה? העבירו אותן לרואה החשבון. לחשבונית על שם העסק, סמנו בעמוד התשלום \"I'm purchasing as a business\" ומלאו מספר עוסק. אי אפשר להוסיף אותו אחרי התשלום.",
   pastDueBanner: "החיוב האחרון נכשל. עדכנו את פרטי התשלום כדי לשמור על המסלול.",
   pastDueAction: "עדכון תשלום",
   processing: "התשלום התקבל. מפעיל את המסלול…",
