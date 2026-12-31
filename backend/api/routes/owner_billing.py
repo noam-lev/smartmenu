@@ -19,6 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from api.dependencies import RestaurantAccessContext, get_accounts, get_current_user, verify_billing_access
 from core.config import get_settings
 from db.stores.accounts import AccountStore
+from services import analytics
 from services.billing import PROVIDER, card_trial_offer_days, parse_product_ids
 from services.polar_client import PolarClient, PolarError
 
@@ -217,6 +218,7 @@ async def start_checkout(
             url = await checkout(None)  # expired or wrong-plan coupon: sell without it
     except PolarError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from None
+    analytics.capture(user_id, "checkout_started", {"plan": payload.plan, "interval": payload.interval})
     return {"url": url}
 
 

@@ -9,6 +9,7 @@ import pytest
 
 from api.routes import owner_billing
 from core.config import get_settings
+from services import analytics
 from services.polar_client import PolarClient
 from tests.conftest import OWNER_A, OWNER_B, STRANGER, auth
 
@@ -291,3 +292,10 @@ def test_billing_summary_reports_pending_downgrade(client, fake_db, polar, monke
     _paid(fake_db)
     data = client.get("/api/owner/alpha/billing", headers=auth(OWNER_A)).json()
     assert data["pending_change"] == {"plan": "starter", "interval": "month", "applies_at": "2027-01-01T00:00:00Z"}
+
+
+def test_starting_checkout_is_reported(client, monkeypatch, polar) -> None:
+    sent = []
+    monkeypatch.setattr(analytics, "capture", lambda user, event, props=None: sent.append((event, props)))
+    assert _checkout(client).status_code == 200
+    assert sent == [("checkout_started", {"plan": "pro", "interval": "month"})]
