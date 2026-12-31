@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 
 from api.routes import diner, diner_events, floor, internal, marketing, onboarding, ordering_settings, orders, printing, owner, owner_billing, owner_menus, owner_stats, service_calls, superadmin, superadmin_coupons, superadmin_flags, superadmin_plan_limits, superadmin_restaurants, superadmin_stats, staff, webhooks
+from core.body_limit import BodyLimitMiddleware
 from core.config import Settings, get_settings
 from core.exceptions import CustomHTTPException
 from core.timing import TimingMiddleware
@@ -77,6 +78,8 @@ def build_cors_kwargs(config: Settings) -> dict[str, object]:
     return kwargs
 
 
+# Added before CORS so that its 413 answers still carry the CORS headers.
+app.add_middleware(BodyLimitMiddleware)
 app.add_middleware(CORSMiddleware, **build_cors_kwargs(settings))
 # Added last = outermost, so the timing covers CORS handling too.
 app.add_middleware(TimingMiddleware)

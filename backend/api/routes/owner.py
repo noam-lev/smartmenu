@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from typing import Any
 
@@ -27,7 +28,7 @@ from core.locales import (
     LanguageLimitError,
     clean_locale_list,
 )
-from core.features import DEFAULT_PLAN_TIER, can_auto_translate, effective_limit
+from core.features import DEFAULT_PLAN_TIER, MAX_UPLOAD_BYTES, can_auto_translate, effective_limit
 from core.social_links import SOCIAL_PLATFORMS, SocialLinksValidationError
 from core.exceptions import MenuNotFoundError
 from core.menu_schedule import ScheduleError, validate_timezone
@@ -815,7 +816,14 @@ async def upload_image(
             detail="Uploaded file is empty.",
         )
 
-    public_url = cloudinary_upload(
+    if len(raw_bytes) > MAX_UPLOAD_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            detail="The image must be up to 10MB.",
+        )
+
+    public_url = await asyncio.to_thread(
+        cloudinary_upload,
         raw_bytes,
         folder=restaurant_folder(restaurant_slug),
         content_type=file.content_type or "image/jpeg",

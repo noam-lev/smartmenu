@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import UTC, datetime
 from typing import Any
@@ -13,6 +14,7 @@ from supabase import Client
 from api.dependencies import get_supabase_client, verify_superadmin
 from core.config import get_settings
 from core.currencies import normalize_currency
+from core.features import MAX_UPLOAD_BYTES
 from db.stores.admin import (
     AdminStore,
     OnboardFailed,
@@ -491,7 +493,14 @@ async def superadmin_upload_image(
             detail="Uploaded file is empty.",
         )
 
-    public_url = cloudinary_upload(
+    if len(raw_bytes) > MAX_UPLOAD_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            detail="The image must be up to 10MB.",
+        )
+
+    public_url = await asyncio.to_thread(
+        cloudinary_upload,
         raw_bytes,
         folder=onboarding_folder(),
         content_type=file.content_type or "image/jpeg",

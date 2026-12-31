@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import logging
 from typing import Any
@@ -84,7 +85,8 @@ async def superadmin_magic_parse_batch(
     if pdf_uploads:
         pdf_bytes = await pdf_uploads[0].read()
         try:
-            jpeg_pages = pdf_to_jpeg_pages(
+            jpeg_pages = await asyncio.to_thread(
+                pdf_to_jpeg_pages,
                 pdf_bytes,
                 max_pages=MAX_BATCH_PARSE_IMAGES,
             )
