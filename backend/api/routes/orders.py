@@ -33,6 +33,8 @@ from services.order_service import (
     MAX_WAITING_PER_RESTAURANT,
     TooManyOrders,
     check_limits,
+    order_lock,
+    unusual_table_traffic,
     hash_ip,
     place_order,
 )
@@ -166,38 +168,47 @@ async def create_diner_order(
     ip = _client_ip(request)
     ip_hash = hash_ip(restaurant_id, ip)
     device_id = str(body.device_id)
+    since = day_start(restaurant.get("settings"))
+    new_pass = None
     try:
-        await check_limits(
-            store, restaurant_id, ip_hash=ip_hash, device_id=device_id, table_number=table_number,
-            table_reject_from=parse_ordering_settings(restaurant.get("settings") or {}).table_reject_from,
-            since=day_start(restaurant.get("settings")),
-        )
         # Without a table there is nothing physical behind the order, so prove a person sent it.
-        new_pass = None
-        if body.channel != "table" and not human_pass.is_valid(body.human_pass, restaurant_id, device_id):
-            if not await verify_turnstile(body.turnstile_token, ip, action="order"):
-                raise OrderError("verification_failed", "Verification failed, please try again.")
-            if turnstile_enabled():
-                new_pass = human_pass.issue(restaurant_id, device_id)
-        prefs = (restaurant.get("settings") or {}).get("ordering") or {}
-        result = await place_order(
-            store=store,
-            menus=menus,
-            restaurant=restaurant,
-            lines=[line.requested() for line in body.lines],
-            menu_id=body.menu_id,
-            order={
-                "source": body.channel,
-                "table_number": table_number,
-                "guest_label": body.name,
-                "customer_phone": body.phone,
-                "notes": body.notes,
-                "status": "in_progress" if prefs.get("auto_accept") is True else "new",
-                "idempotency_key": key,
-                "client_ip_hash": ip_hash,
-                "device_id": device_id,
-            },
-        )
+        # A table order is asked for the same only when unusually many are arriving.
+        if not human_pass.is_valid(body.human_pass, restaurant_id, device_id):
+            needed = table_number is None or (
+                turnstile_enabled() and await unusual_table_traffic(store, restaurant_id, table_number)
+            )
+            if needed:
+                if not await verify_turnstile(body.turnstile_token, ip, action="order"):
+                    if table_number is not None and not body.turnstile_token:
+                        raise OrderError("captcha_required", "Please confirm you are a person and send again.")
+                    raise OrderError("verification_failed", "Verification failed, please try again.")
+                if turnstile_enabled():
+                    new_pass = human_pass.issue(restaurant_id, device_id)
+        async with order_lock(restaurant_id):
+            await check_limits(
+                store, restaurant_id, ip_hash=ip_hash, device_id=device_id, table_number=table_number,
+                table_reject_from=parse_ordering_settings(restaurant.get("settings") or {}).table_reject_from,
+                since=since,
+            )
+            prefs = (restaurant.get("settings") or {}).get("ordering") or {}
+            result = await place_order(
+                store=store,
+                menus=menus,
+                restaurant=restaurant,
+                lines=[line.requested() for line in body.lines],
+                menu_id=body.menu_id,
+                order={
+                    "source": body.channel,
+                    "table_number": table_number,
+                    "guest_label": body.name,
+                    "customer_phone": body.phone,
+                    "notes": body.notes,
+                    "status": "in_progress" if prefs.get("auto_accept") is True else "new",
+                    "idempotency_key": key,
+                    "client_ip_hash": ip_hash,
+                    "device_id": device_id,
+                },
+            )
     except TooManyOrders as exc:
         raise _refuse(exc.code, exc.message, status.HTTP_429_TOO_MANY_REQUESTS) from exc
     except OrderError as exc:
