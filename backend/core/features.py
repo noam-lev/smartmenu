@@ -62,6 +62,8 @@ MAX_OPEN_DRAFTS: Final[int] = 3
 SLUG_CHECKS_PER_MINUTE: Final[int] = 30
 MAX_PARSE_PAGES: Final[int] = 7
 MEDIA_UPLOADS_PER_DAY: Final[int] = 200
+# Banner, logo and dish photos of a live restaurant.
+RESTAURANT_UPLOADS_PER_DAY: Final[int] = 300
 MAX_UPLOAD_BYTES: Final[int] = 10 * 1024 * 1024
 STALE_PARSE_MINUTES: Final[int] = 10
 

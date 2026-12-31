@@ -1,4 +1,5 @@
 import logging
+from datetime import timedelta
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -20,6 +21,7 @@ from api.edit_events import report_menu_edit
 from db.repository import MenuRepository
 from db.stores.accounts import AccountStore
 from db.stores.menus import MenuStore
+from db.stores.onboarding import OnboardingStore
 from db.stores.plan_limits import PlanLimitsStore
 from core.currencies import normalize_currency
 from core.locales import (
@@ -27,7 +29,8 @@ from core.locales import (
     LanguageLimitError,
     clean_locale_list,
 )
-from core.features import DEFAULT_PLAN_TIER, can_auto_translate, effective_limit
+from core.features import DEFAULT_PLAN_TIER, RESTAURANT_UPLOADS_PER_DAY, can_auto_translate, effective_limit
+from core.locks import keyed_lock
 from core.social_links import SOCIAL_PLATFORMS, SocialLinksValidationError
 from core.exceptions import MenuNotFoundError
 from core.menu_schedule import ScheduleError, validate_timezone
@@ -795,11 +798,28 @@ async def patch_restaurant(
     return {"success": True, "restaurant": updated}
 
 
+async def _count_upload(
+    access: RestaurantAccessContext = Depends(verify_restaurant_access),
+    client: Client = Depends(get_supabase_client),
+) -> RestaurantAccessContext:
+    """Daily cap on a restaurant's image uploads (they are stored, and storage costs money)."""
+    usage = OnboardingStore(client)
+    kind = f"upload:{access['restaurant_id']}"
+    async with keyed_lock(kind):
+        if await usage.usage_count(kind, within=timedelta(days=1)) >= RESTAURANT_UPLOADS_PER_DAY:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="You reached today's image upload limit.",
+            )
+        await usage.record_usage(kind, access.get("user_id"), None)
+    return access
+
+
 @router.post("/{restaurant_slug}/upload-image")
 async def upload_image(
     restaurant_slug: str,
     file: UploadFile = File(...),
-    _access: RestaurantAccessContext = Depends(verify_restaurant_access),
+    _access: RestaurantAccessContext = Depends(_count_upload),
 ) -> dict[str, str]:
     content_type = (file.content_type or "").lower()
     if not content_type.startswith("image/"):
