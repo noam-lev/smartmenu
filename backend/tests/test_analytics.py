@@ -6,10 +6,11 @@ from typing import Any
 
 import pytest
 
+from api import edit_events
 from api.routes import onboarding as ob
 from core.scan_quality import edit_counts, scan_summary
 from services import analytics
-from tests.conftest import STRANGER, auth
+from tests.conftest import OWNER_A, STRANGER, auth
 from tests.test_onboarding import _draft, _parse_and_wait, _scanned, _upload, stubs  # noqa: F401
 
 
@@ -116,3 +117,19 @@ def test_plan_limit_refusals_are_reported(client, monkeypatch, events) -> None:
     r = _draft(client)
     assert r.json()["detail"]["reason"] == "restaurant_limit"
     assert events == [(STRANGER, "limit_hit", {"limit": "restaurant_limit"})]
+
+
+def test_menu_edits_are_reported_once_per_kind(client, events) -> None:
+    edit_events._reported.clear()
+    url = "/api/owner/alpha/categories"
+    assert client.post(url, json={"name": "Starters", "locale": "he"}, headers=auth(OWNER_A)).status_code < 300
+    assert client.post(url, json={"name": "Mains", "locale": "he"}, headers=auth(OWNER_A)).status_code < 300
+    assert client.post(url, json={"name": "Nope", "locale": "he"}, headers=auth(STRANGER)).status_code == 403
+    assert client.get("/api/owner/ping", headers=auth(OWNER_A)).status_code == 200
+    assert events == [(events[0][0], "menu_edited", {"kind": "category", "has_image": False})]
+
+
+def test_edit_kind_comes_from_the_path() -> None:
+    assert edit_events._kind("/api/owner/items/categories/1/items/reorder") == "item"
+    assert edit_events._kind("/api/owner/alpha/items/1/modifier-groups/2") == "modifier"
+    assert edit_events._kind("/api/owner/alpha/upload-image") is None
