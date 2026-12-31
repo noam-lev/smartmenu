@@ -78,6 +78,26 @@ def _in_card_trial(sub: dict[str, Any]) -> bool:
     return bool(sub.get("card_trial_end")) and sub.get("payment_provider") == PROVIDER
 
 
+# Coupon codes must not be guessable by trying them one after another. Per process, which is enough to
+# slow guessing to a crawl; past the limit the code is simply not looked up (it can be typed at checkout).
+_COUPON_TRIES = 5
+_COUPON_WINDOW_SECONDS = 60 * 60
+_coupon_tries: dict[str, list[float]] = {}
+
+
+def _coupon_allowed(*keys: str) -> bool:
+    """Count one coupon lookup against every key (user, address); False when any of them is used up."""
+    cutoff = time.time() - _COUPON_WINDOW_SECONDS
+    for key in [k for k, stamps in _coupon_tries.items() if stamps[-1] <= cutoff]:
+        del _coupon_tries[key]
+    recent = {key: [t for t in _coupon_tries.get(key, []) if t > cutoff] for key in keys}
+    if any(len(stamps) >= _COUPON_TRIES for stamps in recent.values()):
+        return False
+    for key, stamps in recent.items():
+        _coupon_tries[key] = [*stamps, time.time()]
+    return True
+
+
 _PRICE_TTL_SECONDS = 600
 _price_cache: dict[str, Any] = {"at": 0.0, "key": "", "data": None}
 
@@ -191,7 +211,7 @@ async def start_checkout(
     back = f"{settings.polar_redirect_app_url}/restaurants/{slug}/admin"
     client = PolarClient(settings)
     discount_id = None
-    if payload.code:
+    if payload.code and _coupon_allowed(f"user:{user_id}", f"ip:{_client_ip(request)}"):
         try:
             discount_id = await client.find_discount_id(payload.code)
         except PolarError as exc:
