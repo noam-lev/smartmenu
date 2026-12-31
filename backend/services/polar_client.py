@@ -95,12 +95,12 @@ class PolarClient:
             body["customer_ip_address"] = customer_ip
         return str((await self._post("/v1/checkouts/", body))["url"])
 
-    async def find_discount_id(self, code: str) -> str | None:
-        """Id of the discount customers redeem with `code` (needs the discounts:read scope)."""
+    async def find_discount(self, code: str) -> dict[str, Any] | None:
+        """The discount customers redeem with `code` (needs the discounts:read scope)."""
         data = await self._send("GET", f"/v1/discounts/?query={quote(code)}&limit=100")
         for discount in data.get("items") or []:
             if str(discount.get("code") or "").casefold() == code.casefold():
-                return str(discount["id"])
+                return dict(discount)
         return None
 
     async def change_trial_plan(self, subscription_id: str, *, product_id: str) -> None:

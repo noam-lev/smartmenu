@@ -20,7 +20,7 @@ from api.dependencies import RestaurantAccessContext, get_accounts, get_current_
 from core.config import get_settings
 from db.stores.accounts import AccountStore
 from services import analytics
-from services.billing import PROVIDER, card_trial_offer_days, parse_product_ids
+from services.billing import PROVIDER, card_trial_offer_days, parse_product_ids, usable_discount
 from services.polar_client import PolarClient, PolarError
 
 logger = logging.getLogger(__name__)
@@ -76,6 +76,47 @@ async def _trial_offer_days(
 
 def _in_card_trial(sub: dict[str, Any]) -> bool:
     return bool(sub.get("card_trial_end")) and sub.get("payment_provider") == PROVIDER
+
+
+# Coupon codes must not be guessable by trying them one after another. Per process, which is enough to
+# slow guessing to a crawl. A code already looked up is remembered, so checking it and then paying
+# counts once.
+_COUPON_TRIES = 5
+_COUPON_WINDOW_SECONDS = 60 * 60
+_coupon_tries: dict[str, list[float]] = {}
+_coupon_seen: dict[tuple[str, str], tuple[float, dict[str, Any] | None]] = {}
+_COUPON_CACHE_SECONDS = 10 * 60
+
+
+class TooManyCoupons(Exception):
+    pass
+
+
+def _coupon_allowed(*keys: str) -> bool:
+    """Count one coupon lookup against every key (user, address); False when any of them is used up."""
+    cutoff = time.time() - _COUPON_WINDOW_SECONDS
+    for key in [k for k, stamps in _coupon_tries.items() if stamps[-1] <= cutoff]:
+        del _coupon_tries[key]
+    recent = {key: [t for t in _coupon_tries.get(key, []) if t > cutoff] for key in keys}
+    if any(len(stamps) >= _COUPON_TRIES for stamps in recent.values()):
+        return False
+    for key, stamps in recent.items():
+        _coupon_tries[key] = [*stamps, time.time()]
+    return True
+
+
+async def _find_coupon(client: PolarClient, code: str, user_id: str, request: Request) -> dict[str, Any] | None:
+    now = time.time()
+    for key in [k for k, (at, _) in _coupon_seen.items() if now - at >= _COUPON_CACHE_SECONDS]:
+        del _coupon_seen[key]
+    cached = _coupon_seen.get((user_id, code.casefold()))
+    if cached:
+        return cached[1]
+    if not _coupon_allowed(f"user:{user_id}", f"ip:{_client_ip(request)}"):
+        raise TooManyCoupons
+    discount = await client.find_discount(code)
+    _coupon_seen[(user_id, code.casefold())] = (now, discount)
+    return discount
 
 
 _PRICE_TTL_SECONDS = 600
@@ -161,6 +202,50 @@ async def get_billing(
     }
 
 
+class CouponPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    code: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+
+
+@router.post("/{restaurant_slug}/billing/coupon")
+async def check_coupon(
+    payload: CouponPayload,
+    request: Request,
+    access: RestaurantAccessContext = Depends(verify_billing_access),
+    user_id: str = Depends(get_current_user),
+) -> dict[str, Any]:
+    """What a code gives and on which plans, so the owner sees the price before paying."""
+    _require_owner(access)
+    settings = get_settings()
+    if not settings.polar_access_token or not settings.polar_product_ids:
+        raise HTTPException(status_code=503, detail="Billing is not available yet.")
+    try:
+        discount = await _find_coupon(PolarClient(settings), payload.code, user_id, request)
+    except TooManyCoupons:
+        raise HTTPException(status_code=429, detail="Too many codes tried. Try again in an hour.") from None
+    except PolarError:
+        raise HTTPException(status_code=502, detail="Could not check the code.") from None
+    if not discount or not usable_discount(discount):
+        return {"valid": False}
+    products = parse_product_ids(settings.polar_product_ids)
+    limited = [str(p.get("id")) for p in discount.get("products") or []]
+    offers = [f"{tier}:{interval}" for pid, (tier, interval) in products.items() if not limited or pid in limited]
+    if not offers:
+        return {"valid": False}
+    amounts = discount.get("amounts") or (
+        {discount["currency"]: discount["amount"]} if discount.get("amount") and discount.get("currency") else {}
+    )
+    return {
+        "valid": True,
+        "offers": offers,
+        "basis_points": discount.get("basis_points"),
+        "amounts": amounts,
+        "duration": discount.get("duration"),
+        "duration_in_months": discount.get("duration_in_months"),
+    }
+
+
 @router.post("/{restaurant_slug}/billing/checkout")
 async def start_checkout(
     payload: StartCheckoutPayload,
@@ -193,10 +278,14 @@ async def start_checkout(
     discount_id = None
     if payload.code:
         try:
-            discount_id = await client.find_discount_id(payload.code)
+            discount = await _find_coupon(client, payload.code, user_id, request)
+            discount_id = str(discount["id"]) if discount and usable_discount(discount) else None
+        except TooManyCoupons:
+            logger.warning("Coupon lookups used up for user %s", user_id)
         except PolarError as exc:
             # The code can still be typed at checkout, so a failed lookup must not block buying.
             logger.warning("Coupon lookup failed: %s %s", exc, exc.detail)
+
     async def checkout(discount: str | None) -> str:
         return await client.create_checkout(
             product_id=product_id,

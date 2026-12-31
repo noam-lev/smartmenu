@@ -106,6 +106,21 @@ def restaurant_id_of(sub: dict[str, Any]) -> str | None:
     return str(rid) if rid else None
 
 
+def usable_discount(discount: dict[str, Any] | None, now: datetime | None = None) -> bool:
+    """Whether a Polar discount can still be redeemed: inside its dates and under its redemption limit.
+
+    Per-customer limits are only known to Polar, which checks them on the payment page.
+    """
+    if not discount:
+        return False
+    now = now or datetime.now(UTC)
+    starts, ends = _parse_time(discount.get("starts_at")), _parse_time(discount.get("ends_at"))
+    if (starts and starts > now) or (ends and ends <= now):
+        return False
+    limit = discount.get("max_redemptions")
+    return limit is None or int(discount.get("redemptions_count") or 0) < int(limit)
+
+
 def _trial_end(sub: dict[str, Any]) -> str | None:
     end = _parse_time(sub.get("trial_end") or sub.get("current_period_end"))
     return end.isoformat() if end else None

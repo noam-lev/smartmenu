@@ -50,6 +50,8 @@ def _handler(request: httpx.Request) -> httpx.Response:
 def polar(monkeypatch):
     SEEN.clear()
     LIVE.clear()
+    owner_billing._coupon_tries.clear()
+    owner_billing._coupon_seen.clear()
     LIVE.update(status="trialing", product_id="prod-st-m", trial_end="2027-02-01T00:00:00Z", currency="usd")
     s = get_settings()
     monkeypatch.setattr(s, "polar_access_token", "tok", raising=False)
@@ -199,3 +201,20 @@ def test_reminder_price_keeps_the_coupon():
     assert discounted(5900, {"basis_points": 5000}, "usd") == 2950
     assert discounted(5900, {"amounts": {"usd": 1000}}, "usd") == 4900
     assert discounted(5900, None, "usd") == 5900
+
+
+def test_coupon_check_tells_what_the_code_gives(client, fake_db, polar):
+    _free_trial(fake_db)
+    assert _post(client, "coupon", {"code": "nope"}).json() == {"valid": False}
+    data = _post(client, "coupon", {"code": "welcome"}).json()
+    assert data["valid"] and "starter:month" in data["offers"]
+    assert not billing.usable_discount({"ends_at": "2027-01-01T00:00:00Z"}, NOW)
+    assert not billing.usable_discount({"max_redemptions": 1, "redemptions_count": 1}, NOW)
+
+
+def test_coupon_guessing_stops_looking_codes_up(client, fake_db, polar):
+    _free_trial(fake_db)
+    for n in range(8):
+        assert _post(client, "checkout", {"plan": "starter", "code": f"GUESS{n}"}).status_code == 200
+    assert sum(q.url.path == "/v1/discounts/" for q in SEEN) == 5
+    assert _post(client, "coupon", {"code": "ANOTHER"}).status_code == 429
