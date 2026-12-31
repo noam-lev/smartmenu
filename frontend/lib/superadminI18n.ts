@@ -13,6 +13,17 @@ export function parseSuperadminLang(value: unknown): SuperadminLang | null {
 type Dict = Record<string, string>;
 
 const en: Dict = {
+  "nav.security": "Security",
+  "mfa.title": "Two-step sign-in",
+  "mfa.enabled": "Two-step sign-in is on. Signing in asks for a code from your authenticator app.",
+  "mfa.enrollHint": "Add a second step: a code from an authenticator app such as Google Authenticator.",
+  "mfa.start": "Set up",
+  "mfa.startFailed": "Could not start the setup. Try again.",
+  "mfa.scan": "Scan the code with your authenticator app, then enter the 6 digits it shows.",
+  "mfa.challengeHint": "Enter the 6-digit code from your authenticator app.",
+  "mfa.code": "6-digit code",
+  "mfa.verify": "Verify",
+  "mfa.wrong": "That code did not work. Try the current one.",
   "nav.coupons": "Coupons",
   "coupons.title": "Coupons",
   "coupons.hint": "Discount codes are saved in Polar. A new code works on the billing page right away.",
@@ -284,6 +295,17 @@ const en: Dict = {
 };
 
 const he: Dict = {
+  "nav.security": "אבטחה",
+  "mfa.title": "אימות דו-שלבי",
+  "mfa.enabled": "אימות דו-שלבי פעיל. בכניסה תתבקש להזין קוד מאפליקציית האימות.",
+  "mfa.enrollHint": "הוספת שלב שני לכניסה: קוד מאפליקציית אימות, למשל Google Authenticator.",
+  "mfa.start": "הגדרה",
+  "mfa.startFailed": "ההגדרה לא התחילה. נסה שוב.",
+  "mfa.scan": "סרוק את הקוד באפליקציית האימות והזן את 6 הספרות שהיא מציגה.",
+  "mfa.challengeHint": "הזן את הקוד בן 6 הספרות מאפליקציית האימות.",
+  "mfa.code": "קוד בן 6 ספרות",
+  "mfa.verify": "אימות",
+  "mfa.wrong": "הקוד לא התקבל. נסה את הקוד הנוכחי.",
   "nav.coupons": "קופונים",
   "coupons.title": "קופונים",
   "coupons.hint": "קודי ההנחה נשמרים ב-Polar. קוד חדש עובד בעמוד החיוב מיד.",

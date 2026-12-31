@@ -8,6 +8,7 @@ import { Menu, X } from "lucide-react";
 import { createClient } from "../../../utils/supabase/client";
 import { pingSuperadmin } from "../../../lib/superadminApi";
 import LoginButton from "../../../components/auth/LoginButton";
+import { TotpChallenge, TotpEnroll } from "../../../components/superadmin/Mfa";
 import {
   SuperadminLangProvider,
   useSuperadminLang,
@@ -20,6 +21,7 @@ const NAV_ITEMS = [
   { href: "/superadmin/restaurants", labelKey: "nav.restaurants", end: false },
   { href: "/superadmin/coupons", labelKey: "nav.coupons", end: false },
   { href: "/superadmin/onboarding", labelKey: "nav.onboarding", end: false },
+  { href: "/superadmin/security", labelKey: "nav.security", end: false },
 ] as const;
 
 function navLinkClass(active: boolean) {
@@ -89,7 +91,7 @@ function NavLinks({
   );
 }
 
-type AuthState = "loading" | "unauthenticated" | "forbidden" | "authed";
+type AuthState = "loading" | "unauthenticated" | "forbidden" | "authed" | "mfaCode" | "mfaSetup";
 
 export default function SuperadminLayout({ children }: { children: ReactNode }) {
   return (
@@ -104,6 +106,7 @@ function SuperadminShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const [authState, setAuthState] = useState<AuthState>("loading");
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [mfaDone, setMfaDone] = useState(0);
 
   useEffect(() => {
     const supabase = createClient();
@@ -120,9 +123,16 @@ function SuperadminShell({ children }: { children: ReactNode }) {
         return;
       }
 
-      const isSuperadmin = await pingSuperadmin();
+      const { data: level } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
       if (cancelled) return;
-      setAuthState(isSuperadmin ? "authed" : "forbidden");
+      if (level?.nextLevel === "aal2" && level.currentLevel !== "aal2") {
+        setAuthState("mfaCode");
+        return;
+      }
+
+      const answer = await pingSuperadmin();
+      if (cancelled) return;
+      setAuthState(answer === "ok" ? "authed" : answer === "mfa_required" ? "mfaSetup" : "forbidden");
     }
 
     void check();
@@ -133,7 +143,8 @@ function SuperadminShell({ children }: { children: ReactNode }) {
       if (!session?.user) {
         setAuthState("unauthenticated");
       } else {
-        void check();
+        // Deferred: calling Supabase from inside this callback can deadlock its client.
+        setTimeout(() => void check(), 0);
       }
     });
 
@@ -141,7 +152,7 @@ function SuperadminShell({ children }: { children: ReactNode }) {
       cancelled = true;
       subscription.unsubscribe();
     };
-  }, []);
+  }, [mfaDone]);
 
   useEffect(() => {
     setMobileNavOpen(false);
@@ -191,6 +202,21 @@ function SuperadminShell({ children }: { children: ReactNode }) {
             <LoginButton nextPath="/superadmin" />
           </div>
           <LanguageSwitch className="mt-5" />
+        </div>
+      </div>
+    );
+  }
+
+  if (authState === "mfaCode" || authState === "mfaSetup") {
+    const Step = authState === "mfaCode" ? TotpChallenge : TotpEnroll;
+    return (
+      <div dir={dir} className="flex min-h-[100dvh] flex-col items-center justify-center bg-zinc-950 px-4 py-6">
+        <div className="w-full max-w-sm rounded-2xl bg-white p-6 text-center shadow-xl">
+          <h1 className="mb-3 text-lg font-semibold text-zinc-900">{t("mfa.title")}</h1>
+          <Step onVerified={() => setMfaDone((n) => n + 1)} />
+          <button type="button" onClick={() => void handleLogout()} className="mt-4 text-sm text-zinc-500 underline">
+            {t("shell.signOut")}
+          </button>
         </div>
       </div>
     );

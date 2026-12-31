@@ -145,7 +145,7 @@ class _Auth:
         user_id = self._db.tokens.get(token)
         if user_id is None:
             raise RuntimeError("invalid JWT")
-        return SimpleNamespace(user=SimpleNamespace(id=user_id))
+        return SimpleNamespace(user=SimpleNamespace(id=user_id, factors=self._db.factors.get(user_id, [])))
 
 
 class _AuthAdmin:
@@ -168,6 +168,7 @@ class FakeSupabase:
     def __init__(self) -> None:
         self.tables: dict[str, list[dict[str, Any]]] = {}
         self.tokens: dict[str, str] = {}
+        self.factors: dict[str, list[Any]] = {}
         self.auth = _Auth(self)
         self.auth.admin = _AuthAdmin()  # type: ignore[attr-defined]
         self.rpc_calls: list[tuple[str, Any]] = []
