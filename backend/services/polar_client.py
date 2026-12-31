@@ -18,9 +18,10 @@ _BASES = {"sandbox": "https://sandbox-api.polar.sh", "production": "https://api.
 class PolarError(Exception):
     """Polar is unreachable, misconfigured or refused the request."""
 
-    def __init__(self, message: str, detail: str = "") -> None:
+    def __init__(self, message: str, detail: str = "", status_code: int | None = None) -> None:
         super().__init__(message)
         self.detail = detail
+        self.status_code = status_code
 
 
 def order_net(order: dict[str, Any]) -> int:
@@ -59,8 +60,10 @@ class PolarClient:
             raise PolarError("Could not reach the payment provider.") from exc
         if resp.status_code >= 400:
             logger.error("Polar %s returned %s: %s", path, resp.status_code, resp.text[:300])
-            raise PolarError("The payment provider rejected the request.", detail=resp.text[:300])
-        return resp.json()
+            raise PolarError(
+                "The payment provider rejected the request.", detail=resp.text[:300], status_code=resp.status_code
+            )
+        return resp.json() if resp.content else {}
 
     async def create_checkout(
         self,
@@ -102,6 +105,24 @@ class PolarClient:
             if str(discount.get("code") or "").casefold() == code.casefold():
                 return dict(discount)
         return None
+
+    async def list_discounts(self) -> list[dict[str, Any]]:
+        """All discounts, newest first (needs the discounts:read scope)."""
+        out: list[dict[str, Any]] = []
+        for page in range(1, 11):
+            data = await self._send("GET", f"/v1/discounts/?limit=100&page={page}&sorting=-created_at")
+            out.extend(data.get("items") or [])
+            if page >= int((data.get("pagination") or {}).get("max_page") or 1):
+                break
+        return out
+
+    async def create_discount(self, body: dict[str, Any]) -> dict[str, Any]:
+        """Needs the discounts:write scope."""
+        return await self._post("/v1/discounts/", body)
+
+    async def delete_discount(self, discount_id: str) -> None:
+        """Needs the discounts:write scope."""
+        await self._send("DELETE", f"/v1/discounts/{quote(discount_id, safe='')}")
 
     async def change_trial_plan(self, subscription_id: str, *, product_id: str) -> None:
         """Change what a trialing subscription will be charged for, without charging now.
