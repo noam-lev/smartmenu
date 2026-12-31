@@ -47,7 +47,14 @@ type Messages = {
   confirmTrialSwitch: string;
   confirmPayNow: string;
   keepPlan: string;
-  coupon: string;
+  couponLabel: string;
+  couponCheck: string;
+  couponOnce: string;
+  couponMonths: string;
+  couponForever: string;
+  couponInvalid: string;
+  couponTooMany: string;
+  couponUnchecked: string;
   plan: Record<BillingPlan, { name: string; features: string[] }>;
   state: Record<BillingState, string>;
 };
@@ -102,7 +109,14 @@ const en: Messages = {
   confirmTrialSwitch: "Switch to {{plan}} ({{interval}})? Nothing is charged now. You will be charged for it on {{date}}.",
   confirmPayNow: "Pay for {{plan}} ({{interval}}) now? The trial ends and your card is charged immediately.",
   keepPlan: "Keep this plan",
-  coupon: "Coupon {{code}} will be applied at checkout.",
+  couponLabel: "Coupon code",
+  couponCheck: "Check",
+  couponOnce: "Coupon is valid: the discount applies to your first payment.",
+  couponMonths: "Coupon is valid: the discount applies for {{months}} months.",
+  couponForever: "Coupon is valid: the discount applies to every payment.",
+  couponInvalid: "This code is not valid or has expired.",
+  couponTooMany: "Too many codes tried. Try again in an hour.",
+  couponUnchecked: "Could not check the code. You can enter it on the payment page and see the price before paying.",
   plan: {
     starter: {
       name: "Starter",
@@ -197,7 +211,14 @@ const he: Messages = {
   confirmTrialSwitch: "לעבור ל{{plan}} ({{interval}})? לא יחויב כלום עכשיו. החיוב על המסלול יהיה ב-{{date}}.",
   confirmPayNow: "לשלם עכשיו על {{plan}} ({{interval}})? תקופת הניסיון תסתיים והכרטיס יחויב מיד.",
   keepPlan: "להישאר במסלול הזה",
-  coupon: "הקופון {{code}} יוחל בדף התשלום.",
+  couponLabel: "קוד קופון",
+  couponCheck: "בדיקה",
+  couponOnce: "הקופון תקף: ההנחה חלה על התשלום הראשון.",
+  couponMonths: "הקופון תקף: ההנחה חלה למשך {{months}} חודשים.",
+  couponForever: "הקופון תקף: ההנחה חלה על כל תשלום.",
+  couponInvalid: "הקוד לא תקף או שפג תוקפו.",
+  couponTooMany: "נוסו יותר מדי קודים. אפשר לנסות שוב בעוד שעה.",
+  couponUnchecked: "לא הצלחנו לבדוק את הקוד. אפשר להזין אותו בדף התשלום ולראות את המחיר לפני שמשלמים.",
   plan: {
     starter: {
       name: "סטארטר",

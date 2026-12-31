@@ -9,6 +9,8 @@ import {
   BILLING_PLANS,
   BillingError,
   billingState,
+  couponPrice,
+  type Coupon,
   formatPrice,
   getBilling,
   getPrices,
@@ -25,7 +27,8 @@ import {
   type PlanPrices,
 } from "../../../lib/billingApi";
 import { billingMessages, formatBillingDate } from "../../../lib/billingI18n";
-import { clearCoupon, storedCoupon } from "../../../lib/coupon";
+import { clearCoupon } from "../../../lib/coupon";
+import CouponField from "./CouponField";
 import { getUiMessage } from "../../../utils/i18n";
 
 const POLL_MS = 3000;
@@ -64,7 +67,7 @@ export default function BillingPage({ restaurantSlug }: { restaurantSlug: string
   const [busy, setBusy] = useState<string | null>(null);
   // "paid" waits until a card trial is really over; "checkout" is satisfied by a trial too.
   const [activating, setActivating] = useState<"checkout" | "paid" | null>(null);
-  const [coupon, setCoupon] = useState<string | null>(null);
+  const [applied, setApplied] = useState<{ code: string; coupon: Coupon } | null>(null);
   const [slowActivation, setSlowActivation] = useState(false);
   const [confirming, setConfirming] = useState<{
     plan: BillingPlan;
@@ -106,7 +109,6 @@ export default function BillingPage({ restaurantSlug }: { restaurantSlug: string
       setActivating("checkout");
       clearCoupon();
     }
-    setCoupon(storedCoupon());
   }, []);
 
   useEffect(() => {
@@ -407,7 +409,7 @@ export default function BillingPage({ restaurantSlug }: { restaurantSlug: string
                     </p>
                   </div>
                 ) : null}
-                {coupon ? <p className="mb-4 text-sm text-emerald-700">{t.coupon.replace("{{code}}", coupon)}</p> : null}
+                <CouponField slug={restaurantSlug} t={t} onChange={setApplied} />
                 <div className="mb-4 inline-flex rounded-xl border border-zinc-200 bg-white p-1 text-sm">
                   {(["month", "year"] as const).map((i) => (
                     <button
@@ -434,12 +436,15 @@ export default function BillingPage({ restaurantSlug }: { restaurantSlug: string
                         const options = prices?.[plan]?.[interval];
                         const currency = pickCurrency(options, Intl.DateTimeFormat().resolvedOptions().timeZone);
                         if (!options || !currency) return <p className="mt-3 text-xs text-zinc-500">{t.priceAtCheckout}</p>;
+                        const reduced = couponPrice(applied?.coupon ?? null, plan, interval, currency, options[currency]);
                         return (
                           <p className="mt-3 text-2xl font-bold text-zinc-900">
-                            {interval === "year" && yearlyOriginal(prices, plan, currency, options[currency], locale) ? (
+                            {reduced !== null ? (
+                              <s className="me-2.5 ms-0.5 inline-block text-sm font-normal text-zinc-400">{formatPrice(options[currency], currency, locale)}</s>
+                            ) : interval === "year" && yearlyOriginal(prices, plan, currency, options[currency], locale) ? (
                               <s className="me-2.5 ms-0.5 inline-block text-sm font-normal text-zinc-400">{yearlyOriginal(prices, plan, currency, options[currency], locale)}</s>
                             ) : null}
-                            {formatPrice(options[currency], currency, locale)}
+                            {formatPrice(reduced ?? options[currency], currency, locale)}
                             <span className="ms-1 text-sm font-medium text-zinc-500">
                               {interval === "month" ? t.perMonth : t.perYear}
                             </span>
@@ -451,7 +456,7 @@ export default function BillingPage({ restaurantSlug }: { restaurantSlug: string
                         disabled={busy !== null}
                         onClick={() =>
                           void go(plan, () =>
-                            startCheckout(restaurantSlug, plan, interval, { trial: offer !== null, code: coupon }),
+                            startCheckout(restaurantSlug, plan, interval, { trial: offer !== null, code: applied?.code }),
                           )
                         }
                         className="mt-3 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
@@ -462,7 +467,7 @@ export default function BillingPage({ restaurantSlug }: { restaurantSlug: string
                         <button
                           type="button"
                           disabled={busy !== null}
-                          onClick={() => void go(`${plan}-now`, () => startCheckout(restaurantSlug, plan, interval, { code: coupon }))}
+                          onClick={() => void go(`${plan}-now`, () => startCheckout(restaurantSlug, plan, interval, { code: applied?.code }))}
                           className="mt-2 rounded-xl border border-zinc-300 px-4 py-2 text-sm font-semibold text-zinc-700 disabled:opacity-60"
                         >
                           {busy === `${plan}-now` ? t.redirecting : t.payNow}

@@ -80,6 +80,38 @@ export async function changePlan(slug: string, plan: BillingPlan, interval: Bill
   });
 }
 
+/** What a coupon code gives; `offers` are "plan:interval" pairs it applies to. */
+export type Coupon = {
+  valid: boolean;
+  offers?: string[];
+  basis_points?: number | null;
+  amounts?: Record<string, number>;
+  duration?: "once" | "forever" | "repeating";
+  duration_in_months?: number | null;
+};
+
+export async function checkCoupon(slug: string, code: string): Promise<Coupon> {
+  return request<Coupon>(billingUrl(slug, "/coupon"), {
+    method: "POST",
+    headers: await getOwnerAuthHeaders(true),
+    body: JSON.stringify({ code }),
+  });
+}
+
+/** The price after the coupon, or null when it does not change this offer. */
+export function couponPrice(
+  coupon: Coupon | null,
+  plan: BillingPlan,
+  interval: BillingInterval,
+  currency: string,
+  cents: number,
+): number | null {
+  if (!coupon?.valid || !coupon.offers?.includes(`${plan}:${interval}`)) return null;
+  if (coupon.basis_points) return cents - Math.floor((cents * coupon.basis_points) / 10_000);
+  const off = coupon.amounts?.[currency];
+  return off ? Math.max(0, cents - off) : null;
+}
+
 /** End the card trial and charge the chosen plan right away. */
 export async function payNow(slug: string, plan: BillingPlan, interval: BillingInterval): Promise<void> {
   await request(billingUrl(slug, "/pay-now"), {
