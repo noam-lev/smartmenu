@@ -622,3 +622,64 @@ export async function fetchPlatformStats(): Promise<PlatformStats> {
   if (!response.ok) throw new Error(readDetailFromBody(raw));
   return JSON.parse(raw) as PlatformStats;
 }
+
+// ---------------------------------------------------------------------------
+// Discount codes (stored in Polar)
+// ---------------------------------------------------------------------------
+
+export type SuperadminCoupon = {
+  id: string;
+  name: string;
+  code: string | null;
+  type: "percentage" | "fixed";
+  basis_points: number | null;
+  amounts: Record<string, number> | null;
+  duration: "once" | "forever" | "repeating";
+  duration_in_months: number | null;
+  starts_at: string | null;
+  ends_at: string | null;
+  max_redemptions: number | null;
+  max_redemptions_per_customer: number | null;
+  redemptions_count: number | null;
+  /** "tier:interval"; empty = every plan. */
+  products: string[];
+  usable: boolean;
+};
+
+export type NewCoupon = {
+  name: string;
+  code: string;
+  type: "percentage" | "fixed";
+  percent?: number;
+  amounts?: Record<string, number>;
+  duration: "once" | "forever" | "repeating";
+  duration_in_months?: number;
+  starts_at?: string;
+  ends_at?: string;
+  max_redemptions?: number;
+  max_redemptions_per_customer?: number;
+  products: string[];
+};
+
+export async function fetchCoupons(): Promise<{ coupons: SuperadminCoupon[]; plans: string[] }> {
+  const response = await superadminApiFetch("/api/superadmin/coupons");
+  const raw = await response.text();
+  if (!response.ok) throw new Error(readDetailFromBody(raw));
+  return JSON.parse(raw) as { coupons: SuperadminCoupon[]; plans: string[] };
+}
+
+export async function createCoupon(coupon: NewCoupon): Promise<void> {
+  const response = await superadminApiFetch("/api/superadmin/coupons", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(coupon),
+  });
+  if (!response.ok) throw new Error(readDetailFromBody(await response.text()));
+}
+
+export async function deleteCoupon(id: string): Promise<void> {
+  const response = await superadminApiFetch(`/api/superadmin/coupons/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
+  if (!response.ok) throw new Error(readDetailFromBody(await response.text()));
+}

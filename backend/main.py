@@ -5,7 +5,7 @@ from fastapi.exception_handlers import http_exception_handler
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 
-from api.routes import diner, diner_events, floor, internal, marketing, onboarding, ordering_settings, orders, printing, owner, owner_billing, owner_menus, owner_stats, service_calls, superadmin, superadmin_flags, superadmin_plan_limits, superadmin_restaurants, superadmin_stats, staff, webhooks
+from api.routes import diner, diner_events, floor, internal, marketing, onboarding, ordering_settings, orders, printing, owner, owner_billing, owner_menus, owner_stats, service_calls, superadmin, superadmin_coupons, superadmin_flags, superadmin_plan_limits, superadmin_restaurants, superadmin_stats, staff, webhooks
 from core.config import Settings, get_settings
 from core.exceptions import CustomHTTPException
 from core.timing import TimingMiddleware
@@ -147,6 +147,7 @@ app.include_router(superadmin.router, prefix="/api/superadmin")
 app.include_router(superadmin_restaurants.router, prefix="/api/superadmin")
 app.include_router(superadmin_plan_limits.router, prefix="/api/superadmin")
 app.include_router(superadmin_flags.router, prefix="/api/superadmin")
+app.include_router(superadmin_coupons.router, prefix="/api/superadmin")
 app.include_router(superadmin_stats.router, prefix="/api/superadmin")
 app.include_router(ordering_settings.superadmin_router, prefix="/api/superadmin")
 app.include_router(webhooks.router, prefix="/api/webhooks")
