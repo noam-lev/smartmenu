@@ -20,10 +20,11 @@ from api.dependencies import (
     verify_restaurant_access,
 )
 from core.locales import SUPPORTED_LOCALES
+from api.edit_events import report_menu_edit
 from core.features import DEFAULT_PLAN_TIER, max_menus_for_tier, plan_meets_feature
 from db.stores.menus import MenuError, MenuStore
 
-router = APIRouter(tags=["owner-menus"])
+router = APIRouter(tags=["owner-menus"], dependencies=[Depends(report_menu_edit)])
 
 _ERROR_STATUS: dict[str, int] = {
     "menu_not_found": status.HTTP_404_NOT_FOUND,

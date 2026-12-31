@@ -16,6 +16,7 @@ from api.dependencies import (
     get_supabase_client,
     verify_restaurant_access,
 )
+from api.edit_events import report_menu_edit
 from db.repository import MenuRepository
 from db.stores.accounts import AccountStore
 from db.stores.menus import MenuStore
@@ -64,7 +65,7 @@ from services.image_service import (
 )
 
 
-router = APIRouter(tags=["owner"])
+router = APIRouter(tags=["owner"], dependencies=[Depends(report_menu_edit)])
 
 
 def get_plan_limits(client: Client = Depends(get_supabase_client)) -> PlanLimitsStore:
