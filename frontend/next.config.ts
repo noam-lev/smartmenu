@@ -8,7 +8,34 @@ const turbopackRoot = path.dirname(fileURLToPath(import.meta.url));
 
 const backendUrl = process.env.BACKEND_URL ?? "http://127.0.0.1:8000";
 
+const securityHeaders = [
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+  { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
+];
+
+// Signed-in screens may not be shown inside another site's frame (clickjacking). Public menus may,
+// so a restaurant can still embed its menu on its own site.
+const noFraming = [
+  { key: "X-Frame-Options", value: "DENY" },
+  { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
+];
+const PRIVATE_PATHS = [
+  "/login",
+  "/start/:path*",
+  "/auth/:path*",
+  "/superadmin/:path*",
+  "/restaurants/:slug/admin/:path*",
+  "/restaurants/:slug/waiter",
+];
+
 const nextConfig: NextConfig = {
+  async headers() {
+    return [
+      { source: "/:path*", headers: securityHeaders },
+      ...PRIVATE_PATHS.map((source) => ({ source, headers: noFraming })),
+    ];
+  },
   turbopack: {
     root: turbopackRoot,
   },
