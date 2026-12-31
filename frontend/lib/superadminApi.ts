@@ -60,12 +60,13 @@ async function superadminApiFetch(
 // Auth check
 // ---------------------------------------------------------------------------
 
-export async function pingSuperadmin(): Promise<boolean> {
+export async function pingSuperadmin(): Promise<"ok" | "mfa_required" | "no"> {
   try {
     const response = await superadminApiFetch("/api/superadmin/ping");
-    return response.ok;
+    if (response.ok) return "ok";
+    return (await response.text()).includes("mfa_required") ? "mfa_required" : "no";
   } catch {
-    return false;
+    return "no";
   }
 }
 

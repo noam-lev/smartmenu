@@ -13,6 +13,7 @@ from core.features import (
     DEFAULT_SUBSCRIPTION_STATUS,
     plan_meets_feature,
 )
+from core.mfa import has_verified_factor, mfa_satisfied, token_aal
 from db.repository import MenuRepository
 from db.stores.accounts import AccountStore
 from db.stores.menus import MenuStore
@@ -137,7 +138,15 @@ async def get_current_user(
         )
 
     request.state.user_id = user_id  # read when a refusal is reported (main.py)
+    request.state.mfa_enrolled = has_verified_factor(user)
+    request.state.aal = token_aal(token.strip())
     return user_id
+
+
+def _superadmin_session_ok(request: Request) -> bool:
+    return mfa_satisfied(
+        enrolled=getattr(request.state, "mfa_enrolled", False), aal=getattr(request.state, "aal", "")
+    )
 
 
 _READ_ONLY_STATUSES = frozenset({"grace", "expired"})
@@ -193,7 +202,8 @@ async def _verify_access(
 
     plan_tier, subscription_status = await _fetch_active_subscription(accounts, restaurant_id)
 
-    if await accounts.profile_role(user_id) == "superadmin":
+    # Without the second step the superadmin is treated like anyone else: own restaurants only.
+    if await accounts.profile_role(user_id) == "superadmin" and _superadmin_session_ok(request):
         return _build_access_context(
             restaurant_id=restaurant_id,
             restaurant_slug=restaurant_slug,
@@ -249,6 +259,7 @@ async def _verify_access(
 
 
 async def verify_superadmin(
+    request: Request,
     user_id: str = Depends(get_current_user),
     accounts: AccountStore = Depends(get_accounts),
 ) -> str:
@@ -257,6 +268,11 @@ async def verify_superadmin(
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Superadmin access required.",
+        )
+    if not _superadmin_session_ok(request):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"code": "mfa_required", "message": "Complete the authenticator step to continue."},
         )
     return user_id
 
