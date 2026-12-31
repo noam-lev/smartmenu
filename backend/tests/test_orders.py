@@ -270,3 +270,40 @@ def test_blocking_can_erase_everything_that_phone_sent(client):
     assert [o["guest_label"] for o in left] == ["Dana"]
     res = post(client, body(channel="named", name="Troll", device_id=troll))
     assert res.json()["detail"]["code"] == "blocked"
+
+
+def test_auto_accepted_orders_are_still_capped_per_table_and_restaurant(client, fake_db, monkeypatch):
+    fake_db.tables["restaurants"][0]["settings"]["ordering"]["auto_accept"] = True
+    monkeypatch.setattr(order_service, "MAX_PER_TABLE", 3)
+    monkeypatch.setattr(order_service, "MAX_TABLE_ORDERS_PER_RESTAURANT", 5)
+    for _ in range(3):
+        assert post(client, body()).status_code == 201
+    assert post(client, body()).json()["detail"]["code"] == "table_busy"
+    for table in (4, 5):
+        assert post(client, body(table_number=table)).status_code == 201
+    assert post(client, body(table_number=6)).json()["detail"]["code"] == "restaurant_busy"
+    # Guests without a table are not counted against the tables.
+    assert post(client, body(channel="named", name="Dana", table_number=None)).status_code == 201
+
+
+def test_a_busy_table_is_asked_for_a_captcha_only_when_one_is_configured(client, fake_db, monkeypatch):
+    fake_db.tables["restaurants"][0]["settings"]["ordering"]["auto_accept"] = True
+    monkeypatch.setattr(order_service, "CAPTCHA_FROM_PER_TABLE", 2)
+    for _ in range(4):  # no key: never asked
+        assert post(client, body(table_number=1)).status_code == 201
+
+    monkeypatch.setenv("TURNSTILE_SECRET_KEY", "x")
+
+    async def verify(token, ip, action=None):
+        return token == "ok"
+
+    monkeypatch.setattr("api.routes.orders.verify_turnstile", verify)
+    device = str(uuid.uuid4())
+    for _ in range(2):  # a normal table is not asked
+        assert post(client, body(table_number=2)).status_code == 201
+    assert post(client, body(table_number=2)).json()["detail"]["code"] == "captcha_required"
+    assert post(client, body(table_number=2, turnstile_token="bad")).json()["detail"]["code"] == "verification_failed"
+    passed = post(client, body(table_number=2, turnstile_token="ok", device_id=device))
+    assert passed.status_code == 201
+    again = body(table_number=2, device_id=device, human_pass=passed.json()["human_pass"])
+    assert post(client, again).status_code == 201

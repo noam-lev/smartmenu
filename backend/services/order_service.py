@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import logging
+import weakref
 from datetime import datetime
 from typing import Any, Final
 
@@ -31,6 +33,13 @@ MAX_PER_DEVICE: Final[int] = 6
 WINDOW_MINUTES: Final[int] = 10
 MAX_WAITING_PER_RESTAURANT: Final[int] = 30
 MAX_PER_RESTAURANT_PER_DAY: Final[int] = 800
+# Table orders need no CAPTCHA and a device id is whatever the sender says it is, so they are also
+# limited per table and per restaurant, counting every order (an auto-accepted one goes straight to
+# the kitchen printer and is never "waiting"). Past the lower numbers, the sender must pass a CAPTCHA.
+CAPTCHA_FROM_PER_TABLE: Final[int] = 6
+CAPTCHA_FROM_PER_RESTAURANT: Final[int] = 30
+MAX_PER_TABLE: Final[int] = 12
+MAX_TABLE_ORDERS_PER_RESTAURANT: Final[int] = 60
 
 
 class TooManyOrders(OrderError):
@@ -39,6 +48,32 @@ class TooManyOrders(OrderError):
 
 def hash_ip(restaurant_id: str, ip: str) -> str:
     return hashlib.sha256(f"{restaurant_id}:{ip}".encode()).hexdigest()[:32]
+
+
+_locks: weakref.WeakValueDictionary[str, asyncio.Lock] = weakref.WeakValueDictionary()
+
+
+def order_lock(restaurant_id: str) -> asyncio.Lock:
+    """One diner order at a time per restaurant, so a burst of requests cannot all pass the
+    limits before any of them is written. Holds within one server process."""
+    lock = _locks.get(restaurant_id)
+    if lock is None:
+        lock = _locks[restaurant_id] = asyncio.Lock()
+    return lock
+
+
+async def _table_orders(store: OrderStore, restaurant_id: str, table_number: int | None = None) -> int:
+    filters: dict[str, Any] = {"source": "table"}
+    if table_number is not None:
+        filters["table_number"] = table_number
+    return await store.count(restaurant_id, minutes=WINDOW_MINUTES, **filters)
+
+
+async def unusual_table_traffic(store: OrderStore, restaurant_id: str, table_number: int) -> bool:
+    return (
+        await _table_orders(store, restaurant_id, table_number) >= CAPTCHA_FROM_PER_TABLE
+        or await _table_orders(store, restaurant_id) >= CAPTCHA_FROM_PER_RESTAURANT
+    )
 
 
 async def check_limits(
@@ -58,6 +93,10 @@ async def check_limits(
         waiting = await store.count(restaurant_id, statuses=["new"], table_number=table_number, since=since)
         if waiting >= table_reject_from - 1:
             raise TooManyOrders("table_busy", "This table already has orders waiting. Please ask the staff.")
+        if await _table_orders(store, restaurant_id, table_number) >= MAX_PER_TABLE:
+            raise TooManyOrders("table_busy", "Too many orders from this table. Please ask the staff.")
+        if await _table_orders(store, restaurant_id) >= MAX_TABLE_ORDERS_PER_RESTAURANT:
+            raise TooManyOrders("restaurant_busy", "The restaurant is busy right now. Please try again shortly.")
     if (
         await store.count(restaurant_id, statuses=["new"], since=since) >= MAX_WAITING_PER_RESTAURANT
         or await store.count(restaurant_id, minutes=24 * 60) >= MAX_PER_RESTAURANT_PER_DAY

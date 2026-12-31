@@ -30,6 +30,7 @@ const ERROR_KEYS: Record<string, UiMessageKey> = {
   item_unavailable: "orderErrorItem",
   invalid_options: "orderErrorItem",
   menu_closed: "orderErrorClosed",
+  captcha_required: "orderErrorVerify",
   verification_failed: "orderErrorVerify",
   bad_table: "orderErrorTable",
 };
@@ -62,7 +63,9 @@ export default function OrderCheckout({
 
   // Checked once a day per browser; the server's pass stands in for it afterwards.
   const [pass, setPass] = useState(() => humanPass(slug));
-  const needsCaptcha = channel !== "table" && Boolean(TURNSTILE_SITE_KEY) && !pass;
+  // A table order is asked only when the server says unusually many orders are arriving.
+  const [askCaptcha, setAskCaptcha] = useState(false);
+  const needsCaptcha = (askCaptcha || (channel !== "table" && !pass)) && Boolean(TURNSTILE_SITE_KEY);
   async function send() {
     if (isSending) return;
     if (channel === "named" && !name.trim()) {
@@ -97,7 +100,11 @@ export default function OrderCheckout({
       const code = e instanceof OrderRequestError ? e.code : "failed";
       setError(getUiMessage(ERROR_KEYS[code] ?? "orderErrorGeneric", locale));
       setCaptchaReset((n) => n + 1);
-      if (code === "verification_failed") {
+      if (code === "captcha_required") {
+        setAskCaptcha(true);
+        setCaptcha(null);
+      }
+      if (code === "captcha_required" || code === "verification_failed") {
         keepHumanPass(slug, null);
         setPass(null);
       }
