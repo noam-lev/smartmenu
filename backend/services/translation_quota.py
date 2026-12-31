@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from core.features import effective_limit
+from core.locks import keyed_lock
 from db.stores.plan_limits import PlanLimitsStore
 
 
@@ -22,10 +23,11 @@ async def reserve_translation_units(
 
     Returns (event ids to refund if the AI call fails, the cap)."""
     cap = effective_limit(plan_tier, "max_translations", await limits.overrides())
-    used = await limits.translation_units_used(kind)
-    if used + units > cap:
-        raise TranslationLimitError(cap, used)
-    return await limits.record_translation_units(kind, units, user_id), cap
+    async with keyed_lock(kind):
+        used = await limits.translation_units_used(kind)
+        if used + units > cap:
+            raise TranslationLimitError(cap, used)
+        return await limits.record_translation_units(kind, units, user_id), cap
 
 
 def restaurant_kind(restaurant_id: str) -> str:

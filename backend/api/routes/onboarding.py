@@ -32,6 +32,7 @@ from api.dependencies import (
     verify_restaurant_access,
 )
 from core import features as q
+from core.locks import keyed_lock
 from core.currencies import DEFAULT_CURRENCY, SUPPORTED_CURRENCIES
 from core.draft_menu import coerce_menu, merge_translation, to_spec_categories, used_languages
 from core.features import DEFAULT_PLAN_TIER, effective_limit, plan_meets_feature
@@ -362,19 +363,20 @@ async def create_draft(
     owned, max_restaurants = await store.owned_restaurant_count(user_id)
     if owned >= max_restaurants:
         raise _err(403, "restaurant_limit", "You reached the number of restaurants for your account.")
-    if await store.open_draft_count(user_id) >= q.MAX_OPEN_DRAFTS:
-        raise _err(403, "draft_limit", "Finish or delete an existing draft first.")
-    await _require_free_slug(store, payload.slug)
-    first_time = await store.accept_terms(user_id, payload.ui_lang if payload.ui_lang in ('he', 'en') else None)
-    draft = await store.create_draft(
-        user_id,
-        {
-            "restaurant_name": payload.restaurant_name.strip(),
-            "slug": payload.slug,
-            "default_locale": payload.default_locale,
-            "currency": payload.currency,
-        },
-    )
+    async with keyed_lock(f"drafts:{user_id}"):
+        if await store.open_draft_count(user_id) >= q.MAX_OPEN_DRAFTS:
+            raise _err(403, "draft_limit", "Finish or delete an existing draft first.")
+        await _require_free_slug(store, payload.slug)
+        first_time = await store.accept_terms(user_id, payload.ui_lang if payload.ui_lang in ('he', 'en') else None)
+        draft = await store.create_draft(
+            user_id,
+            {
+                "restaurant_name": payload.restaurant_name.strip(),
+                "slug": payload.slug,
+                "default_locale": payload.default_locale,
+                "currency": payload.currency,
+            },
+        )
     if first_time:
         utm = {k: v[:100] for k, v in payload.utm.items() if k in UTM_KEYS}
         analytics.capture(user_id, "signup_completed", {**utm, **({"$set_once": utm} if utm else {})})
@@ -412,23 +414,24 @@ async def create_add_menu_draft(
     client: Client = Depends(get_supabase_client),
 ) -> dict[str, Any]:
     access, _ = await _add_menu_access(payload.restaurant_slug, request, user_id, accounts, menus, client)
-    if await store.open_draft_count(user_id) >= q.MAX_OPEN_DRAFTS:
-        raise _err(403, "draft_limit", "Finish or delete an existing draft first.")
-    basics = await store.restaurant_basics(access["restaurant_id"]) or {}
-    settings = basics.get("settings") if isinstance(basics.get("settings"), dict) else {}
-    locale = restaurant_languages(settings)[0]
-    currency = settings.get("currency") if settings.get("currency") in _SUPPORTED_CURRENCIES else DEFAULT_CURRENCY
-    draft = await store.create_draft(
-        user_id,
-        {
-            "restaurant_name": str(basics.get("name") or payload.restaurant_slug),
-            "slug": str(basics.get("slug") or payload.restaurant_slug),
-            "default_locale": locale,
-            "currency": currency,
-            "target_restaurant_id": access["restaurant_id"],
-            "menu_name": payload.menu_name.strip(),
-        },
-    )
+    async with keyed_lock(f"drafts:{user_id}"):
+        if await store.open_draft_count(user_id) >= q.MAX_OPEN_DRAFTS:
+            raise _err(403, "draft_limit", "Finish or delete an existing draft first.")
+        basics = await store.restaurant_basics(access["restaurant_id"]) or {}
+        settings = basics.get("settings") if isinstance(basics.get("settings"), dict) else {}
+        locale = restaurant_languages(settings)[0]
+        currency = settings.get("currency") if settings.get("currency") in _SUPPORTED_CURRENCIES else DEFAULT_CURRENCY
+        draft = await store.create_draft(
+            user_id,
+            {
+                "restaurant_name": str(basics.get("name") or payload.restaurant_slug),
+                "slug": str(basics.get("slug") or payload.restaurant_slug),
+                "default_locale": locale,
+                "currency": currency,
+                "target_restaurant_id": access["restaurant_id"],
+                "menu_name": payload.menu_name.strip(),
+            },
+        )
     return _public_draft(draft)
 
 
@@ -634,8 +637,11 @@ async def upload_draft_media(
         raise _err(400, "empty_file", "The file is empty.")
     if len(data) > q.MAX_UPLOAD_BYTES:
         raise _err(413, "file_too_large", "Each file must be up to 10MB.")
-    if await store.usage_count("media", user_id=user_id, within=timedelta(days=1)) >= q.MEDIA_UPLOADS_PER_DAY:
-        raise _err(429, "media_limit", "You reached today's image upload limit.")
+    # Counted before the upload, so parallel uploads cannot all slip under the limit.
+    async with keyed_lock(f"media:{user_id}"):
+        if await store.usage_count("media", user_id=user_id, within=timedelta(days=1)) >= q.MEDIA_UPLOADS_PER_DAY:
+            raise _err(429, "media_limit", "You reached today's image upload limit.")
+        await store.record_usage("media", user_id, _client_ip(request))
     try:
         url = await asyncio.to_thread(
             upload_image, data, folder=f"{draft_folder(draft_id)}/media", content_type=content_type
@@ -643,7 +649,6 @@ async def upload_draft_media(
     except Exception as exc:
         logger.exception("Draft media upload failed for %s", draft_id)
         raise _err(502, "upload_failed", "Image upload failed, please try again.") from exc
-    await store.record_usage("media", user_id, _client_ip(request))
     return {"url": url}
 
 
@@ -656,23 +661,26 @@ async def start_parse(
     client: Client = Depends(get_supabase_client),
     store: OnboardingStore = Depends(get_onboarding_store),
 ) -> dict[str, Any]:
-    draft = await _load_draft(store, user_id, draft_id)
-    if draft["status"] not in ("uploaded", "parsed", "failed") or not draft.get("image_urls"):
-        raise _err(409, "not_ready", "Upload the menu photos first.")
     ip = _client_ip(request)
     caps = await _scan_caps(store, client, user_id)
-    problem = await _parse_quota_problem(store, user_id, ip, caps)
-    if problem:
-        raise _err(429, problem, "You reached the menu-scan limit.")
+    # One scan start at a time: the platform-wide cap is shared, and a double click must not
+    # start the same draft twice.
+    async with keyed_lock("scan"):
+        draft = await _load_draft(store, user_id, draft_id)
+        if draft["status"] not in ("uploaded", "parsed", "failed") or not draft.get("image_urls"):
+            raise _err(409, "not_ready", "Upload the menu photos first.")
+        problem = await _parse_quota_problem(store, user_id, ip, caps)
+        if problem:
+            raise _err(429, problem, "You reached the menu-scan limit.")
 
-    usage_id = await store.record_usage("parse", user_id, ip)
-    fields = {
-        "status": "parsing",
-        "error": None,
-        "parse_started_at": _now().isoformat(),
-        "parse_usage_id": usage_id,
-    }
-    await store.update_draft(draft_id, fields)
+        usage_id = await store.record_usage("parse", user_id, ip)
+        fields = {
+            "status": "parsing",
+            "error": None,
+            "parse_started_at": _now().isoformat(),
+            "parse_usage_id": usage_id,
+        }
+        await store.update_draft(draft_id, fields)
     analytics.capture(user_id, "scan_started", {"pages": len(draft["image_urls"])})
     task = asyncio.create_task(_run_parse(store, draft_id, list(draft["image_urls"]), usage_id, draft.get("default_locale"), user_id))
     _PARSE_TASKS.add(task)
